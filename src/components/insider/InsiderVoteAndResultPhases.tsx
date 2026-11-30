@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Hourglass,
@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
+import {
+  CompactVerdictHeader,
+  CompactVerdictRoster,
+  ExpandableVerdictRow,
+} from '../common/MinimalVerdict';
 
 export interface RoleDetailMeta {
   titleTh: string;
@@ -56,6 +61,7 @@ export const InsiderVoteAndResultPhases: React.FC<
   onCastGeneralVote,
   onPlayAgain,
 }) => {
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
   const myRoleMeta = getRoleDetails(myPlayer?.role);
   const mySecretWordDisplay =
     myPlayer?.role === 'insider_master' || myPlayer?.role === 'insider_traitor'
@@ -302,137 +308,190 @@ export const InsiderVoteAndResultPhases: React.FC<
         </motion.div>
       )}
 
-      {/* STEP 6: GAME OVER & DRAMATIC VERDICT */}
-      {currentRoom.status === 'game_over' && (
-        <motion.div
-          key="insider-game-over"
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.26 }}
-          className="space-y-5"
-        >
-          <div
-            className={`p-7 rounded-3xl border-2 text-center space-y-3 shadow-md ${
-              currentRoom.winnerTeam === 'commons'
-                ? 'bg-emerald-50 border-emerald-400 text-emerald-950'
-                : currentRoom.winnerTeam === 'insider'
-                ? 'bg-rose-50 border-rose-400 text-rose-950'
-                : 'bg-slate-900 border-slate-700 text-white'
-            }`}
+      {/* STEP 6: GAME OVER & COMPACT MINIMAL VERDICT */}
+      {currentRoom.status === 'game_over' && (() => {
+        const winnerTeam = currentRoom.winnerTeam;
+        const myWon =
+          (winnerTeam === 'commons' &&
+            (myPlayer?.role === 'insider_common' ||
+              myPlayer?.role === 'insider_master')) ||
+          (winnerTeam === 'insider' && myPlayer?.role === 'insider_traitor');
+
+        const headerCfg =
+          winnerTeam === 'commons'
+            ? {
+                theme: 'emerald' as const,
+                emoji: '🏆',
+                title: 'ฝ่ายพลเมือง & Master ชนะ!',
+                subtitle: 'กระชากหน้ากาก Insider ได้สำเร็จ',
+              }
+            : winnerTeam === 'insider'
+            ? {
+                theme: 'rose' as const,
+                emoji: '🕵️',
+                title: 'จอมบงการ (Insider) ชนะ!',
+                subtitle: 'Insider ปั่นหัวและรอดจากการถูกโหวตสำเร็จ',
+              }
+            : {
+                theme: 'slate' as const,
+                emoji: '⌛',
+                title: 'หมดเวลา — แพ้ยกโต๊ะ!',
+                subtitle: 'ไม่มีใครทายคำลับได้ทันเวลาที่กำหนด',
+              };
+
+        const accusedPlayer = players.find(
+          (p) => p.id === currentRoom.accusedPlayerId
+        );
+
+        const sortedPlayers = [...players].sort((a, b) => {
+          const aScore =
+            a.role === 'insider_traitor'
+              ? 2
+              : a.id === currentRoom.accusedPlayerId
+              ? 1
+              : 0;
+          const bScore =
+            b.role === 'insider_traitor'
+              ? 2
+              : b.id === currentRoom.accusedPlayerId
+              ? 1
+              : 0;
+          return bScore - aScore;
+        });
+
+        const getShortInsiderRole = (role?: string) => {
+          if (role === 'insider_traitor') return 'Insider';
+          if (role === 'insider_master') return 'Master';
+          return 'พลเมือง';
+        };
+
+        return (
+          <motion.div
+            key="insider-game-over"
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="space-y-3"
           >
-            <span className="text-5xl block">
-              {currentRoom.winnerTeam === 'commons'
-                ? '🏆'
-                : currentRoom.winnerTeam === 'insider'
-                ? '🕵️'
-                : '⌛'}
-            </span>
-            <h3 className="text-2xl font-black tracking-tight">
-              {currentRoom.winnerTeam === 'commons'
-                ? 'ฝ่ายพลเมือง & Master ชนะ! กระชากหน้ากาก Insider สำเร็จ!'
-                : currentRoom.winnerTeam === 'insider'
-                ? 'จอมบงการ (Insider) ชนะ! ปั่นหัวคนทั้งโต๊ะสำเร็จ!'
-                : 'หมดเวลาทายคำลับ! ไม่มีใครทายถูกทันเวลา — แพ้ยกโต๊ะ!'}
-            </h3>
+            <CompactVerdictHeader
+              theme={headerCfg.theme}
+              kicker="STEP 6 · สรุปผลการตัดสิน Insider"
+              emoji={headerCfg.emoji}
+              title={headerCfg.title}
+              subtitle={headerCfg.subtitle}
+              personalResult={
+                myPlayer
+                  ? {
+                      won: myWon,
+                      label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${myRoleMeta.emoji} ${getShortInsiderRole(myPlayer.role)}`,
+                      pointsText: myWon ? 'ทีมชนะ' : 'ทีมแพ้',
+                    }
+                  : undefined
+              }
+              facts={[
+                {
+                  label: '🔑 คำศัพท์ลับ',
+                  value: currentRoom.secretWord || '-',
+                  sub: currentRoom.guesserPlayerName
+                    ? `คนทายถูก: ${currentRoom.guesserPlayerName}`
+                    : undefined,
+                },
+                {
+                  label: '🕵️ จอมบงการ (Insider)',
+                  value: insiderPlayer?.name || '-',
+                  sub: accusedPlayer
+                    ? `ถูกโหวตสูงสุด: ${accusedPlayer.name}`
+                    : undefined,
+                },
+              ]}
+            />
 
-            <div className="text-xs sm:text-sm font-bold">
-              คำศัพท์ลับประจำรอบนี้คือ:{' '}
-              <span className="px-3 py-1 bg-white/90 text-slate-900 rounded-xl font-black border border-slate-300">
-                &ldquo;{currentRoom.secretWord}&rdquo;
-              </span>
-            </div>
-
-            <div className="pt-2 text-xs sm:text-sm space-y-1">
-              <div>
-                🕵️ จอมบงการ (Insider) ตัวจริงคือ:{' '}
-                <strong className="underline text-base">
-                  {insiderPlayer?.name || 'ไม่ทราบ'}
-                </strong>
-              </div>
-              {currentRoom.guesserPlayerName && (
-                <div>
-                  🎯 ผู้ที่ทายคำศัพท์ถูกคือ:{' '}
-                  <strong>{currentRoom.guesserPlayerName}</strong> (ผลโหวตขั้นที่
-                  1: ชี้ว่าเป็น Insider {currentRoom.guesserYesVotes || 0} เสียง
-                  / เชื่อว่าบริสุทธิ์ {currentRoom.guesserNoVotes || 0} เสียง)
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Full Player Role Reveal Table */}
-          <div className="p-5 bg-white border border-rose-200 rounded-3xl space-y-3">
-            <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-rose-600" />
-              <span>เฉลยการ์ดบทบาทและผลโหวตของทุกคนในโต๊ะ</span>
-            </h4>
-            <div className="space-y-2">
-              {players.map((p) => {
+            <CompactVerdictRoster title={`เฉลยบทบาททุกคน (${players.length} คน)`}>
+              {sortedPlayers.map((p) => {
                 const isAccused = p.id === currentRoom.accusedPlayerId;
+                const roleMeta = getRoleDetails(p.role);
                 const votedForPlayer = players.find(
                   (t) => t.id === p.voteTargetId
                 );
-                return (
-                  <div
-                    key={p.id}
-                    className={`p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
-                      p.role === 'insider_traitor'
-                        ? 'bg-rose-50/80 border-rose-300'
-                        : p.role === 'insider_master'
-                        ? 'bg-amber-50/80 border-amber-300'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">
-                        {getRoleDetails(p.role).emoji}
-                      </span>
-                      <div>
-                        <div className="font-extrabold text-slate-900">
-                          {p.name} {p.id === currentUid ? '(คุณ)' : ''}
-                          {isAccused && (
-                            <span className="ml-2 px-2 py-0.5 bg-rose-600 text-white text-[10px] rounded-full">
-                              ถูกโหวตชี้ตัวสูงสุด
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] font-semibold text-slate-600">
-                          บทบาท: {getRoleDetails(p.role).titleTh}
-                        </div>
-                      </div>
-                    </div>
+                const pWon =
+                  (winnerTeam === 'commons' &&
+                    (p.role === 'insider_common' ||
+                      p.role === 'insider_master')) ||
+                  (winnerTeam === 'insider' && p.role === 'insider_traitor');
 
-                    <div className="text-right font-mono text-[11px] text-slate-600">
-                      {votedForPlayer ? (
-                        <span>ชี้โหวต: {votedForPlayer.name}</span>
-                      ) : p.guesserJudgmentVote ? (
-                        <span>
-                          โหวตขั้นที่ 1:{' '}
-                          {p.guesserJudgmentVote === 'yes_insider'
-                            ? '👍 ใช่ Insider'
-                            : '👎 บริสุทธิ์'}
-                        </span>
-                      ) : (
-                        <span>—</span>
-                      )}
-                    </div>
-                  </div>
+                const statusNotes: string[] = [];
+                if (pWon) statusNotes.push('ชนะ');
+                if (isAccused) statusNotes.push('ถูกโหวตสูงสุด');
+
+                return (
+                  <ExpandableVerdictRow
+                    key={p.id}
+                    isExpanded={expandedPlayerId === p.id}
+                    onToggle={() =>
+                      setExpandedPlayerId((prev) => (prev === p.id ? null : p.id))
+                    }
+                    name={p.name}
+                    isMe={p.id === currentUid}
+                    avatarUrl={p.avatarUrl}
+                    roleEmoji={roleMeta.emoji}
+                    roleShort={getShortInsiderRole(p.role)}
+                    statusNote={statusNotes.join(' · ') || undefined}
+                    rightValue={
+                      votedForPlayer
+                        ? `โหวต ${votedForPlayer.name}`
+                        : p.guesserJudgmentVote === 'yes_insider'
+                        ? 'ใช่ Insider'
+                        : p.guesserJudgmentVote === 'no_innocent'
+                        ? 'บริสุทธิ์'
+                        : '—'
+                    }
+                    rightTone={
+                      isAccused ? 'alert' : pWon ? 'win' : 'neutral'
+                    }
+                    highlightTone={
+                      p.role === 'insider_traitor'
+                        ? 'accused'
+                        : pWon
+                        ? 'win'
+                        : 'none'
+                    }
+                    details={[
+                      { label: 'บทบาทเต็ม', value: roleMeta.titleTh },
+                      {
+                        label: 'ผลทีม',
+                        value: pWon ? 'ฝ่ายชนะ' : 'ฝ่ายแพ้',
+                      },
+                      {
+                        label: 'โหวตขั้นที่ 1',
+                        value:
+                          p.guesserJudgmentVote === 'yes_insider'
+                            ? '👍 ชี้ว่าใช่ Insider'
+                            : p.guesserJudgmentVote === 'no_innocent'
+                            ? '👎 เชื่อว่าบริสุทธิ์'
+                            : '—',
+                      },
+                      {
+                        label: 'โหวตขั้นที่ 2',
+                        value: votedForPlayer ? votedForPlayer.name : '—',
+                      },
+                    ]}
+                  />
                 );
               })}
-            </div>
-          </div>
+            </CompactVerdictRoster>
 
-          <button
-            type="button"
-            onClick={onPlayAgain}
-            className="w-full py-4 px-6 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-sm rounded-2xl shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>เล่นรอบต่อไป (สับการ์ด & สุ่มคำศัพท์ใหม่)</span>
-          </button>
-        </motion.div>
-      )}
+            <button
+              type="button"
+              onClick={onPlayAgain}
+              className="w-full py-3.5 px-6 bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-sm rounded-2xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+            >
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span>เล่นรอบต่อไป (สับการ์ด & สุ่มคำศัพท์ใหม่)</span>
+            </button>
+          </motion.div>
+        );
+      })()}
     </>
   );
 };

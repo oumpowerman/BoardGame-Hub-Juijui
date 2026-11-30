@@ -53,6 +53,7 @@ import { DyingMessageLobby } from './DyingMessageLobby';
 import { DyingMessageCentralBoard } from './DyingMessageCentralBoard';
 import { DyingMessagePhases } from './DyingMessagePhases';
 import { DyingMessageRoleGuideModal } from './DyingMessageRoleGuideModal';
+import { DyingMessageGmVoiceBar } from './DyingMessageGmVoiceBar';
 import { useDyingMessageGameMaster } from './useDyingMessageGameMaster';
 
 export interface DyingMessageScreenProps {
@@ -142,13 +143,25 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
     runStartGameTransition,
   } = useRoomTransition('dying-message');
 
-  const { isVoiceEnabled, setIsVoiceEnabled, debateSecondsLeft } =
-    useDyingMessageGameMaster({
-      activeRoom,
-      players,
-      currentUid: currentUser.uid,
-      isIpadBoardView,
-    });
+  const {
+    isVoiceEnabled,
+    setIsVoiceEnabled,
+    debateSecondsLeft,
+    ttsSnapshot,
+    activeSpeakerMode,
+    isDesignatedSpeaker,
+    currentPhaseTitle,
+    currentGmScript,
+    unlockAndReplay,
+    replayCurrentScript,
+    testGmVoice,
+    toggleSpeakerMode,
+  } = useDyingMessageGameMaster({
+    activeRoom,
+    players,
+    currentUid: currentUser.uid,
+    isIpadBoardView,
+  });
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -224,6 +237,7 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
   }, [selectedRoomId, isIpadBoardView]);
 
   const handleCreateRoom = async () => {
+    thaiGameMaster.unlockFromUserGesture();
     setErrorMessage(null);
     setIsLoading(true);
     try {
@@ -298,18 +312,20 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
     setIsIpadBoardView(nextState);
     if (nextState) {
       await registerDyingMessageIpadBoard(activeRoom.id, true);
-      await detachPlayerSeatForIpadMode(activeRoom.id);
-      showToast(
-        'เปิดโหมดจอ iPad กระดานกลางแล้ว · ถอดเก้าอี้ผู้เล่นของเครื่องนี้ออกอัตโนมัติ'
-      );
+      if (currentUser.friendCode === 'IPAD00') {
+        await detachPlayerSeatForIpadMode(activeRoom.id);
+      }
+      showToast('สลับเป็นมุมมองกระดานกลาง (iPad Board) แล้ว');
     } else {
-      if (activeRoom.status === 'lobby') {
+      const isSeated = players.some((p) => p.id === currentUser.uid);
+      if (!isSeated && activeRoom.status === 'lobby') {
         await joinTableRoom(
           activeRoom.id,
           currentUser.accountName,
           currentUser.avatarUrl
         );
       }
+      showToast('สลับกลับเป็นมุมมองจอมือถือผู้เล่นแล้ว');
     }
   };
 
@@ -350,8 +366,12 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
         onBackToCatalog={onBackToCatalog}
         onOpenFriendModal={onOpenFriendModal}
         onOpenRoleGuide={() => setIsRoleGuideOpen(true)}
+        onTestVoice={testGmVoice}
         onToggleVoice={() => {
           const next = !isVoiceEnabled;
+          if (next) {
+            thaiGameMaster.unlockFromUserGesture();
+          }
           setIsVoiceEnabled(next);
           thaiGameMaster.setEnabled(next);
         }}
@@ -431,53 +451,91 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
             onOpenFriendModal={onOpenFriendModal}
           />
         ) : activeRoom.status === 'lobby' && !isIpadBoardView ? (
-          <DyingMessageLobby
-            room={activeRoom}
-            players={players}
-            currentUser={currentUser}
-            friends={friends}
-            isLoading={isLoading}
-            onUpdateSettings={(settings) =>
-              updateDyingMessageLobbySettings(activeRoom.id, settings)
-            }
-            onAddBot={() => addPracticeTablemate(activeRoom.id)}
-            onRemovePlayer={(pid) => removePlayer(activeRoom.id, pid)}
-            onPullFriendToSeat={async (friend) => {
-              await addFriendToRoomSeat(activeRoom.id, friend);
-              await sendRoomInviteToFriend(activeRoom, currentUser, friend.uid);
-              showToast(`ดึง "${friend.accountName}" เข้ามานั่งในโต๊ะแล้ว!`);
-            }}
-            onToggleIpadConnected={async (connected) => {
-              await registerDyingMessageIpadBoard(activeRoom.id, connected);
-              showToast(
-                connected
-                  ? 'เปิดโหมดเชื่อมจอ iPad แล้ว — ข้อมูลกองกลางจะซ่อนจากมือถืออัตโนมัติ'
-                  : 'ปิดโหมดเชื่อมจอ iPad — แสดงการ์ดหลักฐานบนมือถือตามปกติ'
-              );
-            }}
-            onSwitchToIpadView={handleToggleIpadView}
-            onOpenShareModal={() => setIsShareModalOpen(true)}
-            onLeaveOrCloseRoom={handleLeaveOrCloseRoom}
-            onStartGame={() =>
-              runStartGameTransition(activeRoom.roomCode, () =>
-                startDyingMessageGame(activeRoom.id)
-              )
-            }
-          />
+          <div className="space-y-4">
+            <DyingMessageGmVoiceBar
+              room={activeRoom}
+              isHost={activeRoom.hostId === currentUser.uid}
+              isIpadBoardView={false}
+              isVoiceEnabled={isVoiceEnabled}
+              ttsSnapshot={ttsSnapshot}
+              activeSpeakerMode={activeSpeakerMode}
+              isDesignatedSpeaker={isDesignatedSpeaker}
+              currentPhaseTitle={currentPhaseTitle}
+              currentGmScript={currentGmScript}
+              onUnlockAndReplay={unlockAndReplay}
+              onReplayScript={replayCurrentScript}
+              onTestVoice={testGmVoice}
+              onToggleSpeakerMode={toggleSpeakerMode}
+            />
+            <DyingMessageLobby
+              room={activeRoom}
+              players={players}
+              currentUser={currentUser}
+              friends={friends}
+              isLoading={isLoading}
+              onUpdateSettings={(settings) =>
+                updateDyingMessageLobbySettings(activeRoom.id, settings)
+              }
+              onAddBot={() => addPracticeTablemate(activeRoom.id)}
+              onRemovePlayer={(pid) => removePlayer(activeRoom.id, pid)}
+              onPullFriendToSeat={async (friend) => {
+                await addFriendToRoomSeat(activeRoom.id, friend);
+                await sendRoomInviteToFriend(activeRoom, currentUser, friend.uid);
+                showToast(`ดึง "${friend.accountName}" เข้ามานั่งในโต๊ะแล้ว!`);
+              }}
+              onToggleIpadConnected={async (connected) => {
+                await registerDyingMessageIpadBoard(activeRoom.id, connected);
+                showToast(
+                  connected
+                    ? 'เปิดโหมดเชื่อมจอ iPad แล้ว — ข้อมูลกองกลางจะซ่อนจากมือถืออัตโนมัติ'
+                    : 'ปิดโหมดเชื่อมจอ iPad — แสดงการ์ดหลักฐานบนมือถือตามปกติ'
+                );
+              }}
+              onSwitchToIpadView={handleToggleIpadView}
+              onOpenShareModal={() => setIsShareModalOpen(true)}
+              onLeaveOrCloseRoom={handleLeaveOrCloseRoom}
+              onStartGame={() => {
+                thaiGameMaster.unlockFromUserGesture();
+                return runStartGameTransition(activeRoom.roomCode, () =>
+                  startDyingMessageGame(activeRoom.id)
+                );
+              }}
+            />
+          </div>
         ) : isIpadBoardView ? (
           <DyingMessageCentralBoard
             room={activeRoom}
             players={players}
+            isHost={activeRoom.hostId === currentUser.uid}
             isVoiceEnabled={isVoiceEnabled}
+            ttsSnapshot={ttsSnapshot}
+            activeSpeakerMode={activeSpeakerMode}
+            isDesignatedSpeaker={isDesignatedSpeaker}
+            currentPhaseTitle={currentPhaseTitle}
+            currentGmScript={currentGmScript}
             debateSecondsLeft={debateSecondsLeft}
             isLoading={isLoading}
             onToggleVoice={() => {
               const next = !isVoiceEnabled;
+              if (next) {
+                thaiGameMaster.unlockFromUserGesture();
+              }
               setIsVoiceEnabled(next);
               thaiGameMaster.setEnabled(next);
             }}
-            onSwitchToPhoneView={() => setIsIpadBoardView(false)}
+            onTestVoice={testGmVoice}
+            onUnlockAndReplay={unlockAndReplay}
+            onReplayScript={replayCurrentScript}
+            onToggleSpeakerMode={toggleSpeakerMode}
+            onSwitchToPhoneView={handleToggleIpadView}
             onOpenShareModal={() => setIsShareModalOpen(true)}
+            onStartGameFromBoard={() => {
+              thaiGameMaster.unlockFromUserGesture();
+              return startDyingMessageGame(activeRoom.id);
+            }}
+            onForceAcknowledgeRoles={() =>
+              forceAcknowledgeAllDyingMessageRoles(activeRoom.id)
+            }
             onStartVoting={() => startDyingMessageVoting(activeRoom.id)}
             onResolveAccusationOnBoard={(suspectId) =>
               resolveDyingMessageVoteOnBoard(activeRoom.id, suspectId)
@@ -488,16 +546,33 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
             onPlayAgain={() => resetDyingMessageToLobby(activeRoom.id)}
           />
         ) : (
-          <DyingMessagePhases
-            room={activeRoom}
-            players={players}
-            currentUid={currentUser.uid}
-            debateSecondsLeft={debateSecondsLeft}
-            isLoading={isLoading}
+          <div className="space-y-4">
+            <DyingMessageGmVoiceBar
+              room={activeRoom}
+              isHost={activeRoom.hostId === currentUser.uid}
+              isIpadBoardView={false}
+              isVoiceEnabled={isVoiceEnabled}
+              ttsSnapshot={ttsSnapshot}
+              activeSpeakerMode={activeSpeakerMode}
+              isDesignatedSpeaker={isDesignatedSpeaker}
+              currentPhaseTitle={currentPhaseTitle}
+              currentGmScript={currentGmScript}
+              onUnlockAndReplay={unlockAndReplay}
+              onReplayScript={replayCurrentScript}
+              onTestVoice={testGmVoice}
+              onToggleSpeakerMode={toggleSpeakerMode}
+            />
+            <DyingMessagePhases
+              room={activeRoom}
+              players={players}
+              currentUid={currentUser.uid}
+              debateSecondsLeft={debateSecondsLeft}
+              isLoading={isLoading}
             onAcknowledgeRole={() => acknowledgeDyingMessageRole(activeRoom.id)}
             onForceAcknowledgeRoles={() =>
               forceAcknowledgeAllDyingMessageRoles(activeRoom.id)
             }
+            onReDealRoles={() => startDyingMessageGame(activeRoom.id)}
             onSelectVictim={(victimId) =>
               selectDyingMessageVictim(activeRoom.id, victimId)
             }
@@ -531,7 +606,8 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
               continueToNextDyingMessageNight(activeRoom.id)
             }
             onPlayAgain={() => resetDyingMessageToLobby(activeRoom.id)}
-          />
+            />
+          </div>
         )}
       </main>
 

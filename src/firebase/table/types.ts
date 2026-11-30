@@ -24,6 +24,7 @@ export type GamePhase =
   | 'dc_discussion'
   | 'dc_voting'
   | 'dc_scoring'
+  | 'dc_match_over'
   // Avalon phases
   | 'avalon_role_reveal'
   | 'avalon_team_selection'
@@ -221,6 +222,10 @@ export interface FirestoreRoom {
   dcCardPlacedPlayerIds?: string[];
   dcSpeakerIndex?: number;
   dcDiscussionDurationSeconds?: number;
+  dcDiscussionDeadline?: string;
+  dcActiveHistoryIds?: string[];
+  dcMatchWinnerIds?: string[];
+  dcMatchWinnerNames?: string[];
   dcVotes?: Record<string, string>;
   dcScores?: Record<string, number>;
   dcRoundSummary?: {
@@ -265,6 +270,7 @@ export interface FirestoreRoom {
   // Dying Message Specific Fields
   dmIpadConnected?: boolean;
   dmIpadLastSeen?: string;
+  dmSpeakerMode?: 'ipad' | 'host';
   dmRoundNumber?: number;
   dmCategory?: 'all' | 'appearance' | 'personality' | 'lifestyle' | 'avatar_vibe';
   dmEnableDetective?: boolean;
@@ -337,6 +343,8 @@ export interface FirestoreRoom {
   maxPlayers?: number;
   createdAt: string;
   updatedAt: string;
+  expiresAt?: string;
+  ttlExpireAt?: unknown;
 }
 
 export interface FirestorePlayer {

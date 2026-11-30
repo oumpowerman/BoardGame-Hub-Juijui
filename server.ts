@@ -23,6 +23,12 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { getRandomUndercoverWordPair } from './src/data/undercoverWords';
 import { getRandomInsiderWord } from './src/data/insiderWords';
 import { applyMatchResultToLeaderboard } from './src/utils/gameLogic';
+import {
+  GM_VOICE_MANIFEST,
+  GM_VOICE_BY_CLIP_ID,
+  GM_VOICE_NAME,
+  GM_VOICE_STYLE_DEFAULT,
+} from './src/data/gmVoiceManifest';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -365,12 +371,46 @@ async function startServer() {
 
   const ai = new GoogleGenAI({
     apiKey: geminiApiKey,
+    apiVersion: 'v1beta',
     httpOptions: {
+      apiVersion: 'v1beta',
       headers: {
         'User-Agent': 'aistudio-build',
       },
     },
   });
+
+  function ensureWavHeader(pcmOrWavBuffer: Buffer, sampleRate = 24000): Buffer {
+    if (
+      pcmOrWavBuffer.length >= 12 &&
+      pcmOrWavBuffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      pcmOrWavBuffer.subarray(8, 12).toString('ascii') === 'WAVE'
+    ) {
+      return pcmOrWavBuffer;
+    }
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+    const blockAlign = (numChannels * bitsPerSample) / 8;
+    const dataSize = pcmOrWavBuffer.length;
+    const header = Buffer.alloc(44);
+
+    header.write('RIFF', 0);
+    header.writeUInt32LE(36 + dataSize, 4);
+    header.write('WAVE', 8);
+    header.write('fmt ', 12);
+    header.writeUInt32LE(16, 16); // Subchunk1Size (16 for PCM)
+    header.writeUInt16LE(1, 20); // AudioFormat (1 = PCM)
+    header.writeUInt16LE(numChannels, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(byteRate, 28);
+    header.writeUInt16LE(blockAlign, 32);
+    header.writeUInt16LE(bitsPerSample, 34);
+    header.write('data', 36);
+    header.writeUInt32LE(dataSize, 40);
+
+    return Buffer.concat([header, pcmOrWavBuffer]);
+  }
 
   // Health / Key Diagnostic endpoint
   app.get('/api/ai/status', (_req, res) => {
@@ -392,7 +432,7 @@ async function startServer() {
 ตอบกลับเฉพาะ JSON ตาม schema: civilianWord, undercoverWord, categoryLabel, hint (คำอธิบายความต่างสั้นๆ 1 ประโยค)`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -442,7 +482,7 @@ async function startServer() {
 ตอบกลับเฉพาะ JSON ตาม schema: word (คำศัพท์ 1 คำ), categoryLabel (ชื่อหมวดหมู่), hint (คำใบ้สั้นๆ 1 ประโยค)`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -479,6 +519,275 @@ async function startServer() {
         errorDetail: err instanceof Error ? err.message : String(err),
       });
     }
+  });
+
+  // ==========================================================================
+  // Permanent AI Game Master Voice Generation & Static Disk Cache
+  // ==========================================================================
+  const gmAudioDir = path.join(__dirname, 'public', 'audio', 'gm');
+  try {
+    fs.mkdirSync(gmAudioDir, { recursive: true });
+  } catch {
+    // Ignore in read-only environments
+  }
+
+  function isWavBuffer(buf: Buffer): boolean {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE'
+    );
+  }
+
+  function isMp3Buffer(buf: Buffer): boolean {
+    if (buf.length < 4) return false;
+    if (buf.subarray(0, 3).toString('ascii') === 'ID3') return true;
+    return buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+  }
+
+  function detectAudioContentType(buf: Buffer): string {
+    if (isWavBuffer(buf)) return 'audio/wav';
+    if (isMp3Buffer(buf)) return 'audio/mpeg';
+    return 'audio/wav';
+  }
+
+  // Serve /audio/gm/:file with accurate Content-Type header (audio/wav or audio/mpeg)
+  app.get('/audio/gm/:fileName', (req, res, next) => {
+    const fileName = path.basename(String(req.params.fileName || ''));
+    const fullPath = path.join(gmAudioDir, fileName);
+    try {
+      if (fs.existsSync(fullPath) && fs.statSync(fullPath).size > 500) {
+        const buf = fs.readFileSync(fullPath);
+        res.setHeader('Content-Type', detectAudioContentType(buf));
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.send(buf);
+      }
+    } catch {
+      // Fall through
+    }
+    return next();
+  });
+
+  const TTS_MODEL_POOL = [
+    'gemini-3.8-flash-lite-tts',
+    'gemini-3.8-flash-tts',
+    'gemini-2.5-flash-preview-tts',
+    'gemini-2.5-pro-preview-tts',
+  ];
+  const exhaustedModels = new Set<string>();
+  const inflightClipPromises = new Map<string, Promise<Buffer | null>>();
+  let lastTtsError: string = '';
+
+  async function synthesizeThaiCloudFallback(text: string): Promise<Buffer | null> {
+    try {
+      // Split long sentences (>180 chars) into natural clauses and concatenate MP3 frames
+      const clauses = text
+        .split(/(?<=[!?.])\s+|\s+(?=และ|หรือ|แต่|ขอให้|โปรด|เมื่อ|ส่วน|ฝ่าย)/g)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const chunks: string[] = [];
+      let current = '';
+      for (const c of clauses) {
+        if ((current + ' ' + c).trim().length <= 175) {
+          current = (current + ' ' + c).trim();
+        } else {
+          if (current) chunks.push(current);
+          current = c.slice(0, 175);
+        }
+      }
+      if (current) chunks.push(current);
+      if (chunks.length === 0) chunks.push(text.slice(0, 175));
+
+      const buffers: Buffer[] = [];
+      for (const chunkText of chunks) {
+        const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=th&client=tw-ob&q=${encodeURIComponent(
+          chunkText
+        )}`;
+        const resp = await fetch(url, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+          },
+        });
+        if (!resp.ok) {
+          throw new Error(`Fallback TTS HTTP ${resp.status}`);
+        }
+        const arrBuf = await resp.arrayBuffer();
+        buffers.push(Buffer.from(arrBuf));
+      }
+      const combined = Buffer.concat(buffers);
+      return combined.length > 500 ? combined : null;
+    } catch (err) {
+      console.warn('[GM TTS] Cloud fallback failed:', err);
+      return null;
+    }
+  }
+
+  async function getOrGenerateGmClipBuffer(clipId: string): Promise<Buffer | null> {
+    const clipDef = GM_VOICE_BY_CLIP_ID[clipId];
+    if (!clipDef) return null;
+
+    const filePath = path.join(gmAudioDir, `${clipId}.wav`);
+    try {
+      if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+        const existing = fs.readFileSync(filePath);
+        if (isWavBuffer(existing) || isMp3Buffer(existing)) {
+          return existing;
+        }
+        const validWav = ensureWavHeader(existing);
+        fs.writeFileSync(filePath, validWav);
+        return validWav;
+      }
+    } catch {
+      // Proceed to generate
+    }
+
+    const existingPromise = inflightClipPromises.get(clipId);
+    if (existingPromise) return existingPromise;
+
+    const genPromise = (async (): Promise<Buffer | null> => {
+      try {
+        for (const modelName of TTS_MODEL_POOL) {
+          if (exhaustedModels.has(modelName)) continue;
+
+          try {
+            const supportsSpeechMetadata = modelName.startsWith('gemini-3.8');
+            const partPayload: Record<string, unknown> = {
+              text: clipDef.text,
+            };
+            if (supportsSpeechMetadata) {
+              partPayload.speechMetadata = {
+                style: clipDef.stylePrompt || GM_VOICE_STYLE_DEFAULT,
+              };
+            }
+
+            const response = await ai.models.generateContent({
+              model: modelName,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [partPayload],
+                },
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: GM_VOICE_NAME },
+                  },
+                },
+              },
+            });
+
+            const base64Audio =
+              response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (!base64Audio) {
+              throw new Error(`No audio data returned from ${modelName}`);
+            }
+
+            const rawBuffer = Buffer.from(base64Audio, 'base64');
+            const wavBuffer = ensureWavHeader(rawBuffer);
+            try {
+              fs.writeFileSync(filePath, wavBuffer);
+            } catch {
+              // Ignore write error in read-only env
+            }
+            return wavBuffer;
+          } catch (modelErr) {
+            const msg =
+              modelErr instanceof Error ? modelErr.message : String(modelErr);
+            lastTtsError = msg;
+            if (
+              msg.includes('PerDay') ||
+              msg.includes('404') ||
+              msg.includes('not found') ||
+              msg.includes('not supported') ||
+              msg.includes('429')
+            ) {
+              exhaustedModels.add(modelName);
+            }
+          }
+        }
+
+        // If all Gemini TTS models hit free-tier quota, synthesize permanent Thai audio file
+        const fallbackBuf = await synthesizeThaiCloudFallback(clipDef.text);
+        if (fallbackBuf) {
+          try {
+            fs.writeFileSync(filePath, fallbackBuf);
+          } catch {
+            // Ignore write error
+          }
+          return fallbackBuf;
+        }
+        return null;
+      } finally {
+        inflightClipPromises.delete(clipId);
+      }
+    })();
+
+    inflightClipPromises.set(clipId, genPromise);
+    return genPromise;
+  }
+
+  app.get('/api/tts/gm/:clipId', async (req, res) => {
+    const clipId = String(req.params.clipId || '').replace(/\.wav$/i, '');
+    if (!GM_VOICE_BY_CLIP_ID[clipId]) {
+      return res.status(404).json({ error: `Unknown clipId: ${clipId}` });
+    }
+
+    const audioBuffer = await getOrGenerateGmClipBuffer(clipId);
+    if (!audioBuffer) {
+      return res.status(502).json({
+        error: `Failed to synthesize GM voice clip: ${clipId}`,
+        detail: lastTtsError,
+      });
+    }
+
+    res.setHeader('Content-Type', detectAudioContentType(audioBuffer));
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.send(audioBuffer);
+  });
+
+  // Dynamic callout endpoint for player names / secret words so iPad/mobile devices without local Thai speechSynthesis still speak clearly
+  app.get('/api/tts/speak', async (req, res) => {
+    const text = String(req.query.text || '').trim();
+    if (!text) {
+      return res.status(400).json({ error: 'Missing text parameter' });
+    }
+    const audioBuf = await synthesizeThaiCloudFallback(text.slice(0, 200));
+    if (!audioBuf) {
+      return res.status(502).json({ error: 'Failed to synthesize dynamic speech' });
+    }
+    res.setHeader('Content-Type', detectAudioContentType(audioBuf));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(audioBuf);
+  });
+
+  app.post('/api/tts/generate-all', async (req, res) => {
+    const gameFilter = req.body?.gameId as string | undefined;
+    const targets = gameFilter
+      ? GM_VOICE_MANIFEST.filter((c) => c.gameId === gameFilter)
+      : GM_VOICE_MANIFEST;
+
+    const generated: string[] = [];
+    const failed: string[] = [];
+
+    for (const clip of targets) {
+      const buf = await getOrGenerateGmClipBuffer(clip.clipId);
+      if (buf) generated.push(clip.clipId);
+      else failed.push(clip.clipId);
+    }
+
+    return res.json({
+      total: targets.length,
+      generatedCount: generated.length,
+      failedCount: failed.length,
+      exhaustedModels: Array.from(exhaustedModels),
+      lastError: lastTtsError,
+      generated,
+      failed,
+    });
   });
 
   app.post('/api/matches/record', (req, res) => {

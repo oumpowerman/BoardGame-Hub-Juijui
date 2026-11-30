@@ -22,6 +22,7 @@ interface DyingMessageTopBarProps {
   onOpenFriendModal: () => void;
   onOpenRoleGuide: () => void;
   onToggleVoice: () => void;
+  onTestVoice: () => void;
   onToggleIpadView: () => void;
 }
 
@@ -36,6 +37,7 @@ export const DyingMessageTopBar: React.FC<DyingMessageTopBarProps> = ({
   onOpenFriendModal,
   onOpenRoleGuide,
   onToggleVoice,
+  onTestVoice,
   onToggleIpadView,
 }) => {
   return (
@@ -106,8 +108,18 @@ export const DyingMessageTopBar: React.FC<DyingMessageTopBarProps> = ({
 
               <button
                 type="button"
+                onClick={onTestVoice}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs font-bold transition-colors cursor-pointer min-h-[38px] whitespace-nowrap shrink-0"
+                title="กดทดสอบและปลดล็อกเสียงพากย์ GM"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+                <span className="hidden md:inline">ทดสอบเสียง GM</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={onToggleVoice}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer min-h-[38px] ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer min-h-[38px] whitespace-nowrap shrink-0 ${
                   isVoiceEnabled
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : 'bg-slate-100 border-slate-200 text-slate-500'

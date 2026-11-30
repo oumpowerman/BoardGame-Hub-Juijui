@@ -140,23 +140,23 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
   return (
     <div className="space-y-5 pb-6">
       {/* 6-Step Progress Bar */}
-      <div className="grid grid-cols-6 gap-1.5 p-2 bg-white/90 border border-amber-200/80 rounded-2xl">
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 p-2 bg-white/90 border border-amber-200/80 rounded-2xl">
         {STEP_LIST.map((item) => {
           const isCurrent = item.step === activeStepNumber;
           const isCompleted = item.step < activeStepNumber;
           return (
             <div
               key={item.step}
-              className={`py-1.5 px-1 rounded-xl text-center transition-all ${
+              className={`py-2 px-1.5 rounded-xl text-center transition-all ${
                 isCurrent
-                  ? 'bg-amber-400 text-amber-950 font-extrabold shadow-2xs scale-[1.02]'
+                  ? 'bg-amber-400 text-amber-950 font-extrabold shadow-2xs'
                   : isCompleted
                   ? 'bg-emerald-100 text-emerald-900 font-bold'
                   : 'bg-slate-50 text-slate-400 font-medium'
               }`}
             >
-              <div className="text-[10px] font-mono">STEP {item.step}</div>
-              <div className="text-[10px] truncate">{item.label}</div>
+              <div className="text-[10px] font-mono leading-tight">STEP {item.step}</div>
+              <div className="text-[11px] leading-tight mt-0.5 truncate">{item.label}</div>
             </div>
           );
         })}

@@ -13,6 +13,7 @@ import {
   Edit3,
   Camera,
   QrCode,
+  Lock,
 } from 'lucide-react';
 import { BaseModal } from '../BaseModal';
 import {
@@ -22,6 +23,7 @@ import {
   sendFriendRequest,
   respondToFriendRequest,
   registerOrUpdateUserProfile,
+  updateAccountPin,
   updateUserAvatar,
 } from '../../firebase/userService';
 import { AvatarPickerModal } from '../profile/AvatarPickerModal';
@@ -57,9 +59,11 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
-  // Account Name Edit State
+  // Account Name & PIN Edit State
   const [isEditingName, setIsEditingName] = useState<boolean>(false);
   const [newNameInput, setNewNameInput] = useState<string>(currentUser.accountName);
+  const [isEditingPin, setIsEditingPin] = useState<boolean>(false);
+  const [newPinInput, setNewPinInput] = useState<string>('');
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
 
@@ -86,6 +90,8 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
   const handleSaveAccountName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newNameInput.trim()) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
     try {
       const updated = await registerOrUpdateUserProfile(
         currentUser.uid,
@@ -97,6 +103,25 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : 'ไม่สามารถเปลี่ยนชื่อบัญชีได้'
+      );
+    }
+  };
+
+  const handleSaveAccountPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const updated = await updateAccountPin(currentUser.uid, newPinInput);
+      if (updated) {
+        onProfileUpdated(updated);
+      }
+      setIsEditingPin(false);
+      setNewPinInput('');
+      setStatusMessage('อัปเดตรหัส PIN 4 หลักสำหรับบัญชีของคุณเรียบร้อยแล้ว!');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถบันทึกรหัส PIN ได้'
       );
     }
   };
@@ -170,8 +195,8 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
     >
       <div className="space-y-5">
         {/* My Account Card */}
-        <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3.5">
+          <div className="flex items-center gap-3 min-w-0">
             {/* Avatar with Camera badge */}
             <div className="relative shrink-0">
               <button
@@ -202,7 +227,7 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
               </button>
             </div>
 
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               <div className="text-[11px] text-slate-500 font-semibold">
                 ข้อมูลบัญชีของคุณ (แตะรูปเพื่อเปลี่ยน):
               </div>
@@ -248,38 +273,123 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
                 </div>
               )}
               <div className="text-xs font-mono text-slate-600">
-                รหัสเพื่อน: <strong className="text-amber-900">{currentUser.friendCode}</strong> · UID:{' '}
-                <span className="text-slate-500">{currentUser.uid}</span>
+                รหัสเพื่อน: <strong className="text-amber-900">{currentUser.friendCode}</strong>
               </div>
+              {isEditingPin ? (
+                <form onSubmit={handleSaveAccountPin} className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={4}
+                    value={newPinInput}
+                    onChange={(e) =>
+                      setNewPinInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))
+                    }
+                    placeholder="PIN 4 หลัก"
+                    className="w-28 px-2.5 py-1 bg-white border border-amber-300 rounded-lg text-xs font-mono font-bold tracking-widest text-slate-900 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1 bg-amber-400 text-amber-950 text-[11px] font-bold rounded-lg cursor-pointer"
+                  >
+                    บันทึก PIN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditingPin(false);
+                      setNewPinInput('');
+                    }}
+                    className="px-2 py-1 text-[11px] text-slate-500 cursor-pointer"
+                  >
+                    ยกเลิก
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-center gap-2 pt-0.5">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                      currentUser.pinHash
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>
+                      {currentUser.pinHash
+                        ? 'ตั้ง PIN 4 หลักแล้ว'
+                        : 'ยังไม่ได้ตั้ง PIN'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewPinInput('');
+                      setIsEditingPin(true);
+                    }}
+                    className="text-[11px] font-bold text-amber-800 hover:underline cursor-pointer"
+                  >
+                    {currentUser.pinHash ? 'เปลี่ยน PIN' : 'ตั้ง PIN เลย'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="pt-3 border-t border-amber-200/70 grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => setIsQrModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-extrabold transition-all shadow-2xs cursor-pointer shrink-0 min-h-[40px]"
+              className="p-3 bg-rose-50/90 hover:bg-rose-100/80 border border-rose-200 rounded-xl flex flex-col items-center justify-center text-center gap-1.5 min-h-[88px] transition-colors cursor-pointer"
             >
-              <QrCode className="w-4 h-4" />
-              <span>QR Code / สแกนเพื่อน</span>
+              <span className="w-9 h-9 rounded-xl bg-rose-100 border border-rose-200/80 text-rose-600 flex items-center justify-center shrink-0">
+                <QrCode className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-extrabold text-rose-950 leading-tight">
+                QR Code / สแกนเพื่อน
+              </span>
+              <span className="text-[11px] font-medium text-rose-700/80 leading-tight">
+                เปิดสแกนหรือให้เพื่อนยิง
+              </span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyMyCode}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-amber-100 border border-amber-300 rounded-xl text-xs font-bold text-amber-950 transition-colors cursor-pointer shrink-0 min-h-[40px]"
+              className={`p-3 border rounded-xl flex flex-col items-center justify-center text-center gap-1.5 min-h-[88px] transition-colors cursor-pointer ${
+                copiedCode
+                  ? 'bg-emerald-50 border-emerald-300'
+                  : 'bg-white hover:bg-amber-100/60 border-amber-200'
+              }`}
             >
-              {copiedCode ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">คัดลอกรหัสแล้ว!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-amber-700" />
-                  <span>คัดลอกรหัส {currentUser.friendCode}</span>
-                </>
-              )}
+              <span
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  copiedCode
+                    ? 'bg-emerald-100 border-emerald-200 text-emerald-700'
+                    : 'bg-amber-100 border-amber-200/80 text-amber-800'
+                }`}
+              >
+                {copiedCode ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+              </span>
+              <span
+                className={`text-xs font-extrabold leading-tight ${
+                  copiedCode ? 'text-emerald-800' : 'text-amber-950'
+                }`}
+              >
+                {copiedCode ? 'คัดลอกรหัสแล้ว!' : 'คัดลอกรหัสเพื่อน'}
+              </span>
+              <span
+                className={`text-[11px] font-mono font-bold tracking-wider leading-tight ${
+                  copiedCode ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {currentUser.friendCode}
+              </span>
             </button>
           </div>
         </div>

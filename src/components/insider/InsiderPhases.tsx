@@ -21,6 +21,7 @@ import {
   getRandomInsiderWord,
   InsiderWordCategoryId,
 } from '../../data/insiderWords';
+import { InsiderWordSelector } from './InsiderWordSelector';
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
 import { InsiderVoteAndResultPhases } from './InsiderVoteAndResultPhases';
 
@@ -88,7 +89,6 @@ export const InsiderPhases: React.FC<InsiderPhasesProps> = ({
   onPlayAgain,
   onForceAcknowledgeRoles,
 }) => {
-  const [customWordInput, setCustomWordInput] = useState<string>('');
   const [selectedRerollCat, setSelectedRerollCat] = useState<InsiderWordCategoryId>(
     currentRoom.wordCategory || 'all'
   );
@@ -321,97 +321,18 @@ export const InsiderPhases: React.FC<InsiderPhasesProps> = ({
                   </div>
                 </div>
 
-                {/* Random Re-roll or Custom Word Input before showing to Insider */}
+                {/* Random Re-roll, 300 Word Bank Modal, or Custom Word Input */}
                 {!currentRoom.insiderEyesOpen && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-amber-200">
-                    <div className="p-3.5 bg-white rounded-2xl border border-amber-200 space-y-2">
-                      <label className="text-xs font-extrabold text-slate-800 block">
-                        🎲 สุ่มคำศัพท์ใหม่จากคลังภาษาไทย:
-                      </label>
-                      <select
-                        value={selectedRerollCat}
-                        onChange={(e) =>
-                          setSelectedRerollCat(e.target.value as InsiderWordCategoryId)
-                        }
-                        className="w-full px-3 py-2 text-xs font-bold bg-amber-50 border border-amber-200 rounded-xl text-slate-800"
-                      >
-                        {ALL_INSIDER_CATEGORY_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.emoji} {opt.labelTh}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const picked = getRandomInsiderWord(
-                            selectedRerollCat,
-                            currentRoom.secretWord
-                          );
-                          onUpdateSecretWord(picked.word, picked.categoryLabel);
-                        }}
-                        className="w-full py-2 px-3 bg-amber-400 hover:bg-amber-300 text-amber-950 font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>สุ่มเปลี่ยนคำใหม่ทันที</span>
-                      </button>
-                    </div>
-
-                    <div className="p-3.5 bg-white rounded-2xl border border-amber-200 space-y-2">
-                      <label className="text-xs font-extrabold text-slate-800 block">
-                        ✏️ หรือพิมพ์กำหนดคำลับเอง:
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={50}
-                        value={customWordInput}
-                        onChange={(e) => setCustomWordInput(e.target.value)}
-                        placeholder="เช่น หมูเด้ง, ตลาดพลู..."
-                        className="w-full px-3 py-2 text-xs font-bold bg-rose-50/40 border border-rose-200 rounded-xl text-slate-900 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={!customWordInput.trim()}
-                        onClick={() => {
-                          onUpdateSecretWord(customWordInput.trim(), 'คำที่โฮสต์/Master กำหนดเอง');
-                          setCustomWordInput('');
-                        }}
-                        className="w-full py-2 px-3 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>ใช้คำที่พิมพ์เอง</span>
-                      </button>
-                    </div>
-
-                    <div className="p-3.5 bg-gradient-to-br from-amber-50 to-rose-50 rounded-2xl border border-amber-300 space-y-2 sm:col-span-2">
-                      <label className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
-                        <span>✨ ให้ Gemini AI ช่วยคิดคำศัพท์ลับสดๆ:</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const res = await fetch('/api/insider/generate-word', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ category: selectedRerollCat }),
-                            });
-                            if (!res.ok) throw new Error('API error');
-                            const data = await res.json();
-                            if (data.word) {
-                              onUpdateSecretWord(data.word, data.categoryLabel);
-                            }
-                          } catch {
-                            // Fallback
-                          }
-                        }}
-                        className="w-full py-2.5 px-3 bg-gradient-to-r from-rose-600 to-amber-500 hover:opacity-95 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>ให้ Gemini คิดคำลับใหม่ด้วย AI</span>
-                      </button>
-                    </div>
+                  <div className="pt-2 border-t border-amber-200">
+                    <InsiderWordSelector
+                      selectedCategory={selectedRerollCat}
+                      onCategoryChange={setSelectedRerollCat}
+                      currentSecretWord={currentRoom.secretWord}
+                      onDirectWordPick={(word, catLabel) =>
+                        onUpdateSecretWord(word, catLabel)
+                      }
+                      variant="master_reroll"
+                    />
                   </div>
                 )}
 

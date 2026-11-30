@@ -1,42 +1,133 @@
-// Thai Game Master Text-to-Speech & Sound Orchestrator for In-Person Tabletop Mode
+// Thai Game Master Hybrid AI Voice & Dynamic Callout Orchestrator for In-Person Tabletop Mode
 import { tableAudio } from './tableAudio';
+import {
+  GM_VOICE_BY_CLIP_ID,
+  GM_VOICE_BY_EXACT_TEXT,
+  getGmVoiceAudioUrl,
+} from '../data/gmVoiceManifest';
 
-const HOUR_WORDS: Record<number, string> = {
-  1: 'ตีหนึ่ง',
-  2: 'ตีสอง',
-  3: 'ตีสาม',
-  4: 'ตีสี่',
-  5: 'ตีห้า',
-  6: 'ตีหก',
-};
+export type TtsAudioStatus =
+  | 'ready'
+  | 'needs_unlock'
+  | 'no_thai_voice'
+  | 'unsupported';
+
+export interface TtsStatusSnapshot {
+  status: TtsAudioStatus;
+  isUnlocked: boolean;
+  isSpeaking: boolean;
+  hasThaiVoice: boolean;
+}
+
+interface QueueSegment {
+  kind: 'ai_clip' | 'tts_text';
+  clipId?: string;
+  text: string;
+  rate: number;
+  pitch: number;
+}
 
 class ThaiGameMasterTTS {
   private enabled: boolean = true;
   private volume: number = 1.0;
   private selectedVoice: SpeechSynthesisVoice | null = null;
+  private unlockedByGesture: boolean = false;
+  private isSpeakingNow: boolean = false;
+  private status: TtsAudioStatus = 'needs_unlock';
   private lastSpokenKey: string = '';
+  private statusListeners = new Set<(snapshot: TtsStatusSnapshot) => void>();
+  private speechQueue: QueueSegment[] = [];
+  private isProcessingQueue: boolean = false;
+  private watchdogTimerId: number | null = null;
+  private keepAliveTimerId: number | null = null;
+  private activeAudioEl: HTMLAudioElement | null = null;
+  private sharedAudioEl: HTMLAudioElement | null = null;
 
   constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.initVoice();
-      window.speechSynthesis.onvoiceschanged = () => {
+    if (typeof window !== 'undefined') {
+      if ('speechSynthesis' in window) {
         this.initVoice();
-      };
+        window.speechSynthesis.onvoiceschanged = () => {
+          this.initVoice();
+        };
+      }
+      this.refreshStatus();
     }
   }
 
+  private getOrCreateSharedAudioElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    if (!this.sharedAudioEl) {
+      this.sharedAudioEl = new Audio();
+      this.sharedAudioEl.preload = 'auto';
+    }
+    return this.sharedAudioEl;
+  }
+
   private initVoice() {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.refreshStatus();
+      return;
+    }
     const voices = window.speechSynthesis.getVoices();
-    // Prioritize Thai voices (e.g. Google ภาษาไทย, Narisa, Kanya, or any th-TH voice)
     const thaiVoice =
       voices.find((v) => v.lang === 'th-TH' || v.lang.startsWith('th')) ||
       voices.find((v) => v.name.toLowerCase().includes('thai')) ||
       null;
     this.selectedVoice = thaiVoice;
+    this.refreshStatus();
+  }
+
+  private refreshStatus() {
+    // Because primary GM narration uses pre-generated AI .wav clips,
+    // audio works on all modern browsers once unlocked by a user gesture.
+    if (typeof window === 'undefined') {
+      this.status = 'unsupported';
+    } else if (!this.unlockedByGesture) {
+      this.status = 'needs_unlock';
+    } else {
+      this.status = 'ready';
+    }
+    this.emitStatus();
+  }
+
+  private emitStatus() {
+    const snap = this.getStatusSnapshot();
+    this.statusListeners.forEach((cb) => {
+      try {
+        cb(snap);
+      } catch {
+        // Ignore subscriber error
+      }
+    });
+  }
+
+  public getStatusSnapshot(): TtsStatusSnapshot {
+    return {
+      status: this.status,
+      isUnlocked: this.unlockedByGesture,
+      isSpeaking: this.isSpeakingNow,
+      hasThaiVoice: Boolean(this.selectedVoice),
+    };
+  }
+
+  public subscribeStatus(
+    listener: (snapshot: TtsStatusSnapshot) => void
+  ): () => void {
+    this.statusListeners.add(listener);
+    listener(this.getStatusSnapshot());
+    return () => {
+      this.statusListeners.delete(listener);
+    };
   }
 
   public isSupported(): boolean {
+    return typeof window !== 'undefined';
+  }
+
+  public isSpeechSynthesisSupported(): boolean {
     return typeof window !== 'undefined' && 'speechSynthesis' in window;
   }
 
@@ -46,8 +137,8 @@ class ThaiGameMasterTTS {
 
   public setEnabled(val: boolean) {
     this.enabled = val;
-    if (!val && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (!val) {
+      this.cancel();
     }
   }
 
@@ -57,22 +148,171 @@ class ThaiGameMasterTTS {
 
   public setVolume(val: number) {
     this.volume = Math.max(0, Math.min(1, val));
-  }
-
-  private speechQueue: { text: string; dedupeKey?: string; rate: number; pitch: number }[] = [];
-  private isProcessingQueue: boolean = false;
-
-  public cancel() {
-    this.speechQueue = [];
-    this.isProcessingQueue = false;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (this.activeAudioEl) {
+      this.activeAudioEl.volume = this.volume;
     }
   }
 
   /**
-   * Speak a Thai phrase with SpeechSynthesisUtterance.
-   * Dedupes by key and enqueues utterances so sentences don't get cut off abruptly.
+   * Unlocks Web Audio, persistent HTML5 Audio element (for iOS/iPadOS Safari async playback),
+   * and Web Speech API within a direct user gesture (click/tap).
+   */
+  public unlockFromUserGesture(): TtsStatusSnapshot {
+    tableAudio.unlockAudio();
+
+    const wasUnlocked = this.unlockedByGesture;
+    this.unlockedByGesture = true;
+    this.initVoice();
+
+    // Unlock persistent HTMLAudioElement on first user gesture so subsequent async Firestore phase transitions can play freely on iPad/iOS
+    const sharedAudio = this.getOrCreateSharedAudioElement();
+    if (
+      sharedAudio &&
+      !wasUnlocked &&
+      !this.isProcessingQueue &&
+      this.speechQueue.length === 0
+    ) {
+      try {
+        sharedAudio.src =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        sharedAudio.volume = 0.01;
+        const p = sharedAudio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (!this.isProcessingQueue) {
+              sharedAudio.pause();
+              sharedAudio.currentTime = 0;
+              sharedAudio.volume = this.volume;
+            }
+          }).catch(() => {
+            // Ignore silent prime rejection
+          });
+        }
+      } catch {
+        // Ignore silent prime error
+      }
+    }
+
+    if (this.isSpeechSynthesisSupported()) {
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        if (
+          !wasUnlocked &&
+          !window.speechSynthesis.speaking &&
+          !this.isProcessingQueue &&
+          this.speechQueue.length === 0
+        ) {
+          const silentPrime = new SpeechSynthesisUtterance(' ');
+          silentPrime.lang = 'th-TH';
+          silentPrime.volume = 0;
+          silentPrime.rate = 2;
+          if (this.selectedVoice) {
+            silentPrime.voice = this.selectedVoice;
+          }
+          window.speechSynthesis.speak(silentPrime);
+        }
+      } catch {
+        // Ignore prime errors
+      }
+    }
+
+    this.refreshStatus();
+    return this.getStatusSnapshot();
+  }
+
+  private clearActiveTimers() {
+    if (this.watchdogTimerId !== null) {
+      window.clearTimeout(this.watchdogTimerId);
+      this.watchdogTimerId = null;
+    }
+    if (this.keepAliveTimerId !== null) {
+      window.clearInterval(this.keepAliveTimerId);
+      this.keepAliveTimerId = null;
+    }
+  }
+
+  public cancel() {
+    this.speechQueue = [];
+    this.isProcessingQueue = false;
+    this.isSpeakingNow = false;
+    this.lastSpokenKey = '';
+    this.clearActiveTimers();
+
+    if (this.activeAudioEl) {
+      try {
+        this.activeAudioEl.onplay = null;
+        this.activeAudioEl.onended = null;
+        this.activeAudioEl.onerror = null;
+        this.activeAudioEl.pause();
+        this.activeAudioEl.currentTime = 0;
+      } catch {
+        // Ignore audio stop errors
+      }
+      this.activeAudioEl = null;
+    }
+
+    if (this.isSpeechSynthesisSupported()) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
+    }
+    this.emitStatus();
+  }
+
+  /**
+   * Enqueues a pre-generated AI voice clip (by clipId) followed by an optional
+   * dynamic player name / secret word callout spoken via device TTS.
+   */
+  public speakClip(
+    clipId: string,
+    dedupeKey?: string,
+    dynamicCalloutText?: string,
+    interrupt: boolean = false
+  ) {
+    if (!this.enabled) return;
+    const effectiveKey = dedupeKey || clipId;
+    if (!interrupt && effectiveKey && this.lastSpokenKey === effectiveKey) {
+      return;
+    }
+
+    if (interrupt) {
+      this.cancel();
+    }
+
+    if (effectiveKey) {
+      this.lastSpokenKey = effectiveKey;
+    }
+
+    const clipDef = GM_VOICE_BY_CLIP_ID[clipId];
+    this.speechQueue.push({
+      kind: 'ai_clip',
+      clipId,
+      text: clipDef?.text || '',
+      rate: 0.95,
+      pitch: 1.0,
+    });
+
+    if (dynamicCalloutText && dynamicCalloutText.trim()) {
+      this.speechQueue.push({
+        kind: 'tts_text',
+        text: dynamicCalloutText.trim(),
+        rate: 0.96,
+        pitch: 1.0,
+      });
+    }
+
+    if (!this.isProcessingQueue) {
+      this.processNextInQueue();
+    }
+  }
+
+  /**
+   * Speak a Thai phrase. Automatically upgrades to pre-generated AI audio
+   * if the text matches a known GM script in GM_VOICE_MANIFEST.
    */
   public speak(
     text: string,
@@ -81,13 +321,12 @@ class ThaiGameMasterTTS {
     pitch: number = 1.0,
     interrupt: boolean = false
   ) {
-    if (!this.enabled) return;
-    if (dedupeKey && this.lastSpokenKey === dedupeKey) return;
-    if (dedupeKey) {
-      this.lastSpokenKey = dedupeKey;
-    }
+    if (!this.enabled || !text.trim()) return;
+    if (!interrupt && dedupeKey && this.lastSpokenKey === dedupeKey) return;
 
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    const matchedClip = GM_VOICE_BY_EXACT_TEXT[text.trim()];
+    if (matchedClip) {
+      this.speakClip(matchedClip.clipId, dedupeKey, undefined, interrupt);
       return;
     }
 
@@ -95,15 +334,29 @@ class ThaiGameMasterTTS {
       this.cancel();
     }
 
-    this.speechQueue.push({ text, dedupeKey, rate, pitch });
+    if (dedupeKey) {
+      this.lastSpokenKey = dedupeKey;
+    }
+
+    this.speechQueue.push({
+      kind: 'tts_text',
+      text: text.trim(),
+      rate,
+      pitch,
+    });
+
     if (!this.isProcessingQueue) {
       this.processNextInQueue();
     }
   }
 
   private processNextInQueue() {
+    this.clearActiveTimers();
+
     if (this.speechQueue.length === 0) {
       this.isProcessingQueue = false;
+      this.isSpeakingNow = false;
+      this.emitStatus();
       return;
     }
 
@@ -111,10 +364,192 @@ class ThaiGameMasterTTS {
     const item = this.speechQueue.shift();
     if (!item) {
       this.isProcessingQueue = false;
+      this.isSpeakingNow = false;
+      this.emitStatus();
+      return;
+    }
+
+    let settled = false;
+    const finishAndContinue = (delayMs: number = 120) => {
+      if (settled) return;
+      settled = true;
+      this.clearActiveTimers();
+      this.activeAudioEl = null;
+      this.isSpeakingNow = false;
+      this.emitStatus();
+      window.setTimeout(() => {
+        this.processNextInQueue();
+      }, delayMs);
+    };
+
+    if (item.kind === 'ai_clip' && item.clipId) {
+      this.playAiClipSegment(item.clipId, item.text, finishAndContinue);
+    } else {
+      this.playTtsSegment(item, finishAndContinue);
+    }
+  }
+
+  private playAiClipSegment(
+    clipId: string,
+    fallbackText: string,
+    finishAndContinue: (delayMs?: number) => void
+  ) {
+    const audio = this.getOrCreateSharedAudioElement();
+    if (!audio) {
+      finishAndContinue(50);
+      return;
+    }
+
+    const staticUrl = getGmVoiceAudioUrl(clipId);
+    const apiFallbackUrl = `/api/tts/gm/${clipId}`;
+    let triedApiFallback = false;
+
+    try {
+      audio.pause();
+    } catch {
+      // Ignore pause error
+    }
+    audio.src = staticUrl;
+    audio.volume = this.volume;
+    this.activeAudioEl = audio;
+
+    // Watchdog in case network or audio decoding hangs
+    this.watchdogTimerId = window.setTimeout(() => {
+      try {
+        audio.pause();
+      } catch {
+        // Ignore pause error
+      }
+      finishAndContinue(60);
+    }, 22000);
+
+    audio.onplay = () => {
+      this.unlockedByGesture = true;
+      this.isSpeakingNow = true;
+      this.refreshStatus();
+    };
+
+    audio.onended = () => {
+      finishAndContinue(100);
+    };
+
+    audio.onerror = () => {
+      if (!triedApiFallback) {
+        triedApiFallback = true;
+        audio.src = apiFallbackUrl;
+        audio.play().catch((err) => {
+          this.handleAudioPlayReject(err, fallbackText, finishAndContinue);
+        });
+        return;
+      }
+      // If both static .wav and API fallback failed, fall back to browser TTS
+      if (fallbackText) {
+        this.playTtsSegment(
+          { kind: 'tts_text', text: fallbackText, rate: 0.95, pitch: 1.0 },
+          finishAndContinue
+        );
+      } else {
+        finishAndContinue(60);
+      }
+    };
+
+    audio.play().catch((err) => {
+      const errName = err instanceof Error ? err.name : String(err);
+      if (errName === 'NotAllowedError') {
+        this.unlockedByGesture = false;
+        this.status = 'needs_unlock';
+        this.emitStatus();
+        finishAndContinue(60);
+        return;
+      }
+      if (!triedApiFallback) {
+        triedApiFallback = true;
+        audio.src = apiFallbackUrl;
+        audio.play().catch((err2) => {
+          this.handleAudioPlayReject(err2, fallbackText, finishAndContinue);
+        });
+      } else {
+        this.handleAudioPlayReject(err, fallbackText, finishAndContinue);
+      }
+    });
+  }
+
+  private handleAudioPlayReject(
+    err: unknown,
+    fallbackText: string,
+    finishAndContinue: (delayMs?: number) => void
+  ) {
+    const errName = err instanceof Error ? err.name : String(err);
+    if (errName === 'NotAllowedError') {
+      this.unlockedByGesture = false;
+      this.status = 'needs_unlock';
+      this.emitStatus();
+      finishAndContinue(60);
+      return;
+    }
+    if (fallbackText && this.isSpeechSynthesisSupported()) {
+      this.playTtsSegment(
+        { kind: 'tts_text', text: fallbackText, rate: 0.95, pitch: 1.0 },
+        finishAndContinue
+      );
+    } else {
+      finishAndContinue(60);
+    }
+  }
+
+  private playTtsSegment(
+    item: QueueSegment,
+    finishAndContinue: (delayMs?: number) => void
+  ) {
+    if (!item.text.trim()) {
+      finishAndContinue(50);
+      return;
+    }
+
+    if (!this.selectedVoice) {
+      this.initVoice();
+    }
+
+    // If the device has no native Thai speechSynthesis voice (common on iPad/iOS/Android),
+    // play the dynamic callout via /api/tts/speak on our unlocked HTMLAudioElement
+    if (!this.selectedVoice || !this.isSpeechSynthesisSupported()) {
+      const audio = this.getOrCreateSharedAudioElement();
+      if (audio) {
+        try {
+          audio.pause();
+        } catch {
+          // Ignore pause error
+        }
+        audio.src = `/api/tts/speak?text=${encodeURIComponent(item.text.trim())}`;
+        audio.volume = this.volume;
+        this.activeAudioEl = audio;
+        this.watchdogTimerId = window.setTimeout(() => {
+          try {
+            audio.pause();
+          } catch {
+            // Ignore pause error
+          }
+          finishAndContinue(60);
+        }, 12000);
+        audio.onplay = () => {
+          this.unlockedByGesture = true;
+          this.isSpeakingNow = true;
+          this.refreshStatus();
+        };
+        audio.onended = () => finishAndContinue(100);
+        audio.onerror = () => finishAndContinue(60);
+        audio.play().catch(() => finishAndContinue(60));
+        return;
+      }
+      finishAndContinue(50);
       return;
     }
 
     try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+
       const utterance = new SpeechSynthesisUtterance(item.text);
       utterance.lang = 'th-TH';
       utterance.rate = item.rate;
@@ -125,217 +560,198 @@ class ThaiGameMasterTTS {
         utterance.voice = this.selectedVoice;
       }
 
-      utterance.onend = () => {
-        // Small pause between sentences for natural tabletop pacing
-        window.setTimeout(() => {
-          this.processNextInQueue();
-        }, 120);
+      utterance.onstart = () => {
+        this.unlockedByGesture = true;
+        this.isSpeakingNow = true;
+        this.refreshStatus();
       };
 
-      utterance.onerror = () => {
-        this.processNextInQueue();
+      utterance.onend = () => {
+        finishAndContinue(100);
       };
+
+      utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
+        const errCode = event?.error || '';
+        if (errCode === 'not-allowed' || errCode === 'audio-busy') {
+          this.unlockedByGesture = false;
+          this.status = 'needs_unlock';
+          this.emitStatus();
+        }
+        finishAndContinue(50);
+      };
+
+      const watchdogMs = Math.max(4000, Math.min(18000, item.text.length * 170));
+      this.watchdogTimerId = window.setTimeout(() => {
+        try {
+          if (window.speechSynthesis.speaking) {
+            window.speechSynthesis.cancel();
+          }
+        } catch {
+          // Ignore timeout cancel errors
+        }
+        finishAndContinue(50);
+      }, watchdogMs);
+
+      const isIosDevice =
+        typeof navigator !== 'undefined' &&
+        /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (!isIosDevice) {
+        this.keepAliveTimerId = window.setInterval(() => {
+          try {
+            if (
+              window.speechSynthesis.speaking &&
+              !window.speechSynthesis.paused
+            ) {
+              window.speechSynthesis.pause();
+              window.speechSynthesis.resume();
+            }
+          } catch {
+            // Ignore keep-alive errors
+          }
+        }, 10000);
+      }
 
       window.speechSynthesis.speak(utterance);
     } catch {
-      this.processNextInQueue();
+      finishAndContinue(50);
     }
   }
 
-  // --- Game Master Scripted Moments ---
+  // ==========================================================================
+  // 1. Dying Message (เบาะแสมรณะ) Scripted Moments
+  // ==========================================================================
 
-  /** Called when entering Night Phases (1:00 AM) */
+  public speakDyingMessagePhase(
+    clipId: string,
+    dedupeKey: string,
+    dynamicCalloutText?: string,
+    interrupt: boolean = false
+  ) {
+    this.speakClip(clipId, dedupeKey, dynamicCalloutText, interrupt);
+  }
+
+  public testDyingMessageVoice() {
+    this.unlockFromUserGesture();
+    tableAudio.playWakeChime(3);
+    this.speakClip('dm_test', `test_dm_voice_${Date.now()}`, undefined, true);
+  }
+
+  // ==========================================================================
+  // 2. Cheese Thief (หนูขโมยชีส) Scripted Moments
+  // ==========================================================================
+
   public speakNightBegins() {
     tableAudio.playSleepChime();
-    this.speak(
-      'ทุกคนหลับตา และเอามือวางบนโต๊ะ... คืนนี้ชีสจะถูกขโมยหรือไม่',
-      'night_begins',
-      0.92,
-      1.0
-    );
+    this.speakClip('ct_night_begins', 'night_begins');
   }
 
-  /** Called at start of night hour 1-6 */
   public speakHourWake(hour: number) {
-    const hourText = HOUR_WORDS[hour] || `ตี ${hour}`;
-    tableAudio.playWakeChime(hour);
-    this.speak(
-      `หนู${hourText} ลืมตา... ตรวจดูรอบตัวหรือส่องถ้วยเต๋า`,
-      `hour_wake_${hour}`,
-      0.95,
-      1.0
-    );
+    const clamped = Math.max(1, Math.min(6, hour));
+    tableAudio.playWakeChime(clamped);
+    this.speakClip(`ct_wake_${clamped}`, `hour_wake_${clamped}`);
   }
 
-  /** Called at sleep window of night hour to command eyes closed */
   public speakHourSleep(hour: number) {
-    const hourText = HOUR_WORDS[hour] || `ตี ${hour}`;
+    const clamped = Math.max(1, Math.min(6, hour));
     tableAudio.playSleepChime();
-    this.speak(`หนู${hourText} หลับตา`, `hour_sleep_${hour}`, 1.0, 1.0);
+    this.speakClip(`ct_sleep_${clamped}`, `hour_sleep_${clamped}`);
   }
 
-  /** Called when transitioning to follower phase for 6-8 players */
   public speakFollowerThiefSelect() {
-    this.speak(
-      'จอมโจรชีส ลืมตาขึ้นมาแตะเลือกลูกน้อง... จอมโจรชีส หลับตา',
-      'follower_thief_select',
-      0.92,
-      1.0
-    );
+    this.speakClip('ct_follower_select', 'follower_thief_select');
   }
 
-  /** Called when followers wake to acknowledge each other (7 players) */
   public speakFollowersMeet() {
-    this.speak(
-      'ลูกน้องทั้งสองคน ลืมตาขึ้นมารู้จักกัน... ลูกน้อง หลับตา',
-      'followers_meet',
-      0.92,
-      1.0
-    );
+    this.speakClip('ct_followers_meet', 'followers_meet');
   }
 
-  /** Called when morning arrives / voting phase starts */
   public speakMorningWake() {
     tableAudio.playMorningGong();
-    this.speak(
-      'ทุกคนลืมตา ตอนนี้เช้าแล้ว! ชีสก้อนทองกลางโต๊ะหายไปแล้ว! เริ่มการถกเถียงและจับตัวคนร้ายได้',
-      'morning_wake',
-      0.92,
-      1.05
-    );
+    this.speakClip('ct_morning_wake', 'morning_wake');
   }
 
-  /** Preview voice button for host */
   public testVoice() {
+    this.unlockFromUserGesture();
     tableAudio.playHourChime(3);
-    this.speak(
-      'ทดสอบเสียง Game Master... หนูตีหนึ่ง ลืมตา... หนูตีหนึ่ง หลับตา',
-      `test_voice_${Date.now()}`,
-      0.95,
-      1.0
-    );
+    this.speakClip('ct_test', `test_voice_${Date.now()}`, undefined, true);
   }
 
-  // --- Insider (จอมบงการคำใบ้) Scripted Moments ---
+  // ==========================================================================
+  // 3. Insider (จอมบงการคำใบ้) Scripted Moments
+  // ==========================================================================
 
-  /** Step 3A: Everyone closes eyes while Master checks/customizes the Secret Word */
   public speakInsiderMasterWordCheck() {
     tableAudio.playHourChime(2);
-    this.speak(
-      'ทุกคนหลับตา... มาสเตอร์ลืมตาตรวจสอบคำศัพท์ลับบนหน้าจอ แล้วกดยืนยันเมื่อพร้อม',
-      'insider_master_word_check',
-      0.94,
-      1.0
-    );
+    this.speakClip('ins_master_check', 'insider_master_word_check');
   }
 
-  /** Step 3B Stage 1: Master closes eyes (3s buffer) */
   public speakInsiderMasterCloseEyes() {
     tableAudio.playSleepChime();
-    this.speak(
-      'มาสเตอร์ หลับตา',
-      'insider_master_close_eyes',
-      0.95,
-      1.0
-    );
+    this.speakClip('ins_master_close', 'insider_master_close_eyes');
   }
 
-  /** Step 3B Stage 2: Insider wakes up to see the Secret Word (8s buffer) */
   public speakInsiderWakeToPeekWord() {
     tableAudio.playHourChime(4);
-    this.speak(
-      'จอมบงการ อินไซเดอร์ ลืมตาขึ้นมาดูคำศัพท์ลับบนหน้าจอ',
-      'insider_wake_peek',
-      0.95,
-      1.0
-    );
+    this.speakClip('ins_insider_wake', 'insider_wake_peek');
   }
 
-  /** Step 3C: Insider closes eyes before Quiz starts */
   public speakInsiderCloseEyes() {
     tableAudio.playSleepChime();
-    this.speak(
-      'อินไซเดอร์ หลับตา',
-      'insider_close_eyes',
-      0.96,
-      1.0
-    );
+    this.speakClip('ins_insider_close', 'insider_close_eyes');
   }
 
-  /** Step 4: Quiz Phase starts */
   public speakInsiderQuizStart() {
     tableAudio.playMorningGong();
-    this.speak(
-      'ทุกคนลืมตา! เริ่มตั้งคำถาม ใช่ หรือ ไม่ใช่ กับมาสเตอร์ เพื่อทายคำศัพท์ลับให้ทันเวลาได้เลย',
-      'insider_quiz_start',
-      0.94,
-      1.05
-    );
+    this.speakClip('ins_quiz_start', 'insider_quiz_start');
   }
 
-  /** Step 5A: Word Guessed -> Flip Sand Timer & Stage 1 Guesser Judgment Vote */
   public speakInsiderWordGuessed(guesserName: string) {
     tableAudio.playMorningGong();
-    this.speak(
-      `ทายคำศัพท์ถูกต้องโดยคุณ ${guesserName}! พลิกกลับนาฬิกาทราย เริ่มถกเถียงและโหวตขั้นที่หนึ่งว่า ผู้ที่ทายคำถูก ใช่ อินไซเดอร์ หรือไม่`,
+    this.speakClip(
+      'ins_word_guessed',
       `insider_guessed_${guesserName}`,
-      0.94,
-      1.05
+      guesserName ? `ผู้ที่ทายคำถูกคือคุณ ${guesserName}` : undefined
     );
   }
 
-  /** Step 5B: Stage 1 Spared Guesser -> Proceed to Stage 2 General Vote */
   public speakInsiderGeneralVote() {
     tableAudio.playHourChime(5);
-    this.speak(
-      'เสียงข้างมากเชื่อว่าคนทายถูกเป็นพลเมืองดี! เข้าสู่การโหวตขั้นที่สอง ชี้ตัวผู้เล่นที่คุณสงสัยว่าเป็น อินไซเดอร์ ตัวจริง',
-      'insider_general_vote',
-      0.94,
-      1.0
-    );
+    this.speakClip('ins_general_vote', 'insider_general_vote');
   }
 
-  /** Step 6 (Timeout): Nobody guessed the secret word in time */
   public speakInsiderTimeoutLoss() {
     tableAudio.playDramaticReveal(false);
-    this.speak(
-      'หมดเวลาทายคำศัพท์! ไม่มีใครทายคำลับทันเวลา ทุกคนพ่ายแพ้ร่วมกันในรอบนี้',
-      'insider_timeout_loss',
-      0.94,
-      0.95
-    );
+    this.speakClip('ins_timeout_loss', 'insider_timeout_loss');
   }
 
-  /** Test voice for Insider Host */
   public testInsiderVoice() {
+    this.unlockFromUserGesture();
     tableAudio.playHourChime(4);
-    this.speak(
-      'ทดสอบเสียง Game Master เกมอินไซเดอร์... จอมบงการ อินไซเดอร์ ลืมตาดูคำศัพท์ลับ... อินไซเดอร์ หลับตา',
+    this.speakClip(
+      'ins_test',
       `test_insider_voice_${Date.now()}`,
-      0.95,
-      1.0
+      undefined,
+      true
     );
   }
 
-  // --- Avalon (ศึกอัศวินโต๊ะกลม) Scripted Moments ---
+  // ==========================================================================
+  // 4. Avalon (ศึกอัศวินโต๊ะกลม) Scripted Moments
+  // ==========================================================================
 
   public speakAvalonRoleDeal() {
     tableAudio.playWakeChime(2);
-    this.speak(
-      'แจกการ์ดบทบาทอัศวินโต๊ะกลมเรียบร้อยแล้ว... กรุณาแตะเปิดดูการ์ดบทบาทและนิมิตความลับบนหน้าจอของท่าน',
-      `avalon_role_deal_${Date.now()}`,
-      0.94,
-      1.0
-    );
+    this.speakClip('av_role_deal', `avalon_role_deal_${Date.now()}`);
   }
 
   public speakAvalonTabletopNightScript() {
+    this.unlockFromUserGesture();
     tableAudio.playSleepChime();
-    this.speak(
-      'ทุกคนหลับตา และกำมือวางไว้ข้างหน้า... สมุนของมอร์เดรด ลืมตาขึ้นมามองหน้าพวกเดียวกัน... สมุนมอร์เดรด หลับตา และชูนิ้วโป้งขึ้น... เมอร์ลิน ลืมตาดูคนร้ายที่ชูนิ้วโป้งอยู่... เมอร์ลิน หลับตา และทุกคนเก็บนิ้วโป้งลง... เพอร์ซิวาล ลืมตาดูเมอร์ลินและมอร์กาน่า... เพอร์ซิวาล หลับตา... ทุกคนลืมตาได้ เริ่มภารกิจอัศวินโต๊ะกลม!',
+    this.speakClip(
+      'av_night_script',
       `avalon_night_script_${Date.now()}`,
-      0.92,
-      1.0
+      undefined,
+      true
     );
   }
 
@@ -345,32 +761,24 @@ class ThaiGameMasterTTS {
     teamSize: number
   ) {
     tableAudio.playWakeChime(questNumber);
-    this.speak(
-      `ภารกิจที่ ${questNumber}... หัวหน้าทีมรอบนี้คือคุณ ${leaderName} กรุณาเลือกอัศวินจำนวน ${teamSize} คนเพื่อออกทำภารกิจ`,
+    this.speakClip(
+      'av_team_select',
       `avalon_team_select_${questNumber}_${leaderName}`,
-      0.95,
-      1.0
+      `ภารกิจที่ ${questNumber} หัวหน้าทีมคือคุณ ${leaderName} เลือกอัศวิน ${teamSize} คน`
     );
   }
 
   public speakAvalonTeamVote(questNumber: number) {
     tableAudio.playHourChime(3);
-    this.speak(
-      `หัวหน้าทีมเสนอรายชื่อครบแล้ว... ขอให้อัศวินทุกคนลงมติว่า อนุมัติ หรือ คัดค้าน ทีมภารกิจที่ ${questNumber}`,
-      `avalon_team_vote_${questNumber}_${Date.now()}`,
-      0.95,
-      1.0
+    this.speakClip(
+      'av_team_vote',
+      `avalon_team_vote_${questNumber}_${Date.now()}`
     );
   }
 
   public speakAvalonQuestVote(questNumber: number) {
     tableAudio.playMorningGong();
-    this.speak(
-      `เสียงข้างมากอนุมัติทีม! ขอให้อัศวินในทีมภารกิจที่ ${questNumber} กดเลือกส่งผลภารกิจ สำเร็จ หรือ ล้มเหลว อย่างเป็นความลับ`,
-      `avalon_quest_vote_${questNumber}`,
-      0.95,
-      1.02
-    );
+    this.speakClip('av_quest_vote', `avalon_quest_vote_${questNumber}`);
   }
 
   public speakAvalonQuestResult(
@@ -380,99 +788,76 @@ class ThaiGameMasterTTS {
   ) {
     if (passed) {
       tableAudio.playWakeChime(5);
-      this.speak(
-        `ผลการตัดสินภารกิจที่ ${questNumber}... ภารกิจสำเร็จ! ฝ่ายความดีได้คะแนนภารกิจนี้`,
+      this.speakClip(
+        'av_quest_pass',
         `avalon_quest_res_${questNumber}_pass`,
-        0.95,
-        1.05
+        `ภารกิจที่ ${questNumber} สำเร็จ`
       );
     } else {
       tableAudio.playSleepChime();
-      this.speak(
-        `ผลการตัดสินภารกิจที่ ${questNumber}... ภารกิจล้มเหลว! พบใบล้มเหลว ${failCount} ใบ ฝ่ายความชั่วได้คะแนนภารกิจนี้`,
+      this.speakClip(
+        'av_quest_fail',
         `avalon_quest_res_${questNumber}_fail`,
-        0.94,
-        0.95
+        `พบใบล้มเหลว ${failCount} ใบ`
       );
     }
   }
 
   public speakAvalonAssassination() {
     tableAudio.playSleepChime();
-    this.speak(
-      'ฝ่ายอัศวินทำภารกิจสำเร็จครบ 3 ครั้ง! แต่มือสังหารได้รับโอกาสสุดท้ายในการเปิดเผยตัวและชี้เป้าสังหาร เมอร์ลิน',
-      'avalon_assassination',
-      0.94,
-      0.98
-    );
+    this.speakClip('av_assassination', 'avalon_assassination');
   }
 
   public speakAvalonGameOver(winnerTeam: string, assassinated?: boolean) {
     tableAudio.playDramaticReveal(winnerTeam === 'good');
     if (winnerTeam === 'good') {
-      this.speak(
-        'จบเกม! มือสังหารทายตัวเมอร์ลินผิด ฝ่ายอัศวินแห่งความดีได้รับชัยชนะอย่างสมบูรณ์!',
-        'avalon_gameover_good',
-        0.95,
-        1.05
-      );
+      this.speakClip('av_gameover_good', 'avalon_gameover_good');
     } else if (assassinated) {
-      this.speak(
-        'จบเกม! มือสังหารลอบสังหารเมอร์ลินได้ถูกต้อง ฝ่ายสมุนมอร์เดรดพลิกกลับมาชนะ!',
-        'avalon_gameover_evil_assassin',
-        0.95,
-        0.98
+      this.speakClip(
+        'av_gameover_evil_assassin',
+        'avalon_gameover_evil_assassin'
       );
     } else {
-      this.speak(
-        'จบเกม! ภารกิจล้มเหลวครบ 3 ครั้ง ฝ่ายสมุนมอร์เดรดแห่งความมืดเป็นฝ่ายชนะ!',
-        'avalon_gameover_evil',
-        0.95,
-        0.98
-      );
+      this.speakClip('av_gameover_evil_quests', 'avalon_gameover_evil');
     }
   }
 
   public testAvalonVoice() {
+    this.unlockFromUserGesture();
     tableAudio.playWakeChime(3);
-    this.speak(
-      'ทดสอบเสียงผู้ดำเนินเกม ศึกอัศวินโต๊ะกลม อวาลอน... เมอร์ลิน ลืมตาดูคนร้าย... เมอร์ลิน หลับตา',
+    this.speakClip(
+      'av_test',
       `test_avalon_voice_${Date.now()}`,
-      0.95,
-      1.0
+      undefined,
+      true
     );
   }
 
-  // --- Undercover (สายลับสลับคำ) Scripted Moments ---
+  // ==========================================================================
+  // 5. Undercover (สายลับสลับคำ) Scripted Moments
+  // ==========================================================================
 
   public speakUndercoverDeal(categoryLabel: string) {
     tableAudio.playWakeChime(2);
-    this.speak(
-      `เริ่มเกมสายลับสลับคำ หมวดหมู่ ${categoryLabel}... กรุณาแตะเปิดดูคำลับของตัวเอง แล้วกดซ่อนการ์ดเมื่อจำได้แล้ว`,
-      `uc_deal_${Date.now()}`,
-      0.95,
-      1.0
+    this.speakClip(
+      'uc_deal',
+      `uc_deal_${categoryLabel}`,
+      categoryLabel ? `หมวดหมู่ ${categoryLabel}` : undefined
     );
   }
 
   public speakUndercoverSpeakerTurn(round: number, speakerName: string) {
     tableAudio.playWakeChime((round % 6) + 1);
-    this.speak(
-      `รอบที่ ${round}... ถึงตาคุณ ${speakerName} พูดบอกคำใบ้ 1 ประโยค`,
+    this.speakClip(
+      'uc_speaker_turn',
       `uc_turn_r${round}_${speakerName}`,
-      0.96,
-      1.02
+      `รอบที่ ${round} เชิญคุณ ${speakerName}`
     );
   }
 
   public speakUndercoverVotePhase(round: number) {
     tableAudio.playMorningGong();
-    this.speak(
-      `ทุกคนบอกคำใบ้ครบรอบที่ ${round} แล้ว! เริ่มถกเถียงและกดโหวตผู้เล่นที่คุณสงสัยว่าเป็นสายลับ หรือ มิสเตอร์ไวท์`,
-      `uc_vote_r${round}`,
-      0.95,
-      1.02
-    );
+    this.speakClip('uc_vote_phase', `uc_vote_r${round}`);
   }
 
   public speakUndercoverRoundVerdict(
@@ -481,21 +866,19 @@ class ThaiGameMasterTTS {
     nextRound: number
   ) {
     tableAudio.playSleepChime();
-    this.speak(
-      `ผลการโหวต ผู้ที่ถูกคัดออกคือคุณ ${eliminatedName} ตัวตนที่แท้จริงคือ ${roleLabel}... แต่เกมยังไม่จบ เตรียมเข้าสู่การใบ้คำรอบที่ ${nextRound}`,
+    this.speakClip(
+      'uc_round_verdict',
       `uc_verdict_r${nextRound}_${eliminatedName}`,
-      0.94,
-      1.0
+      `ผู้ที่ถูกคัดออกคือคุณ ${eliminatedName} ตัวตนคือ ${roleLabel}`
     );
   }
 
   public speakUndercoverMrWhiteChance(playerName: string) {
     tableAudio.playHourChime(5);
-    this.speak(
-      `คุณ ${playerName} ถูกโหวตออก และเขาคือ มิสเตอร์ไวท์! มิสเตอร์ไวท์ได้รับโอกาสสุดท้ายในการพิมพ์ทายคำลับของพลเมืองเพื่อขโมยชัยชนะ`,
+    this.speakClip(
+      'uc_mrwhite_chance',
       `uc_mrwhite_guess_${playerName}`,
-      0.94,
-      1.02
+      playerName ? `คุณ ${playerName} คือมิสเตอร์ไวท์` : undefined
     );
   }
 
@@ -504,127 +887,123 @@ class ThaiGameMasterTTS {
     civWord: string,
     spyWord: string
   ) {
-    const teamText =
+    const clipId =
       winnerTeam === 'civilians'
-        ? 'ฝ่ายพลเมืองดีเป็นฝ่ายชนะ!'
+        ? 'uc_gameover_civilians'
         : winnerTeam === 'mr_white'
-        ? 'มิสเตอร์ไวท์ทายคำลับถูกต้อง และขโมยชัยชนะไปครอง!'
-        : 'ฝ่ายสายลับแฝงตัวสำเร็จและเป็นฝ่ายชนะ!';
-    this.speak(
-      `จบเกม! ${teamText} คำของพลเมืองคือ ${civWord} และคำของสายลับคือ ${spyWord}`,
+        ? 'uc_gameover_mrwhite'
+        : 'uc_gameover_spy';
+    this.speakClip(
+      clipId,
       `uc_gameover_${winnerTeam}_${civWord}`,
-      0.94,
-      1.02
+      `คำของพลเมืองคือ ${civWord} และคำของสายลับคือ ${spyWord}`
     );
   }
 
   public testUndercoverVoice() {
+    this.unlockFromUserGesture();
     tableAudio.playWakeChime(3);
-    this.speak(
-      'ทดสอบเสียง Game Master เกมสายลับสลับคำ... ถึงตาคุณพูดบอกคำใบ้ 1 ประโยค แล้วร่วมกันโหวตหาตัวสายลับ',
-      `test_uc_voice_${Date.now()}`,
-      0.95,
-      1.0
-    );
+    this.speakClip('uc_test', `test_uc_voice_${Date.now()}`, undefined, true);
   }
 
-  // --- Detective Club (ชมรมนักสืบ) Scripted Moments ---
+  // ==========================================================================
+  // 6. Detective Club (ชมรมนักสืบ) Scripted Moments
+  // ==========================================================================
 
-  public speakDetectiveWordEntry(activePlayerName: string) {
+  public speakDetectiveWordEntry(activePlayerName: string, roundNumber: number = 1) {
     tableAudio.playWakeChime(2);
-    this.speak(
-      `เริ่มรอบสืบสวน... ผู้ตั้งโจทย์ในรอบนี้คือคุณ ${activePlayerName} กรุณาดูไพ่รูปภาพจริงในมือ วางไพ่ใบแรกหงายไว้กลางโต๊ะ แล้วพิมพ์คำศัพท์ลับลงในสมุดโน้ตบนหน้าจอ`,
-      `dc_word_entry_${activePlayerName}_${Date.now()}`,
-      0.95,
-      1.0
+    this.speakClip(
+      'dc_word_entry',
+      `dc_word_entry_r${roundNumber}_${activePlayerName}`,
+      activePlayerName ? `ผู้ตั้งโจทย์รอบนี้คือคุณ ${activePlayerName}` : undefined
     );
   }
 
-  public speakDetectiveCardRound(cardRound: number, currentTurnPlayerName: string) {
+  public speakDetectiveCardRound(
+    cardRound: number,
+    currentTurnPlayerName: string,
+    roundNumber: number = 1
+  ) {
     tableAudio.playWakeChime(cardRound === 1 ? 3 : 4);
-    if (cardRound === 1) {
-      this.speak(
-        `แจกสมุดโน้ตดิจิทัลเรียบร้อย! กรุณาแอบเปิดดูสมุดโน้ตบนมือถือของตัวเอง... ผู้ตั้งโจทย์วางไพ่ใบแรกแล้ว เชิญคุณ ${currentTurnPlayerName} เลือกไพ่รูปภาพจริงใบที่ 1 วางหงายบนโต๊ะหน้าตัวเอง`,
-        `dc_card_round_1_${currentTurnPlayerName}`,
-        0.95,
-        1.0
-      );
-    } else {
-      this.speak(
-        `เข้าสู่รอบวางไพ่รูปภาพจริงใบที่ 2 บนโต๊ะ... เริ่มจากผู้ตั้งโจทย์ คุณ ${currentTurnPlayerName} เลือกวางไพ่ใบที่ 2 หงายไว้คู่กับใบแรกบนโต๊ะ`,
-        `dc_card_round_2_${currentTurnPlayerName}`,
-        0.95,
-        1.0
-      );
-    }
-  }
-
-  public speakDetectivePlayerCardTurn(cardRound: number, playerName: string) {
-    tableAudio.playHourChime(cardRound === 1 ? 2 : 3);
-    this.speak(
-      `ตาต่อไป เชิญคุณ ${playerName} วางไพ่รูปภาพจริงใบที่ ${cardRound} หงายบนโต๊ะหน้าตัวเอง แล้วกดยืนยันในมือถือ`,
-      `dc_player_card_${cardRound}_${playerName}_${Date.now()}`,
-      0.96,
-      1.0
+    const clipId = cardRound === 1 ? 'dc_card_round_1' : 'dc_card_round_2';
+    this.speakClip(
+      clipId,
+      `dc_card_round_r${roundNumber}_c${cardRound}_${currentTurnPlayerName}`,
+      currentTurnPlayerName ? `เริ่มที่คุณ ${currentTurnPlayerName}` : undefined
     );
   }
 
-  public speakDetectiveDiscussion(secretWord: string, activePlayerName: string) {
+  public speakDetectivePlayerCardTurn(
+    cardRound: number,
+    playerName: string,
+    roundNumber: number = 1
+  ) {
+    tableAudio.playHourChime(cardRound === 1 ? 2 : 3);
+    this.speakClip(
+      'dc_player_card_turn',
+      `dc_player_card_r${roundNumber}_c${cardRound}_${playerName}`,
+      playerName ? `เชิญคุณ ${playerName} วางไพ่ใบที่ ${cardRound}` : undefined
+    );
+  }
+
+  public speakDetectiveDiscussion(
+    secretWord: string,
+    activePlayerName: string,
+    roundNumber: number = 1
+  ) {
+    tableAudio.playMorningGong();
+    this.speakClip(
+      'dc_discussion',
+      `dc_discussion_r${roundNumber}_${secretWord}`,
+      `คำศัพท์ลับคือ ${secretWord} เชิญคุณ ${activePlayerName}`
+    );
+  }
+
+  public speakDetectiveSpeakerTurn(
+    speakerName: string,
+    roundNumber: number = 1,
+    speakerIndex: number = 0
+  ) {
+    tableAudio.playHourChime(3);
+    this.speakClip(
+      'dc_speaker_turn',
+      `dc_speaker_r${roundNumber}_s${speakerIndex}_${speakerName}`,
+      speakerName ? `เชิญคุณ ${speakerName}` : undefined
+    );
+  }
+
+  public speakDetectiveTimeUp(roundNumber: number = 1) {
     tableAudio.playMorningGong();
     this.speak(
-      `ทุกคนวางไพ่บนโต๊ะครบ 2 ใบแล้ว! เฉลยคำศัพท์ลับประจำรอบนี้คือคำว่า ${secretWord}... ขอเชิญผู้ตั้งโจทย์ คุณ ${activePlayerName} ชี้ไพ่จริง 2 ใบบนโต๊ะแล้วเล่าเหตุผลเป็นคนแรก`,
-      `dc_discussion_${secretWord}`,
-      0.94,
-      1.02
-    );
-  }
-
-  public speakDetectiveSpeakerTurn(speakerName: string) {
-    tableAudio.playHourChime(3);
-    this.speak(
-      `เชิญคุณ ${speakerName} ชี้ไพ่รูปภาพจริง 2 ใบหน้าตัวเอง แล้วอธิบายว่าเชื่อมโยงกับคำศัพท์ลับอย่างไร`,
-      `dc_speaker_${speakerName}_${Date.now()}`,
-      0.95,
+      'หมดเวลาอธิบายไพ่แล้วครับ เชิญโฮสต์กดเปิดโหวตจับผิดได้เลย',
+      `dc_timeup_r${roundNumber}`,
+      0.98,
       1.0
     );
   }
 
-  public speakDetectiveVoting() {
+  public speakDetectiveVoting(roundNumber: number = 1) {
     tableAudio.playHourChime(5);
-    this.speak(
-      'ครบทุกคนแล้ว! ดูไพ่จริงบนโต๊ะประกอบการตัดสินใจ แล้วกดโหวตในมือถือของคุณว่า ใครคือผู้สมรู้ร่วมคิดที่แอบเนียนวางไพ่โดยไม่รู้คำลับ',
-      `dc_voting_${Date.now()}`,
-      0.95,
-      1.0
-    );
+    this.speakClip('dc_voting', `dc_voting_r${roundNumber}`);
   }
 
-  public speakDetectiveScoring(caught: boolean, conspiratorName: string) {
-    if (caught) {
-      this.speak(
-        `สรุปผลการโหวต! เหล่านักสืบจับตัวผู้สมรู้ร่วมคิด คุณ ${conspiratorName} ได้สำเร็จ! ก่อนเริ่มรอบต่อไป อย่าลืมเก็บไพ่ 2 ใบบนโต๊ะทิ้ง และจั่วไพ่จริงเพิ่มให้ครบ 6 ใบในมือ`,
-        `dc_scoring_caught_${conspiratorName}`,
-        0.95,
-        1.04
-      );
-    } else {
-      this.speak(
-        `สรุปผลการโหวต! ผู้สมรู้ร่วมคิดตัวจริงคือคุณ ${conspiratorName} ซึ่งตบตาเหล่านักสืบและรอดพ้นไปได้! ก่อนเริ่มรอบต่อไป อย่าลืมเก็บไพ่ 2 ใบบนโต๊ะทิ้ง และจั่วไพ่จริงเพิ่มให้ครบ 6 ใบในมือ`,
-        `dc_scoring_escaped_${conspiratorName}`,
-        0.95,
-        0.98
-      );
-    }
+  public speakDetectiveScoring(
+    caught: boolean,
+    conspiratorName: string,
+    roundNumber: number = 1
+  ) {
+    const clipId = caught ? 'dc_scoring_caught' : 'dc_scoring_escaped';
+    this.speakClip(
+      clipId,
+      `dc_scoring_r${roundNumber}_${caught ? 'caught' : 'escaped'}_${conspiratorName}`,
+      conspiratorName ? `ผู้สมรู้ร่วมคิดคือคุณ ${conspiratorName}` : undefined
+    );
   }
 
   public testDetectiveVoice() {
+    this.unlockFromUserGesture();
     tableAudio.playWakeChime(4);
-    this.speak(
-      'ทดสอบเสียง Game Master ชมรมนักสืบ... แอบดูสมุดโน้ตในมือถือ แล้ววางไพ่รูปภาพจริงหงายบนโต๊ะหน้าตัวเอง',
-      `test_dc_voice_${Date.now()}`,
-      0.95,
-      1.0
-    );
+    this.speakClip('dc_test', `test_dc_voice_${Date.now()}`, undefined, true);
   }
 }
 

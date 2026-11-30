@@ -6,7 +6,6 @@ import {
   Check,
   X,
   Send,
-  Trophy,
   RotateCcw,
   Sparkles,
   Flame,
@@ -25,6 +24,11 @@ import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
 import { AvalonQuestTracker } from './AvalonQuestTracker';
 import { AvalonRoleCard3D } from './AvalonRoleCard3D';
 import { AvalonQuestRevealModal } from './AvalonQuestRevealModal';
+import {
+  CompactVerdictHeader,
+  CompactVerdictRoster,
+  ExpandableVerdictRow,
+} from '../common/MinimalVerdict';
 
 export interface AvalonPhasesProps {
   currentRoom: FirestoreRoom;
@@ -81,6 +85,7 @@ export const AvalonPhases: React.FC<AvalonPhasesProps> = ({
 }) => {
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
   const [selectedAssassinTarget, setSelectedAssassinTarget] = useState<string>('');
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
 
   // Dramatic Quest Reveal Modal State
   const [activeRevealResult, setActiveRevealResult] = useState<{
@@ -618,127 +623,154 @@ export const AvalonPhases: React.FC<AvalonPhasesProps> = ({
         )}
 
         {/* PHASE 6: Scoring & Victory */}
-        {currentRoom.status === 'avalon_scoring' && (
-          <motion.div
-            key="avalon_scoring"
-            variants={PHASE_ANIMATION_VARIANTS}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="space-y-6"
-          >
-            {/* Victory Crest Banner */}
+        {currentRoom.status === 'avalon_scoring' && (() => {
+          const isGoodWin = currentRoom.winnerTeam === 'good';
+          const myPlayer = players.find((p) => p.id === currentUid);
+          const myMeta =
+            AVALON_ROLES_META[myPlayer?.role || 'avalon_loyal_servant'];
+          const myWon =
+            (isGoodWin && myMeta?.faction === 'good') ||
+            (!isGoodWin && myMeta?.faction === 'evil');
+
+          const sortedPlayers = [...players].sort((a, b) => {
+            const aMeta = AVALON_ROLES_META[a.role || 'avalon_loyal_servant'];
+            const bMeta = AVALON_ROLES_META[b.role || 'avalon_loyal_servant'];
+            const aWin =
+              (isGoodWin && aMeta?.faction === 'good') ||
+              (!isGoodWin && aMeta?.faction === 'evil')
+                ? 1
+                : 0;
+            const bWin =
+              (isGoodWin && bMeta?.faction === 'good') ||
+              (!isGoodWin && bMeta?.faction === 'evil')
+                ? 1
+                : 0;
+            return bWin - aWin;
+          });
+
+          const merlinPlayer = players.find((p) => p.role === 'avalon_merlin');
+          const assassinTarget = players.find(
+            (p) => p.id === currentRoom.avalonAssassinationTargetId
+          );
+
+          return (
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', damping: 18 }}
-              className={`p-6 sm:p-8 rounded-3xl text-center space-y-3 shadow-lg ${
-                currentRoom.winnerTeam === 'good'
-                  ? 'bg-gradient-to-br from-emerald-100 via-white to-amber-100 border-2 border-emerald-400 text-emerald-950'
-                  : 'bg-gradient-to-br from-rose-100 via-white to-amber-100 border-2 border-rose-400 text-rose-950'
-              }`}
+              key="avalon_scoring"
+              variants={PHASE_ANIMATION_VARIANTS}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="space-y-3"
             >
-              <span className="text-5xl block animate-bounce">
-                {currentRoom.winnerTeam === 'good' ? '👑' : '🔥'}
-              </span>
-
-              <div className="space-y-1">
-                <span className="text-xs font-mono font-bold uppercase tracking-wider px-3 py-1 bg-white/90 rounded-full inline-block border">
-                  {currentRoom.winnerTeam === 'good'
-                    ? 'VICTORY FOR ARTHUR · ฝ่ายอัศวินกอบกู้อาณาจักรสำเร็จ!'
-                    : 'EVIL TRIUMPHS · ฝ่ายปีศาจยึดครองอาณาจักร!'}
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-black">
-                  {currentRoom.winnerTeam === 'good'
+              <CompactVerdictHeader
+                theme={isGoodWin ? 'emerald' : 'rose'}
+                kicker={
+                  isGoodWin
+                    ? 'VICTORY FOR ARTHUR · ฝ่ายอัศวินชนะ'
+                    : 'EVIL TRIUMPHS · ฝ่ายปีศาจชนะ'
+                }
+                emoji={isGoodWin ? '👑' : '🔥'}
+                title={
+                  isGoodWin
                     ? 'ฝ่ายอัศวินแห่งอาเธอร์ ชนะ!'
-                    : 'ฝ่ายปีศาจแห่งมอร์ดเร็ด ชนะ!'}
-                </h2>
-                {currentRoom.avalonAssassinationTargetId && (
-                  <p className="text-xs sm:text-sm text-slate-600">
-                    {currentRoom.avalonAssassinationSuccess
-                      ? '🗡️ Assassin สังหาร Merlin ถูกต้องสำเร็จ!'
-                      : '🛡️ Assassin ทาย Merlin ผิด! Merlin ปลอดภัย!'}
-                  </p>
-                )}
-              </div>
-            </motion.div>
+                    : 'ฝ่ายปีศาจแห่งมอร์ดเร็ด ชนะ!'
+                }
+                subtitle={
+                  currentRoom.avalonAssassinationTargetId
+                    ? currentRoom.avalonAssassinationSuccess
+                      ? 'Assassin สังหาร Merlin ได้สำเร็จ!'
+                      : 'Assassin ทายผิด — Merlin รอดปลอดภัย!'
+                    : undefined
+                }
+                personalResult={
+                  myPlayer
+                    ? {
+                        won: myWon,
+                        label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${
+                          myMeta?.faction === 'good' ? '🛡️' : '🔥'
+                        } ${myMeta?.nameTh || ''}`,
+                        pointsText: myWon ? '+25 ELO' : '-15 ELO',
+                      }
+                    : undefined
+                }
+                facts={[
+                  {
+                    label: '🧙‍♂️ Merlin ตัวจริง',
+                    value: merlinPlayer?.name || '-',
+                  },
+                  {
+                    label: '🗡️ ผลลอบสังหาร',
+                    value: currentRoom.avalonAssassinationTargetId
+                      ? currentRoom.avalonAssassinationSuccess
+                        ? 'สังหาร Merlin สำเร็จ'
+                        : 'Merlin รอดปลอดภัย'
+                      : 'จบตามภารกิจ',
+                    sub: assassinTarget
+                      ? `เป้าหมาย: ${assassinTarget.name}`
+                      : undefined,
+                  },
+                ]}
+              />
 
-            {/* Revealed True Roles & Standings */}
-            <div className="p-6 bg-white border border-emerald-200 rounded-3xl space-y-4 shadow-sm">
-              <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-amber-500" />
-                  <h3 className="text-sm font-black text-slate-900">
-                    เฉลยบทบาทจริงและคะแนนอันดับ ELO
-                  </h3>
-                </div>
-                <span className="text-xs font-mono font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                  ชนะ +25 ELO / แพ้ -15 ELO
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {players.map((p, idx) => {
-                  const pMeta = AVALON_ROLES_META[p.role || 'avalon_loyal_servant'];
+              <CompactVerdictRoster title={`เฉลยบทบาท & ELO (${players.length} คน)`}>
+                {sortedPlayers.map((p) => {
+                  const pMeta =
+                    AVALON_ROLES_META[p.role || 'avalon_loyal_servant'];
                   const isWinner =
-                    (currentRoom.winnerTeam === 'good' && pMeta?.faction === 'good') ||
-                    (currentRoom.winnerTeam === 'evil' && pMeta?.faction === 'evil');
+                    (isGoodWin && pMeta?.faction === 'good') ||
+                    (!isGoodWin && pMeta?.faction === 'evil');
 
                   return (
-                    <motion.div
+                    <ExpandableVerdictRow
                       key={p.id}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: idx * 0.05 }}
-                      className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
-                        isWinner
-                          ? 'bg-emerald-50/80 border-emerald-300'
-                          : 'bg-slate-50/80 border-slate-200'
-                      }`}
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate flex items-center gap-1.5">
-                          <span>{p.name}</span>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                              pMeta?.faction === 'good'
-                                ? 'bg-emerald-200 text-emerald-900'
-                                : 'bg-rose-200 text-rose-900'
-                            }`}
-                          >
-                            {pMeta?.nameTh}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {isWinner ? (
-                            <strong className="text-emerald-700">✓ ฝ่ายชนะ (+25 ELO)</strong>
-                          ) : (
-                            <span className="text-slate-500">✕ ฝ่ายแพ้ (-15 ELO)</span>
-                          )}
-                        </div>
-                      </div>
-                    </motion.div>
+                      isExpanded={expandedPlayerId === p.id}
+                      onToggle={() =>
+                        setExpandedPlayerId((prev) =>
+                          prev === p.id ? null : p.id
+                        )
+                      }
+                      name={p.name}
+                      isMe={p.id === currentUid}
+                      avatarUrl={p.avatarUrl}
+                      roleEmoji={pMeta?.faction === 'good' ? '🛡️' : '🔥'}
+                      roleShort={pMeta?.nameTh || 'อัศวิน'}
+                      statusNote={isWinner ? 'ชนะ' : 'แพ้'}
+                      rightValue={isWinner ? '+25 ELO' : '-15 ELO'}
+                      rightTone={isWinner ? 'win' : 'neutral'}
+                      highlightTone={isWinner ? 'win' : 'none'}
+                      details={[
+                        {
+                          label: 'ฝ่าย',
+                          value:
+                            pMeta?.faction === 'good'
+                              ? 'ฝ่ายดี (อัศวิน)'
+                              : 'ฝ่ายร้าย (ปีศาจ)',
+                        },
+                        { label: 'บทบาท', value: pMeta?.nameTh || '-' },
+                        {
+                          label: 'ผล ELO',
+                          value: isWinner ? '+25 ELO' : '-15 ELO',
+                        },
+                      ]}
+                    />
                   );
                 })}
-              </div>
+              </CompactVerdictRoster>
 
               {isHost && (
-                <div className="pt-4 border-t border-emerald-100 flex justify-end">
-                  <motion.button
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    onClick={onRematch}
-                    className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm rounded-xl transition-all shadow-md cursor-pointer flex items-center gap-2"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>เปิดศึกรอบถัดไป (สลับ Leader) →</span>
-                  </motion.button>
-                </div>
+                <button
+                  type="button"
+                  onClick={onRematch}
+                  disabled={isLoading}
+                  className="w-full py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm rounded-2xl transition-all shadow-xs cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>เปิดศึกรอบถัดไป (สลับ Leader) →</span>
+                </button>
               )}
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

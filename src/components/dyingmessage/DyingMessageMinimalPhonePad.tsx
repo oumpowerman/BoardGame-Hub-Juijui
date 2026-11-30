@@ -132,26 +132,25 @@ export const DyingMessageMinimalPhonePad: React.FC<
         )}
       </div>
 
-      {/* 4. Convenience Action 3: Press & Hold to Peek Own Role / Secret Note */}
+      {/* 4. Convenience Action 3: Tap or Hold to Peek Own Role / Secret Note */}
       <div className="rounded-3xl bg-white border border-amber-200 p-4 space-y-3 shadow-2xs">
         <button
           type="button"
+          onClick={() => setIsPeekingSecret((prev) => !prev)}
           onMouseDown={() => setIsPeekingSecret(true)}
           onMouseUp={() => setIsPeekingSecret(false)}
           onMouseLeave={() => setIsPeekingSecret(false)}
-          onTouchStart={() => setIsPeekingSecret(true)}
-          onTouchEnd={() => setIsPeekingSecret(false)}
           className="w-full py-3 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 select-none cursor-pointer"
         >
           {isPeekingSecret ? (
             <>
               <EyeOff className="w-4 h-4 text-amber-700" />
-              <span>ปล่อยนิ้วเพื่อซ่อนความลับ</span>
+              <span>แตะซ้ำหรือปล่อยนิ้วเพื่อซ่อนความลับ</span>
             </>
           ) : (
             <>
               <Eye className="w-4 h-4 text-amber-700" />
-              <span>กดค้างเพื่อแอบดูบทบาท / ผลส่องส่วนตัว</span>
+              <span>แตะเพื่อแอบดูบทบาท / ผลส่องส่วนตัว</span>
               {myPlayer?.role === 'dm_detective' &&
                 myPlayer.dmInspectedTargetName && (
                   <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black animate-pulse">
@@ -170,6 +169,11 @@ export const DyingMessageMinimalPhonePad: React.FC<
             <div className={`text-sm font-black ${myRoleInfo.badgeText}`}>
               บทบาทของคุณ: {myRoleInfo.nameTh}
             </div>
+            {!isAlive && (
+              <div className="p-2 rounded-xl bg-purple-100 border border-purple-300 text-purple-950 text-xs font-extrabold">
+                👻 สถานะปัจจุบัน: วิญญาณผู้ตาย (ผู้ทิ้งเบาะแสมรณะ · ห้ามพูดใบ้)
+              </div>
+            )}
             <p className="text-xs text-slate-700">{myRoleInfo.shortAbility}</p>
 
             {/* Accomplice Secret Info: Who the Killer is */}

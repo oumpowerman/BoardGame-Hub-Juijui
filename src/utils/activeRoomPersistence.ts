@@ -9,7 +9,7 @@ export interface ActiveRoomSession {
 }
 
 const STORAGE_KEY = 'tabletop_active_room_session_v1';
-const SESSION_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
+const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 export function saveActiveRoomSession(
   session: Omit<ActiveRoomSession, 'updatedAt'>

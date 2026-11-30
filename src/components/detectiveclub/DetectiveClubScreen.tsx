@@ -17,7 +17,9 @@ import {
   leaveOrCloseTableRoom,
   listenToRoom,
   listenToRoomPlayers,
+  updateDetectiveClubLobbySettings,
   startDetectiveClubGame,
+  reassignDetectiveClubActivePlayer,
   submitDetectiveClubSecretWord,
   confirmDetectiveClubCardPlaced,
   advanceDetectiveClubCardRound,
@@ -25,6 +27,8 @@ import {
   startDetectiveClubVoting,
   submitDetectiveClubVote,
   rematchDetectiveClubGame,
+  finishDetectiveClubMatch,
+  restartDetectiveClubNewMatch,
 } from '../../firebase/tableService';
 import {
   UserProfile,
@@ -90,6 +94,10 @@ const DETECTIVE_CLUB_PHASE_LABELS: Partial<
     label: 'STEP 6 · สรุปคะแนน Victory Points',
     color: 'text-purple-900 bg-purple-100 border-purple-200',
   },
+  dc_match_over: {
+    label: '🏆 จบแมตช์ · สรุปแชมป์ประจำโต๊ะ',
+    color: 'text-amber-950 bg-amber-300 border-amber-400',
+  },
 };
 
 export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
@@ -115,7 +123,8 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   const [isShareModalOpen, setIsShareModalOpen] = useState<boolean>(false);
   const [isDisbandModalOpen, setIsDisbandModalOpen] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [discussionDurationSeconds, setDiscussionDurationSeconds] = useState<number>(90);
+  const [discussionDurationSeconds, setDiscussionDurationSeconds] =
+    useState<number>(90);
 
   // Common Room Transition Hook
   const {
@@ -128,13 +137,14 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     runStartGameTransition,
   } = useRoomTransition('detective-club');
 
-  // Custom Hook: Discussion Timer, Chimes, Fanfare
-  const { discussionSecondsLeft } = useDetectiveClubGameMaster({
-    activeRoom,
-    players,
-    currentUid: currentUser.uid,
-    soundEnabled,
-  });
+  // Custom Hook: Synced Discussion Timer, Chimes, Time-Up Alert, Fanfare
+  const { discussionSecondsLeft, isDiscussionTimeUp } =
+    useDetectiveClubGameMaster({
+      activeRoom,
+      players,
+      currentUid: currentUser.uid,
+      soundEnabled,
+    });
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -172,6 +182,9 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
       setActiveRoom(updatedRoom);
       onActiveRoomChange?.(updatedRoom);
       if (updatedRoom) {
+        if (updatedRoom.dcDiscussionDurationSeconds) {
+          setDiscussionDurationSeconds(updatedRoom.dcDiscussionDurationSeconds);
+        }
         saveActiveRoomSession({
           roomId: updatedRoom.id,
           roomCode: updatedRoom.roomCode,
@@ -182,9 +195,12 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
       }
     });
 
-    const unsubPlayers = listenToRoomPlayers(selectedRoomId, (updatedPlayers) => {
-      setPlayers(updatedPlayers);
-    });
+    const unsubPlayers = listenToRoomPlayers(
+      selectedRoomId,
+      (updatedPlayers) => {
+        setPlayers(updatedPlayers);
+      }
+    );
 
     return () => {
       unsubRoom();
@@ -200,30 +216,38 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
 
-    await runCreateRoomTransition(async () => {
-      const created = await createTableRoom(
-        currentUser.accountName,
-        'detective-club',
-        `โต๊ะสมาคมนักสืบของ ${currentUser.accountName}`,
-        8
+    try {
+      await runCreateRoomTransition(async () => {
+        const created = await createTableRoom(
+          currentUser.accountName,
+          'detective-club',
+          `โต๊ะสมาคมนักสืบของ ${currentUser.accountName}`,
+          8
+        );
+        setActiveRoom(created);
+        setSelectedRoomId(created.id);
+        setPlayers([
+          {
+            id: currentUser.uid,
+            name: currentUser.accountName,
+            isHost: true,
+            isReady: true,
+            joinedAt: new Date().toISOString(),
+          },
+        ]);
+        onActiveRoomChange?.(created);
+        showToast(
+          `เปิดห้อง #${created.roomCode} สำเร็จ! เข้าสู่ห้องรอผู้เล่นแล้ว`
+        );
+        return created;
+      });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถสร้างห้องได้'
       );
-      setActiveRoom(created);
-      setSelectedRoomId(created.id);
-      setPlayers([
-        {
-          id: currentUser.uid,
-          name: currentUser.accountName,
-          isHost: true,
-          isReady: true,
-          joinedAt: new Date().toISOString(),
-        },
-      ]);
-      onActiveRoomChange?.(created);
-      showToast(`เปิดห้อง #${created.roomCode} สำเร็จ! เข้าสู่ห้องรอผู้เล่นแล้ว`);
-      return created;
-    });
-
-    setIsLoading(false);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Join existing room with Transition
@@ -232,14 +256,20 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
 
-    await runJoinRoomTransition(room.roomCode, async () => {
-      await joinTableRoom(room.id, currentUser.accountName);
-      setActiveRoom(room);
-      setSelectedRoomId(room.id);
-      return room;
-    });
-
-    setIsLoading(false);
+    try {
+      await runJoinRoomTransition(room.roomCode, async () => {
+        await joinTableRoom(room.id, currentUser.accountName);
+        setActiveRoom(room);
+        setSelectedRoomId(room.id);
+        return room;
+      });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเข้าห้องได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Join by 4-Digit Code
@@ -249,35 +279,43 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
 
-    await runJoinRoomTransition(clean, async () => {
-      if (clean.startsWith('room_')) {
-        await joinTableRoom(clean, currentUser.accountName);
-        setSelectedRoomId(clean);
+    try {
+      await runJoinRoomTransition(clean, async () => {
+        if (clean.startsWith('room_')) {
+          await joinTableRoom(clean, currentUser.accountName);
+          setSelectedRoomId(clean);
+          setQuickJoinCode('');
+          return { roomCode: clean };
+        }
+
+        if (clean.length !== 4) {
+          const msg = 'กรุณากรอกรหัสห้อง 4 หลักให้ครบถ้วน';
+          setErrorMessage(msg);
+          throw new Error(msg);
+        }
+
+        const found = await findRoomByCode(clean);
+        if (!found) {
+          const msg = `ไม่พบห้องรหัส "${clean}" กรุณาตรวจสอบรหัสห้องอีกครั้ง`;
+          setErrorMessage(msg);
+          throw new Error(msg);
+        }
+
+        await joinTableRoom(found.id, currentUser.accountName);
+        setActiveRoom(found);
+        setSelectedRoomId(found.id);
         setQuickJoinCode('');
-        return { roomCode: clean };
+        return found;
+      });
+    } catch (err) {
+      if (!errorMessage) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'ไม่สามารถเข้าห้องได้'
+        );
       }
-
-      if (clean.length !== 4) {
-        const msg = 'กรุณากรอกรหัสห้อง 4 หลักให้ครบถ้วน';
-        setErrorMessage(msg);
-        throw new Error(msg);
-      }
-
-      const found = await findRoomByCode(clean);
-      if (!found) {
-        const msg = `ไม่พบห้องรหัส "${clean}" กรุณาตรวจสอบรหัสห้องอีกครั้ง`;
-        setErrorMessage(msg);
-        throw new Error(msg);
-      }
-
-      await joinTableRoom(found.id, currentUser.accountName);
-      setActiveRoom(found);
-      setSelectedRoomId(found.id);
-      setQuickJoinCode('');
-      return found;
-    });
-
-    setIsLoading(false);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // Leave / Close Room with Transition
@@ -354,18 +392,42 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
         setSelectedRoomId(null);
       }
     } catch (err) {
-      console.error('Failed to delete room:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถลบห้องได้'
+      );
     }
   };
 
   const handleToggleReady = async () => {
     if (!activeRoom) return;
     const myPlayer = players.find((p) => p.id === currentUser.uid);
-    await togglePlayerReady(activeRoom.id, !myPlayer?.isReady);
+    try {
+      await togglePlayerReady(activeRoom.id, !myPlayer?.isReady);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถอัปเดตสถานะพร้อมได้'
+      );
+    }
+  };
+
+  const handleSelectDiscussionDuration = async (seconds: number) => {
+    setDiscussionDurationSeconds(seconds);
+    if (!activeRoom || !isHost) return;
+    setErrorMessage(null);
+    try {
+      await updateDetectiveClubLobbySettings(activeRoom.id, seconds);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถบันทึกเวลาถกเถียงของโต๊ะได้'
+      );
+    }
   };
 
   const handleAddBot = async () => {
     if (!activeRoom) return;
+    setErrorMessage(null);
     try {
       await addPracticeTablemate(activeRoom.id);
     } catch (err) {
@@ -379,8 +441,10 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     if (!activeRoom || !isHost) return;
     try {
       await removePlayer(activeRoom.id, playerId);
-    } catch {
-      // Ignore
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถนำผู้เล่นออกจากโต๊ะได้'
+      );
     }
   };
 
@@ -390,14 +454,39 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     setIsLoading(true);
     setErrorMessage(null);
 
-    await runStartGameTransition(activeRoom.roomCode, async () => {
-      if (!players.some((p) => p.id === currentUser.uid)) {
-        await joinTableRoom(activeRoom.id, currentUser.accountName);
-      }
-      await startDetectiveClubGame(activeRoom.id, discussionDurationSeconds);
-    });
+    try {
+      await runStartGameTransition(activeRoom.roomCode, async () => {
+        if (!players.some((p) => p.id === currentUser.uid)) {
+          await joinTableRoom(activeRoom.id, currentUser.accountName);
+        }
+        await startDetectiveClubGame(
+          activeRoom.id,
+          activeRoom.dcDiscussionDurationSeconds ?? discussionDurationSeconds
+        );
+      });
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเริ่มเกมได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-    setIsLoading(false);
+  const handleReassignActivePlayer = async () => {
+    if (!activeRoom || !isHost || isLoading) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      await reassignDetectiveClubActivePlayer(activeRoom.id);
+      showToast('สลับสิทธิ์ผู้ตั้งโจทย์ให้ผู้เล่นคนถัดไปเรียบร้อยแล้ว');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถสลับผู้ตั้งโจทย์ได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleSubmitSecretWord = async (word: string) => {
@@ -419,10 +508,13 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   const handleConfirmCardPlaced = async (playerId: string) => {
     if (!activeRoom) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       await confirmDetectiveClubCardPlaced(activeRoom.id, playerId);
     } catch (err) {
-      console.error('Error confirming card placed:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถยืนยันการวางไพ่ได้'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -431,10 +523,13 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   const handleAdvanceCardRound = async (target: 2 | 'discussion') => {
     if (!activeRoom) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       await advanceDetectiveClubCardRound(activeRoom.id, target);
     } catch (err) {
-      console.error('Error advancing card round:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเปลี่ยนรอบไพ่ได้'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -442,20 +537,26 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
 
   const handleAdvanceSpeaker = async (nextSpeakerIndex: number) => {
     if (!activeRoom) return;
+    setErrorMessage(null);
     try {
       await advanceDetectiveClubSpeaker(activeRoom.id, nextSpeakerIndex);
     } catch (err) {
-      console.error('Error advancing speaker:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเลื่อนคิวผู้พูดได้'
+      );
     }
   };
 
   const handleStartVoting = async () => {
     if (!activeRoom) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       await startDetectiveClubVoting(activeRoom.id);
     } catch (err) {
-      console.error('Error starting voting:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเปิดโหวตได้'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -464,10 +565,13 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   const handleSubmitVote = async (targetId: string) => {
     if (!activeRoom) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       await submitDetectiveClubVote(activeRoom.id, currentUser.uid, targetId);
     } catch (err) {
-      console.error('Error submitting vote:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถส่งผลโหวตได้'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -476,10 +580,48 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   const handleRematch = async () => {
     if (!activeRoom || !isHost) return;
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       await rematchDetectiveClubGame(activeRoom.id);
     } catch (err) {
-      console.error('Error rematching:', err);
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเริ่มรอบถัดไปได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleFinishMatch = async () => {
+    if (!activeRoom || !isHost) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      await finishDetectiveClubMatch(activeRoom.id);
+      showToast('จบแมตช์ & บันทึกคะแนนอันดับ ELO ประจำโต๊ะเรียบร้อยแล้ว!');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถสรุปแชมป์แมตช์ได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRestartMatch = async () => {
+    if (!activeRoom || !isHost) return;
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      await restartDetectiveClubNewMatch(
+        activeRoom.id,
+        activeRoom.dcDiscussionDurationSeconds ?? discussionDurationSeconds
+      );
+      showToast('เริ่มแมตช์ใหม่ (รีเซ็ต 0 VP) เรียบร้อยแล้ว!');
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'ไม่สามารถเริ่มแมตช์ใหม่ได้'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -590,7 +732,9 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
                   setSoundEnabled(next);
                   thaiGameMaster.setEnabled(next);
                 }}
-                onTestVoice={() => thaiGameMaster.testDetectiveVoice()}
+                onTestVoice={
+                  isHost ? () => thaiGameMaster.testDetectiveVoice() : undefined
+                }
                 onOpenShareModal={() => setIsShareModalOpen(true)}
                 onLeaveRoom={handleLeaveOrCloseRoom}
               />
@@ -615,7 +759,7 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
                       onOpenShareModal={() => setIsShareModalOpen(true)}
                       onOpenFriendModal={onOpenFriendModal}
                       onInviteFriend={handleInviteFriendToRoom}
-                      onSelectDiscussionDuration={setDiscussionDurationSeconds}
+                      onSelectDiscussionDuration={handleSelectDiscussionDuration}
                       onAddBot={handleAddBot}
                       onRemovePlayer={handleRemovePlayer}
                       onToggleReady={handleToggleReady}
@@ -635,14 +779,18 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
                       players={players}
                       currentUid={currentUser.uid}
                       discussionSecondsLeft={discussionSecondsLeft}
+                      isDiscussionTimeUp={isDiscussionTimeUp}
                       isLoading={isLoading}
                       onSubmitSecretWord={handleSubmitSecretWord}
+                      onReassignActivePlayer={handleReassignActivePlayer}
                       onConfirmCardPlaced={handleConfirmCardPlaced}
                       onAdvanceCardRound={handleAdvanceCardRound}
                       onAdvanceSpeaker={handleAdvanceSpeaker}
                       onStartVoting={handleStartVoting}
                       onSubmitVote={handleSubmitVote}
                       onRematch={handleRematch}
+                      onFinishMatch={handleFinishMatch}
+                      onRestartMatch={handleRestartMatch}
                     />
                   </motion.div>
                 )}

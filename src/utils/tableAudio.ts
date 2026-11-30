@@ -16,6 +16,24 @@ class TableAudioSynthesizer {
     return this.ctx;
   }
 
+  public unlockAudio(): boolean {
+    const ctx = this.getContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      // Ignore silent prime errors
+    }
+    return ctx.state === 'running';
+  }
+
   // Play dice roll rattle sound
   playDiceRoll() {
     const ctx = this.getContext();

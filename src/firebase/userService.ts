@@ -19,6 +19,8 @@ import { recordFriendPlayedWith } from '../utils/friendSortUtils';
 export interface UserProfile {
   uid: string;
   accountName: string;
+  accountNameLower?: string;
+  pinHash?: string;
   avatarUrl?: string;
   friendCode: string;
   friends: string[];
@@ -55,6 +57,87 @@ function generateFriendCode(uid: string): string {
   return `CT${randomDigits}${suffix}`;
 }
 
+export function isValidFourDigitPin(pin: string): boolean {
+  return /^\d{4}$/.test(pin.trim());
+}
+
+export async function hashAccountPin(pin: string): Promise<string> {
+  const cleanPin = pin.trim();
+  if (!isValidFourDigitPin(cleanPin)) {
+    throw new Error('รหัส PIN ต้องเป็นตัวเลข 4 หลักเท่านั้น (เช่น 1234)');
+  }
+  const salted = `tabletop_nexus_pin_v1:${cleanPin}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(salted);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback deterministic hash if SubtleCrypto is unavailable
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < salted.length; i++) {
+    const c = salted.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `fb_${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0)
+    .toString(16)
+    .padStart(8, '0')}`;
+}
+
+// Check if an account name is already used (case-insensitive) by another UID
+export async function isAccountNameTaken(
+  accountName: string,
+  excludeUid?: string
+): Promise<boolean> {
+  const clean = accountName.trim();
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+
+  try {
+    const [byLowerSnap, byExactSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'users'),
+          where('accountNameLower', '==', lower),
+          limit(10)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'users'),
+          where('accountName', '==', clean),
+          limit(10)
+        )
+      ),
+    ]);
+
+    const directHits = [...byLowerSnap.docs, ...byExactSnap.docs];
+    if (
+      directHits.some((d) => {
+        const data = d.data() as UserProfile;
+        return data.uid !== excludeUid;
+      })
+    ) {
+      return true;
+    }
+
+    // Fallback check for legacy accounts created before accountNameLower existed
+    const legacySnap = await getDocs(query(collection(db, 'users'), limit(250)));
+    return legacySnap.docs.some((d) => {
+      const data = d.data() as UserProfile;
+      if (excludeUid && data.uid === excludeUid) return false;
+      return data.accountName.trim().toLowerCase() === lower;
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'users');
+  }
+}
+
 // 1. Get User Profile from Firestore
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   const path = `users/${uid}`;
@@ -67,24 +150,51 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   }
 }
 
-// 2. Register or Update User Account Name (Login / Account Setup)
+// 2. Register or Update User Account Name (Enforces Unique Name + Optional 4-Digit PIN)
 export async function registerOrUpdateUserProfile(
   uid: string,
-  accountName: string
+  accountName: string,
+  options?: { pin?: string; allowAutoSuffix?: boolean }
 ): Promise<UserProfile> {
-  const cleanName = accountName.trim().slice(0, 50);
+  let cleanName = accountName.trim().slice(0, 50);
+  if (cleanName.length < 2) {
+    throw new Error('กรุณาตั้งชื่อ Account อย่างน้อย 2 ตัวอักษร');
+  }
+
+  const pinHash = options?.pin ? await hashAccountPin(options.pin) : undefined;
   const userRef = doc(db, 'users', uid);
   const path = `users/${uid}`;
 
   try {
     const existingSnap = await getDoc(userRef);
+
+    // Check duplicate name against other users
+    const taken = await isAccountNameTaken(cleanName, uid);
+    if (taken) {
+      if (options?.allowAutoSuffix) {
+        const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4) || '99';
+        cleanName = `${cleanName.slice(0, 42)}_${suffix}`;
+        const suffixTaken = await isAccountNameTaken(cleanName, uid);
+        if (suffixTaken) {
+          cleanName = `${cleanName.slice(0, 38)}_${Date.now().toString().slice(-4)}`;
+        }
+      } else {
+        throw new Error(
+          `ชื่อบัญชี "${cleanName}" มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น หรือเข้าสู่ระบบด้วยบัญชีเดิมพร้อมรหัส PIN`
+        );
+      }
+    }
+
     const now = new Date().toISOString();
+    const accountNameLower = cleanName.toLowerCase();
 
     if (existingSnap.exists()) {
       const existing = existingSnap.data() as UserProfile;
       const updated: UserProfile = {
         ...existing,
         accountName: cleanName,
+        accountNameLower,
+        ...(pinHash ? { pinHash } : {}),
         updatedAt: now,
       };
       await setDoc(userRef, updated);
@@ -98,6 +208,8 @@ export async function registerOrUpdateUserProfile(
     const newProfile: UserProfile = {
       uid,
       accountName: cleanName,
+      accountNameLower,
+      ...(pinHash ? { pinHash } : {}),
       friendCode: generateFriendCode(uid),
       friends: [],
       createdAt: now,
@@ -111,39 +223,235 @@ export async function registerOrUpdateUserProfile(
     }
     return newProfile;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('มีผู้ใช้งานแล้ว') ||
+        error.message.includes('กรุณาตั้งชื่อ') ||
+        error.message.includes('รหัส PIN'))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-// 3. Find existing account by exact Account Name or Friend Code (for logging back into an existing account or searching friends)
+// 2.5 Update or Set 4-Digit Account PIN
+export async function updateAccountPin(
+  uid: string,
+  newPin: string
+): Promise<UserProfile | null> {
+  const pinHash = await hashAccountPin(newPin);
+  const userRef = doc(db, 'users', uid);
+  const path = `users/${uid}`;
+
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return null;
+    const existing = snap.data() as UserProfile;
+    const now = new Date().toISOString();
+    const updated: UserProfile = {
+      ...existing,
+      accountNameLower: existing.accountName.trim().toLowerCase(),
+      pinHash,
+      updatedAt: now,
+    };
+    await setDoc(userRef, updated);
+    return updated;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// 3. Direct Firestore Query Lookup by Account Name, Friend Code, or UID (No 50-doc blind cap)
 export async function findUsersByQuery(
   searchText: string,
   excludeUid?: string
 ): Promise<UserProfile[]> {
   const trimmed = searchText.trim();
   if (!trimmed) return [];
+  const qLower = trimmed.toLowerCase();
+  const qUpper = trimmed.toUpperCase();
   const path = 'users';
 
   try {
-    const snap = await getDocs(query(collection(db, 'users'), limit(50)));
-    const qLower = trimmed.toLowerCase();
-    const results: UserProfile[] = [];
+    const [byLowerExact, byNamePrefix, byExactName, byFriendCode] =
+      await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('accountNameLower', '==', qLower),
+            limit(10)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('accountNameLower', '>=', qLower),
+            where('accountNameLower', '<=', `${qLower}\uf8ff`),
+            limit(20)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('accountName', '==', trimmed),
+            limit(10)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('friendCode', '==', qUpper),
+            limit(10)
+          )
+        ),
+      ]);
 
-    snap.docs.forEach((d) => {
-      const data = d.data() as UserProfile;
+    const byUidMap = new Map<string, UserProfile>();
+    const addDocIfMatch = (data: UserProfile) => {
       if (excludeUid && data.uid === excludeUid) return;
-      const matchName = data.accountName.toLowerCase().includes(qLower);
-      const matchCode = data.friendCode.toLowerCase().includes(qLower);
-      const matchUid = data.uid.toLowerCase() === qLower;
-      if (matchName || matchCode || matchUid) {
-        results.push(data);
+      if (!byUidMap.has(data.uid)) {
+        byUidMap.set(data.uid, data);
       }
-    });
+    };
 
-    return results;
+    [
+      ...byLowerExact.docs,
+      ...byNamePrefix.docs,
+      ...byExactName.docs,
+      ...byFriendCode.docs,
+    ].forEach((d) => addDocIfMatch(d.data() as UserProfile));
+
+    // Direct UID lookup when search looks like a document ID
+    if (!trimmed.includes(' ') && trimmed.length >= 8) {
+      try {
+        const directSnap = await getDoc(doc(db, 'users', trimmed));
+        if (directSnap.exists()) {
+          addDocIfMatch(directSnap.data() as UserProfile);
+        }
+      } catch {
+        // Ignore invalid document ID format
+      }
+    }
+
+    // Broaden substring / legacy fallback if direct indexed queries found < 10 results
+    if (byUidMap.size < 10) {
+      const legacySnap = await getDocs(
+        query(collection(db, 'users'), limit(250))
+      );
+      legacySnap.docs.forEach((d) => {
+        const data = d.data() as UserProfile;
+        if (excludeUid && data.uid === excludeUid) return;
+        const matchName = data.accountName.toLowerCase().includes(qLower);
+        const matchCode = data.friendCode.toLowerCase().includes(qLower);
+        const matchUid = data.uid.toLowerCase() === qLower;
+        if (matchName || matchCode || matchUid) {
+          addDocIfMatch(data);
+        }
+      });
+    }
+
+    return Array.from(byUidMap.values());
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export class LegacyPinMigrationRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LegacyPinMigrationRequiredError';
+  }
+}
+
+// 3.5 Authenticate Existing Account using Name/FriendCode + 4-Digit PIN
+export async function authenticateExistingAccount(
+  identifier: string,
+  pin: string,
+  legacyFriendCode?: string
+): Promise<UserProfile> {
+  const cleanId = identifier.trim();
+  if (!cleanId) {
+    throw new Error('กรุณากรอกชื่อ Account หรือรหัสเพื่อน (Friend Code)');
+  }
+
+  const matched = await findUsersByQuery(cleanId);
+  const qLower = cleanId.toLowerCase();
+  const exactMatches = matched.filter(
+    (u) =>
+      u.accountName.trim().toLowerCase() === qLower ||
+      u.friendCode.trim().toLowerCase() === qLower ||
+      u.uid.trim().toLowerCase() === qLower
+  );
+
+  const candidates = exactMatches.length > 0 ? exactMatches : matched;
+  if (candidates.length === 0) {
+    throw new Error(
+      `ไม่พบบัญชี "${cleanId}" ในระบบ กรุณาตรวจสอบชื่อบัญชีหรือสมัครตั้งชื่อใหม่`
+    );
+  }
+
+  const cleanPin = pin.trim();
+  if (!isValidFourDigitPin(cleanPin)) {
+    throw new Error('กรุณากรอกรหัส PIN 4 หลัก (ตัวเลข 0–9)');
+  }
+  const enteredPinHash = await hashAccountPin(cleanPin);
+
+  // If multiple legacy accounts shared the same name, prefer the one whose PIN matches
+  const pinMatchedCandidate = candidates.find(
+    (c) => c.pinHash && c.pinHash === enteredPinHash
+  );
+  if (pinMatchedCandidate) {
+    // Backfill accountNameLower if missing
+    if (!pinMatchedCandidate.accountNameLower) {
+      await setDoc(
+        doc(db, 'users', pinMatchedCandidate.uid),
+        {
+          ...pinMatchedCandidate,
+          accountNameLower: pinMatchedCandidate.accountName.trim().toLowerCase(),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    }
+    return pinMatchedCandidate;
+  }
+
+  // If any candidate already has a PIN set, reject wrong PIN
+  const pinProtected = candidates.find((c) => Boolean(c.pinHash));
+  if (pinProtected && !candidates.some((c) => !c.pinHash)) {
+    throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+  }
+
+  // Handle legacy account created prior to PIN system (no pinHash yet)
+  const legacyTarget = candidates.find((c) => !c.pinHash);
+  if (!legacyTarget) {
+    throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const cleanVerifyCode = (legacyFriendCode || '').trim().toLowerCase();
+  const isIdentifierFriendCode =
+    legacyTarget.friendCode.trim().toLowerCase() === qLower ||
+    legacyTarget.uid.trim().toLowerCase() === qLower;
+
+  if (
+    !isIdentifierFriendCode &&
+    cleanVerifyCode !== legacyTarget.friendCode.trim().toLowerCase()
+  ) {
+    throw new LegacyPinMigrationRequiredError(
+      'บัญชีนี้สร้างไว้ก่อนระบบ PIN 4 หลัก กรุณากรอกรหัสเพื่อน (Friend Code เช่น CT...) เพื่อยืนยันตัวตนและตั้งรหัส PIN 4 หลักนี้เป็น PIN ประจำบัญชี'
+    );
+  }
+
+  // Verify succeeded — migrate legacy account by saving the new 4-digit PIN & accountNameLower
+  const updated: UserProfile = {
+    ...legacyTarget,
+    accountNameLower: legacyTarget.accountName.trim().toLowerCase(),
+    pinHash: enteredPinHash,
+    updatedAt: new Date().toISOString(),
+  };
+  await setDoc(doc(db, 'users', legacyTarget.uid), updated);
+  return updated;
 }
 
 // 4. Listen to current user's profile in real time
@@ -321,14 +629,25 @@ export function listenToRoomInvites(
   onUpdate: (invites: RoomInviteDoc[]) => void
 ): Unsubscribe {
   const q = query(collection(db, 'room_invites'), where('toUid', '==', uid));
+  const inviteMaxAgeMs = 24 * 60 * 60 * 1000;
   return onSnapshot(
     q,
     (snap) => {
-      const list: RoomInviteDoc[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<RoomInviteDoc, 'id'>),
-      }));
-      onUpdate(list);
+      const nowMs = Date.now();
+      const activeInvites: RoomInviteDoc[] = [];
+      for (const d of snap.docs) {
+        const inv = {
+          id: d.id,
+          ...(d.data() as Omit<RoomInviteDoc, 'id'>),
+        };
+        const createdMs = inv.createdAt ? Date.parse(inv.createdAt) : Number.NaN;
+        if (!Number.isNaN(createdMs) && nowMs - createdMs >= inviteMaxAgeMs) {
+          void deleteDoc(doc(db, 'room_invites', d.id)).catch(() => {});
+        } else {
+          activeInvites.push(inv);
+        }
+      }
+      onUpdate(activeInvites);
     },
     (err) => {
       handleFirestoreError(err, OperationType.LIST, 'room_invites');

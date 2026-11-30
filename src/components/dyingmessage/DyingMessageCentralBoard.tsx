@@ -34,14 +34,26 @@ import {
   DYING_MESSAGE_ROLES,
 } from '../../data/dyingMessageCards';
 import { tableAudio } from '../../utils/tableAudio';
+import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
+import { DyingMessageGmVoiceBar } from './DyingMessageGmVoiceBar';
 
 interface DyingMessageCentralBoardProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
+  isHost: boolean;
   isVoiceEnabled: boolean;
+  ttsSnapshot: TtsStatusSnapshot;
+  activeSpeakerMode: 'ipad' | 'host';
+  isDesignatedSpeaker: boolean;
+  currentPhaseTitle: string;
+  currentGmScript: string;
   debateSecondsLeft: number;
   isLoading: boolean;
   onToggleVoice: () => void;
+  onTestVoice: () => void;
+  onUnlockAndReplay: () => void;
+  onReplayScript: () => void;
+  onToggleSpeakerMode: () => void;
   onSwitchToPhoneView: () => void;
   onOpenShareModal: () => void;
   onStartGameFromBoard?: () => void;
@@ -57,10 +69,20 @@ export const DyingMessageCentralBoard: React.FC<
 > = ({
   room,
   players,
+  isHost,
   isVoiceEnabled,
+  ttsSnapshot,
+  activeSpeakerMode,
+  isDesignatedSpeaker,
+  currentPhaseTitle,
+  currentGmScript,
   debateSecondsLeft,
   isLoading,
   onToggleVoice,
+  onTestVoice,
+  onUnlockAndReplay,
+  onReplayScript,
+  onToggleSpeakerMode,
   onSwitchToPhoneView,
   onOpenShareModal,
   onStartGameFromBoard,
@@ -214,8 +236,17 @@ export const DyingMessageCentralBoard: React.FC<
 
           <button
             type="button"
+            onClick={onTestVoice}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-200 text-sky-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Volume2 className="w-4 h-4 text-sky-700" />
+            <span>ทดสอบเสียง GM</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleVoice}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
               isVoiceEnabled
                 ? 'bg-emerald-100 border-emerald-300 text-emerald-950'
                 : 'bg-slate-100 border-slate-200 text-slate-500'
@@ -232,13 +263,30 @@ export const DyingMessageCentralBoard: React.FC<
           <button
             type="button"
             onClick={onSwitchToPhoneView}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
           >
             <Smartphone className="w-4 h-4" />
             <span>สลับกลับจอมือถือผู้เล่น</span>
           </button>
         </div>
       </div>
+
+      {/* 1.5 Audio Unlock Banner & Live GM Script Strip */}
+      <DyingMessageGmVoiceBar
+        room={room}
+        isHost={isHost}
+        isIpadBoardView={true}
+        isVoiceEnabled={isVoiceEnabled}
+        ttsSnapshot={ttsSnapshot}
+        activeSpeakerMode={activeSpeakerMode}
+        isDesignatedSpeaker={isDesignatedSpeaker}
+        currentPhaseTitle={currentPhaseTitle}
+        currentGmScript={currentGmScript}
+        onUnlockAndReplay={onUnlockAndReplay}
+        onReplayScript={onReplayScript}
+        onTestVoice={onTestVoice}
+        onToggleSpeakerMode={onToggleSpeakerMode}
+      />
 
       {/* 2. Active Phase Status Callout on Central Board */}
       {room.status === 'lobby' && (

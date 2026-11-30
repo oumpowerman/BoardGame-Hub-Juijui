@@ -25,6 +25,7 @@ import {
 } from '../../data/dyingMessageCards';
 import { DyingMessageDeckExplorerModal } from './DyingMessageDeckExplorerModal';
 import { CompactLobbyFriendPullBar } from '../friends/CompactFriendsSection';
+import { CollapsibleLobbyDrawer } from '../common/CollapsibleLobbyDrawer';
 
 interface DyingMessageLobbyProps {
   room: FirestoreRoom;
@@ -98,174 +99,162 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Room Banner */}
-      <div className="bg-gradient-to-br from-sky-50 via-[#FFFDF9] to-rose-50 border-2 border-sky-200 rounded-3xl p-5 sm:p-6 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-mono font-extrabold text-sky-800">
-              <span>STEP 1 · ตั้งโต๊ะสืบคดี (4–12 คน)</span>
-              <span>·</span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-sky-200/80 text-sky-950">
-                รหัสโต๊ะ #{room.roomCode}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-              {room.roomName || `โต๊ะเบาะแสมรณะของ ${room.hostName}`}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600">
-              ผู้ตายทิ้งการ์ดเบาะแสจริง 1 ใบที่สื่อถึงตัวจริงหรืออวตารของฆาตกร ·
-              ฆาตกรแอบใส่การ์ดปลอม 2 ใบเพื่อปั่นหัวคนทั้งวง!
-            </p>
+      <div className="bg-gradient-to-br from-sky-50 via-[#FFFDF9] to-rose-50 border-2 border-sky-200 rounded-3xl p-4 sm:p-6 shadow-xs space-y-3.5">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-mono font-extrabold text-sky-800 truncate">
+              STEP 1 · ตั้งโต๊ะ (4–12 คน)
+            </span>
+            <span className="px-2.5 py-0.5 rounded-lg bg-sky-200/80 text-sky-950 text-xs font-mono font-extrabold shrink-0 whitespace-nowrap">
+              รหัส #{room.roomCode}
+            </span>
           </div>
+          <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">
+            {room.roomName || `โต๊ะเบาะแสมรณะของ ${room.hostName}`}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            ผู้ตายทิ้งการ์ดเบาะแสจริง 1 ใบที่สื่อถึงฆาตกร · ฆาตกรแอบใส่การ์ดปลอม 2 ใบเพื่อปั่นหัวคนทั้งวง!
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsDeckExplorerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-950 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-              <span>เปิดดูคลังการ์ด 100 ใบ</span>
-            </button>
+        <div className="grid grid-cols-3 gap-2 w-full pt-0.5">
+          <button
+            type="button"
+            onClick={() => setIsDeckExplorerOpen(true)}
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span className="truncate">คลังการ์ด</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onOpenShareModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5 text-sky-600" />
-              <span>เชิญเพื่อน / QR เข้าห้อง</span>
-            </button>
+          <button
+            type="button"
+            onClick={onOpenShareModal}
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate"
+          >
+            <Share2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span className="truncate">เชิญ / QR</span>
+          </button>
 
-            <button
-              type="button"
-              onClick={onLeaveOrCloseRoom}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{isHost ? 'ยุบโต๊ะ' : 'ออกจากโต๊ะ'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onLeaveOrCloseRoom}
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isHost ? 'ยุบโต๊ะ' : 'ออกโต๊ะ'}</span>
+          </button>
         </div>
       </div>
 
-      {/* Highlight Card: iPad Central Evidence Board Pairing */}
-      <div
-        className={`rounded-3xl p-5 sm:p-6 border-2 transition-all ${
+      {/* COLLAPSED BY DEFAULT: iPad Central Evidence Board Pairing */}
+      <CollapsibleLobbyDrawer
+        theme={isIpadConnected ? 'emerald' : 'sky'}
+        title="จอ iPad กระดานกลางโต๊ะ (QR)"
+        summaryText={
           isIpadConnected
-            ? 'bg-gradient-to-r from-emerald-50 via-[#FFFDF9] to-sky-50 border-emerald-300 shadow-xs'
-            : 'bg-white border-sky-200/90 shadow-xs'
-        }`}
+            ? 'ซ่อนข้อมูลซ้ำบนมือถือแล้ว · แตะเพื่อจัดการหรือดู QR'
+            : 'วาง iPad กลางวงเป็นกระดานหลักฐาน · แตะเพื่อดู QR'
+        }
+        icon={
+          <span
+            className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+              isIpadConnected
+                ? 'bg-emerald-500 text-white'
+                : 'bg-sky-100 text-sky-700 border border-sky-200'
+            }`}
+          >
+            <Tablet className="w-4 h-4" />
+          </span>
+        }
+        statusText={isIpadConnected ? 'เชื่อมแล้ว' : 'โหมดเสริม'}
+        statusTone={isIpadConnected ? 'active' : 'neutral'}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold ${
-                  isIpadConnected
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-sky-100 text-sky-900 border border-sky-200'
-                }`}
-              >
-                <Tablet className="w-3.5 h-3.5" />
-                <span>
-                  {isIpadConnected
-                    ? 'เชื่อมต่อจอ iPad กระดานกลางแล้ว (Heads-Up Mode ทำงาน)'
-                    : 'รองรับการเชื่อมจอ iPad เป็นกระดานวางหลักฐานกลางโต๊ะ'}
-                </span>
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              {isIpadConnected
-                ? 'เมื่อเริ่มเกม การ์ดหลักฐานและผังผู้ต้องสงสัยจะแสดงเฉพาะบนจอ iPad เท่านั้น ส่วนมือถือผู้เล่นจะตัดข้อมูลซ้ำออกทั้งหมดเพื่อให้ทุกคนเงยหน้าพูดคุยกันในชีวิตจริง!'
-                : 'นำ iPad หรือแท็บเล็ตวางกลางวงแล้วสแกน QR เพื่อเปิดเป็นกระดานหลักฐานกลาง (เมื่อเชื่อมแล้ว ข้อมูลบน iPad จะไม่แสดงซ้ำในมือถือ)'}
-            </p>
-          </div>
+        <div className="space-y-3 pt-1">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {isIpadConnected
+              ? 'การ์ดหลักฐานและผังผู้ต้องสงสัยจะแสดงบนจอ iPad กลางโต๊ะ ส่วนมือถือจะซ่อนข้อมูลซ้ำเพื่อให้ทุกคนเงยหน้าคุยกัน!'
+              : 'นำ iPad วางกลางวงแล้วสแกน QR เพื่อใช้เป็นกระดานหลักฐานกลาง (เมื่อเชื่อมแล้ว ข้อมูลบน iPad จะไม่แสดงซ้ำในมือถือ)'}
+          </p>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full">
             <button
               type="button"
               onClick={() => setShowQrBox((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-100 hover:bg-sky-200 text-sky-950 text-xs font-extrabold transition-colors cursor-pointer"
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate"
             >
-              <QrCode className="w-4 h-4 text-sky-700" />
-              <span>{showQrBox ? 'ซ่อน QR เชื่อม iPad' : 'สแกนเชื่อม iPad กลางโต๊ะ'}</span>
+              <QrCode className="w-4 h-4 text-sky-700 shrink-0" />
+              <span className="truncate">{showQrBox ? 'ซ่อน QR' : 'สแกน QR iPad'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => onToggleIpadConnected(!isIpadConnected)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-xs font-extrabold transition-colors cursor-pointer ${
+              className={`w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate ${
                 isIpadConnected
                   ? 'bg-emerald-100 border-emerald-300 text-emerald-950 hover:bg-emerald-200'
                   : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>
-                {isIpadConnected
-                  ? 'โหมดเชื่อม iPad: เปิดอยู่'
-                  : 'เปิดโหมดซ่อนข้อมูลซ้ำบนมือถือ'}
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {isIpadConnected ? 'ซ่อนข้อมูลซ้ำ: เปิด' : 'ซ่อนข้อมูลซ้ำ: ปิด'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={onSwitchToIpadView}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition-colors cursor-pointer"
+              className="col-span-2 sm:col-span-1 w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap truncate"
             >
-              <Tablet className="w-4 h-4" />
-              <span>ใช้เครื่องนี้เป็นจอ iPad กลาง</span>
+              <Tablet className="w-4 h-4 shrink-0" />
+              <span className="truncate">ใช้เครื่องนี้เป็นจอ iPad</span>
             </button>
           </div>
-        </div>
 
-        {showQrBox && (
-          <div className="mt-4 pt-4 border-t border-sky-200/70 flex flex-col sm:flex-row items-center gap-5 bg-sky-50/50 p-4 rounded-2xl">
-            {qrImageUrl && (
-              <img
-                src={qrImageUrl}
-                alt="QR Code สำหรับเชื่อมจอ iPad กระดานกลาง"
-                referrerPolicy="no-referrer"
-                className="w-36 h-36 rounded-2xl border-2 border-sky-300 bg-white p-2 shadow-xs shrink-0"
-              />
-            )}
-            <div className="space-y-2.5 text-center sm:text-left">
-              <div className="text-sm font-extrabold text-slate-900">
-                วิธีเชื่อมจอ iPad วางกลางวงสนทนา
-              </div>
-              <ol className="list-decimal list-inside text-xs text-slate-600 space-y-1">
-                <li>ใช้กล้อง iPad หรือแท็บเล็ตสแกน QR Code ด้านซ้าย</li>
-                <li>
-                  จอ iPad จะเข้าสู่ <strong>กระดานวางหลักฐานกลางโต๊ะ</strong>{' '}
-                  โดยไม่แย่งที่นั่งผู้เล่น
-                </li>
-                <li>
-                  มือถือของทุกคนจะเปลี่ยนเป็นโหมดประหยัดหน้าจอ (ใช้แอบดูบทบาทและกดเลือกการ์ดตอนหลับตาเท่านั้น)
-                </li>
-              </ol>
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleCopyBoardLink}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-300 text-sky-900 text-xs font-bold hover:bg-sky-100 cursor-pointer"
-                >
-                  {copiedBoardUrl ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>คัดลอกลิงก์จอ iPad แล้ว!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-sky-600" />
-                      <span>คัดลอกลิงก์สำหรับเปิดบน iPad</span>
-                    </>
-                  )}
-                </button>
+          {showQrBox && (
+            <div className="pt-3 border-t border-sky-200/70 flex flex-col sm:flex-row items-center gap-4 bg-white/80 p-3.5 rounded-2xl">
+              {qrImageUrl && (
+                <img
+                  src={qrImageUrl}
+                  alt="QR Code สำหรับเชื่อมจอ iPad กระดานกลาง"
+                  referrerPolicy="no-referrer"
+                  className="w-32 h-32 rounded-2xl border-2 border-sky-200 bg-white p-1.5 shadow-xs shrink-0"
+                />
+              )}
+              <div className="space-y-2 text-center sm:text-left">
+                <div className="text-xs font-extrabold text-slate-900">
+                  วิธีเชื่อมจอ iPad วางกลางวงสนทนา
+                </div>
+                <ol className="list-decimal list-inside text-xs text-slate-600 space-y-1">
+                  <li>ใช้กล้อง iPad หรือแท็บเล็ตสแกน QR Code ด้านซ้าย</li>
+                  <li>จอ iPad จะเข้าสู่กระดานวางหลักฐานกลางโต๊ะโดยไม่แย่งที่นั่ง</li>
+                  <li>มือถือทุกคนจะซ่อนข้อมูลซ้ำให้อัตโนมัติ</li>
+                </ol>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyBoardLink}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-sky-300 text-sky-900 text-xs font-bold hover:bg-sky-100 cursor-pointer"
+                  >
+                    {copiedBoardUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>คัดลอกลิงก์จอ iPad แล้ว!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-sky-600" />
+                        <span>คัดลอกลิงก์ iPad</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </CollapsibleLobbyDrawer>
 
       {/* Main 2-Column Grid: Left = Settings, Right = Players at Table */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -543,7 +532,7 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
               maxPlayersReached={players.length >= 12}
               onPullFriend={onPullFriendToSeat}
               accent="rose"
-              title={`ดึงเพื่อนของคุณเข้ามานั่งในโต๊ะทันที (${friends.length} คน)`}
+              title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
             />
           )}
 

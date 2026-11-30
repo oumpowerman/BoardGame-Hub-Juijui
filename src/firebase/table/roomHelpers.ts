@@ -3,10 +3,37 @@ import {
   doc,
   getDocs,
   setDoc,
+  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from '../config';
-import { FirestorePlayer } from './types';
+import { FirestorePlayer, FirestoreRoom } from './types';
+
+export const ROOM_INACTIVITY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours from last activity
+
+export function buildRoomActivityTimestamps(nowMs: number = Date.now()) {
+  const expireMs = nowMs + ROOM_INACTIVITY_TTL_MS;
+  return {
+    updatedAt: new Date(nowMs).toISOString(),
+    expiresAt: new Date(expireMs).toISOString(),
+    ttlExpireAt: Timestamp.fromMillis(expireMs),
+  };
+}
+
+export function getRoomLastActivityMs(room: Partial<FirestoreRoom>): number {
+  const updatedMs = room.updatedAt ? Date.parse(room.updatedAt) : Number.NaN;
+  if (!Number.isNaN(updatedMs)) return updatedMs;
+  const createdMs = room.createdAt ? Date.parse(room.createdAt) : Number.NaN;
+  if (!Number.isNaN(createdMs)) return createdMs;
+  return Date.now();
+}
+
+export function isRoomExpired(
+  room: Partial<FirestoreRoom>,
+  nowMs: number = Date.now()
+): boolean {
+  return nowMs - getRoomLastActivityMs(room) >= ROOM_INACTIVITY_TTL_MS;
+}
 
 export const BOT_NAMES = [
   'หนูมีมี่ (บอทเสริมโต๊ะ)',
@@ -27,7 +54,7 @@ export async function syncRoomPlayerCount(roomId: string): Promise<number> {
   const count = playersSnap.size;
   await updateDoc(doc(db, 'rooms', roomId), {
     playerCount: count,
-    updatedAt: new Date().toISOString(),
+    ...buildRoomActivityTimestamps(),
   });
   return count;
 }

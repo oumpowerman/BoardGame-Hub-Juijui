@@ -546,7 +546,7 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
           onPullFriend={onPullFriend}
           onOpenFriendModal={onOpenInviteModal}
           accent="emerald"
-          title={`ดึงเพื่อนที่แอดแล้วเข้าห้องนี้ (${friends.length} คน)`}
+          title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
         />
       )}
 

@@ -15,15 +15,25 @@ export { LIFESTYLE_CARDS } from './cards/lifestyleCards';
 export { AVATAR_VIBE_CARDS } from './cards/avatarVibeCards';
 
 /**
- * Complete Dying Message Deck containing 100 uniquely crafted evidence cards
- * perfectly distributed across 4 distinct real-life & in-game dimensions (25 each).
+ * Complete Dying Message Deck containing 200 uniquely crafted evidence cards
+ * perfectly distributed across 4 distinct real-life & in-game dimensions (50 each).
+ * All cards share a unified clean Forensic Case File color theme so card colors
+ * never confuse players or clash with Real/Fake deduction status colors.
  */
-export const DYING_MESSAGE_ALL_CARDS: DyingMessageEvidenceCard[] = [
+const RAW_DYING_MESSAGE_CARDS: DyingMessageEvidenceCard[] = [
   ...APPEARANCE_CARDS,
   ...PERSONALITY_CARDS,
   ...LIFESTYLE_CARDS,
   ...AVATAR_VIBE_CARDS,
 ];
+
+export const DYING_MESSAGE_ALL_CARDS: DyingMessageEvidenceCard[] =
+  RAW_DYING_MESSAGE_CARDS.map((card) => ({
+    ...card,
+    pastelBg: 'bg-[#FFFDF9]',
+    pastelBorder: 'border-slate-200',
+    pastelText: 'text-slate-900',
+  }));
 
 // Re-export as DYING_MESSAGE_CARDS for 100% backward compatibility
 export const DYING_MESSAGE_CARDS = DYING_MESSAGE_ALL_CARDS;
@@ -38,9 +48,9 @@ export const DYING_MESSAGE_CATEGORIES: {
   {
     id: 'all',
     nameTh: 'ผสมครบทุกมิติ (แนะนำ)',
-    descTh: 'รวมการ์ดลักษณะตัวจริง เสื้อผ้า นิสัยในวงเพื่อน และจุดเด่นอวตารครบ 100 ใบ',
+    descTh: 'รวมการ์ดลักษณะตัวจริง เสื้อผ้า นิสัยในวงเพื่อน และจุดเด่นอวตารครบ 200 ใบ',
     emoji: '🔎',
-    cardCount: 100,
+    cardCount: RAW_DYING_MESSAGE_CARDS.length,
   },
   {
     id: 'appearance',

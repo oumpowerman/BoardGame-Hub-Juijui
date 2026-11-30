@@ -22,6 +22,11 @@ import {
 } from '../../data/dyingMessageCards';
 import { DyingMessageMinimalPhonePad } from './DyingMessageMinimalPhonePad';
 import { tableAudio } from '../../utils/tableAudio';
+import {
+  CompactVerdictHeader,
+  CompactVerdictRoster,
+  ExpandableVerdictRow,
+} from '../common/MinimalVerdict';
 
 interface DyingMessagePhasesProps {
   room: FirestoreRoom;
@@ -31,6 +36,7 @@ interface DyingMessagePhasesProps {
   isLoading: boolean;
   onAcknowledgeRole: () => void;
   onForceAcknowledgeRoles?: () => void;
+  onReDealRoles?: () => void;
   onSelectVictim: (victimId: string) => void;
   onSubmitVictimRealClue: (cardId: string) => void;
   onSubmitKillerFakeClues: (cardIds: string[]) => void;
@@ -50,6 +56,7 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
   isLoading,
   onAcknowledgeRole,
   onForceAcknowledgeRoles,
+  onReDealRoles,
   onSelectVictim,
   onSubmitVictimRealClue,
   onSubmitKillerFakeClues,
@@ -63,6 +70,7 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
   const [isPeekingRole, setIsPeekingRole] = useState<boolean>(false);
   const [selectedVictimCard, setSelectedVictimCard] = useState<string>('');
   const [selectedKillerCards, setSelectedKillerCards] = useState<string[]>([]);
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
 
   const myPlayer = players.find((p) => p.id === currentUid);
   const myRoleKey = (myPlayer?.role || 'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
@@ -126,13 +134,12 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
           </p>
         </div>
 
-        {/* Hold to Peek Role Card */}
+        {/* Tap or Hold to Peek Role Card */}
         <div
+          onClick={() => setIsPeekingRole((prev) => !prev)}
           onMouseDown={() => setIsPeekingRole(true)}
           onMouseUp={() => setIsPeekingRole(false)}
           onMouseLeave={() => setIsPeekingRole(false)}
-          onTouchStart={() => setIsPeekingRole(true)}
-          onTouchEnd={() => setIsPeekingRole(false)}
           className={`p-6 rounded-3xl border-2 transition-all select-none cursor-pointer ${
             isPeekingRole
               ? `${myRoleInfo.badgeBg} ${myRoleInfo.badgeBorder}`
@@ -158,10 +165,10 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
             <div className="py-6 space-y-2">
               <Eye className="w-10 h-10 text-amber-600 mx-auto" />
               <div className="text-sm font-extrabold text-amber-950">
-                แตะค้างที่นี่เพื่อเปิดดูการ์ดบทบาทลับ
+                แตะที่นี่เพื่อเปิดดูการ์ดบทบาทลับของคุณ
               </div>
               <div className="text-xs text-slate-500">
-                (ปล่อยนิ้วเพื่อปิดซ่อนอัตโนมัติ)
+                (แตะซ้ำหรือปล่อยนิ้วเพื่อปิดซ่อน)
               </div>
             </div>
           )}
@@ -182,17 +189,35 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
           </button>
         )}
 
-        {(myPlayer?.isHost || room.hostId === currentUid) &&
-          onForceAcknowledgeRoles &&
-          players.some((p) => !p.roleAcknowledged) && (
-            <button
-              type="button"
-              onClick={onForceAcknowledgeRoles}
-              className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold transition-colors cursor-pointer"
-            >
-              ⚡ โฮสต์บังคับข้ามคนที่ค้าง → เข้าสู่ยามค่ำคืนทันที
-            </button>
-          )}
+        {(myPlayer?.isHost || room.hostId === currentUid) && (
+          <div className="pt-1 flex flex-col gap-2">
+            {onReDealRoles && (
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => {
+                  setIsPeekingRole(false);
+                  onReDealRoles();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>สุ่มแจกบทบาทใหม่ทั้งหมด (Re-roll Roles)</span>
+              </button>
+            )}
+
+            {onForceAcknowledgeRoles &&
+              players.some((p) => !p.roleAcknowledged) && (
+                <button
+                  type="button"
+                  onClick={onForceAcknowledgeRoles}
+                  className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold transition-colors cursor-pointer"
+                >
+                  ⚡ โฮสต์บังคับข้ามคนที่ค้าง → เข้าสู่ยามค่ำคืนทันที
+                </button>
+              )}
+          </div>
+        )}
       </div>
     );
   }
@@ -616,6 +641,104 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
         </div>
       </div>
 
+      {/* Minimal Game Over Verdict Summary in Standalone Phone Mode */}
+      {isGameOver && (() => {
+        const civWon = room.winnerTeam === 'dm_civilians';
+        const isMyKillerSide =
+          myPlayer?.role === 'dm_killer' || myPlayer?.role === 'dm_accomplice';
+        const myWon = civWon ? !isMyKillerSide : isMyKillerSide;
+        const killerPlayer = players.find((p) => p.role === 'dm_killer');
+        const accomplicePlayer = players.find((p) => p.role === 'dm_accomplice');
+
+        const sortedPlayers = [...players].sort((a, b) => {
+          const aIsKiller =
+            a.role === 'dm_killer' || a.role === 'dm_accomplice' ? 1 : 0;
+          const bIsKiller =
+            b.role === 'dm_killer' || b.role === 'dm_accomplice' ? 1 : 0;
+          return bIsKiller - aIsKiller;
+        });
+
+        return (
+          <div className="space-y-3">
+            <CompactVerdictHeader
+              theme={civWon ? 'emerald' : 'rose'}
+              kicker="สรุปผลเบาะแสมรณะ"
+              emoji={civWon ? '🎉' : '🗡️'}
+              title={
+                civWon
+                  ? 'ฝ่ายผู้บริสุทธิ์จับฆาตกรสำเร็จ!'
+                  : 'ฆาตกรลอยนวลชนะทั้งโต๊ะ!'
+              }
+              personalResult={
+                myPlayer
+                  ? {
+                      won: myWon,
+                      label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${myRoleInfo.emoji} ${myRoleInfo.nameTh}`,
+                      pointsText: myWon ? 'ฝ่ายชนะ' : 'ฝ่ายแพ้',
+                    }
+                  : undefined
+              }
+              facts={[
+                {
+                  label: '🗡️ ฆาตกรตัวจริง',
+                  value: room.dmKillerName || killerPlayer?.name || '-',
+                },
+                {
+                  label: '🤝 ผู้สมรู้ร่วมคิด',
+                  value: accomplicePlayer?.name || 'ไม่มี',
+                },
+              ]}
+            />
+
+            <CompactVerdictRoster title={`เฉลยบทบาททุกคน (${players.length} คน)`}>
+              {sortedPlayers.map((p) => {
+                const pRoleKey = (p.role ||
+                  'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
+                const pRole =
+                  DYING_MESSAGE_ROLES[pRoleKey] || DYING_MESSAGE_ROLES.dm_civilian;
+                const pIsEvil =
+                  p.role === 'dm_killer' || p.role === 'dm_accomplice';
+                const pWon = civWon ? !pIsEvil : pIsEvil;
+                const isAlive = p.dmIsAlive !== false;
+                const votedTarget = players.find((t) => t.id === p.voteTargetId);
+
+                return (
+                  <ExpandableVerdictRow
+                    key={p.id}
+                    isExpanded={expandedPlayerId === p.id}
+                    onToggle={() =>
+                      setExpandedPlayerId((prev) => (prev === p.id ? null : p.id))
+                    }
+                    name={p.name}
+                    isMe={p.id === currentUid}
+                    avatarUrl={p.avatarUrl}
+                    roleEmoji={pRole.emoji}
+                    roleShort={pRole.nameTh}
+                    statusNote={isAlive ? 'รอดชีวิต' : 'วิญญาณผู้ตาย'}
+                    rightValue={pWon ? 'ชนะ' : 'แพ้'}
+                    rightTone={pWon ? 'win' : 'neutral'}
+                    highlightTone={
+                      pIsEvil ? 'accused' : pWon ? 'win' : 'none'
+                    }
+                    details={[
+                      { label: 'บทบาท', value: pRole.nameTh },
+                      {
+                        label: 'สถานะ',
+                        value: isAlive ? 'ยังมีชีวิต' : 'เสียชีวิต',
+                      },
+                      {
+                        label: 'โหวตล่าสุด',
+                        value: votedTarget ? votedTarget.name : '—',
+                      },
+                    ]}
+                  />
+                );
+              })}
+            </CompactVerdictRoster>
+          </div>
+        );
+      })()}
+
       {/* Hold-to-Peek Own Role / Accomplice Info / Detective Inspection Result on Phone */}
       {(isDayDiscussion || isVoting || isRoundVerdict) && (
         <div className="rounded-3xl bg-white border border-amber-200 p-3.5 space-y-2.5 shadow-2xs">
@@ -655,6 +778,11 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
               <div className={`text-xs sm:text-sm font-black ${myRoleInfo.badgeText}`}>
                 บทบาทของคุณ: {myRoleInfo.nameTh}
               </div>
+              {myPlayer?.dmIsAlive === false && (
+                <div className="p-2 rounded-xl bg-purple-100 border border-purple-300 text-purple-950 text-xs font-extrabold">
+                  👻 สถานะปัจจุบัน: วิญญาณผู้ตาย (ผู้ทิ้งเบาะแสมรณะ · ห้ามพูดใบ้)
+                </div>
+              )}
               <p className="text-xs text-slate-700">{myRoleInfo.shortAbility}</p>
 
               {myPlayer?.role === 'dm_accomplice' && room.dmKillerName && (

@@ -1,8 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { RotateCcw, Trophy } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../../firebase/tableService';
 import { getCheeseThiefRoleDetails } from './phaseUtils';
+import {
+  CompactVerdictHeader,
+  CompactVerdictRoster,
+  ExpandableVerdictRow,
+  VerdictTheme,
+} from '../../common/MinimalVerdict';
 
 interface GameOverVerdictStepProps {
   currentRoom: FirestoreRoom;
@@ -13,6 +19,13 @@ interface GameOverVerdictStepProps {
   onOpenScoreModal?: () => void;
 }
 
+function getShortRoleLabel(role?: string, isFollower?: boolean): string {
+  if (role === 'cheese_thief') return 'จอมโจรชีส';
+  if (role === 'fall_mouse') return 'Fall Mouse';
+  if (isFollower) return 'ลูกน้องจอมโจร';
+  return 'หนูขี้เซา';
+}
+
 export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
   currentRoom,
   players,
@@ -21,131 +34,223 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
   onPlayAgain,
   onOpenScoreModal,
 }) => {
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+
   const scoresMap = currentRoom.ctScores || {};
   const roundScoresMap = currentRoom.ctRoundScores || {};
   const roundNum = currentRoom.ctRoundNumber || 1;
+  const winnerTeam = currentRoom.winnerTeam;
+
+  const isPlayerWinner = (p: FirestorePlayer): boolean => {
+    const isFollower =
+      Boolean(p.isFollower) || Boolean(currentRoom.followerIds?.includes(p.id));
+    if (winnerTeam === 'fall_mouse') return p.role === 'fall_mouse';
+    if (winnerTeam === 'mice') return p.role === 'sleepy_mouse' && !isFollower;
+    if (winnerTeam === 'thief') return p.role === 'cheese_thief' || isFollower;
+    return (roundScoresMap[p.id] || 0) > 0;
+  };
+
+  // Count votes received per player
+  const voteCounts: Record<string, number> = {};
+  players.forEach((voter) => {
+    if (voter.voteTargetId) {
+      voteCounts[voter.voteTargetId] = (voteCounts[voter.voteTargetId] || 0) + 1;
+    }
+  });
+
+  const playerNameById: Record<string, string> = {};
+  players.forEach((p) => {
+    playerNameById[p.id] = p.name;
+  });
+
+  const accusedPlayer = players.find((p) => p.id === currentRoom.accusedPlayerId);
+  const thiefPlayer = players.find((p) => p.role === 'cheese_thief');
+  const myPlayer = players.find((p) => p.id === currentUid);
+  const myWon = myPlayer ? isPlayerWinner(myPlayer) : false;
+  const myRoundPts = myPlayer ? roundScoresMap[myPlayer.id] || 0 : 0;
+  const myIsFollower =
+    Boolean(myPlayer?.isFollower) ||
+    Boolean(myPlayer && currentRoom.followerIds?.includes(myPlayer.id));
+  const myRoleInfo = myPlayer
+    ? getCheeseThiefRoleDetails(myPlayer.role, myIsFollower)
+    : null;
+  const myShortRole = myPlayer
+    ? getShortRoleLabel(myPlayer.role, myIsFollower)
+    : '';
+
+  // Sort players so winners appear first, then round points, then accused
+  const sortedPlayers = [...players].sort((a, b) => {
+    const aWin = isPlayerWinner(a) ? 1 : 0;
+    const bWin = isPlayerWinner(b) ? 1 : 0;
+    if (aWin !== bWin) return bWin - aWin;
+
+    const aPts = roundScoresMap[a.id] || 0;
+    const bPts = roundScoresMap[b.id] || 0;
+    if (aPts !== bPts) return bPts - aPts;
+
+    const aAcc = a.id === currentRoom.accusedPlayerId ? 1 : 0;
+    const bAcc = b.id === currentRoom.accusedPlayerId ? 1 : 0;
+    return bAcc - aAcc;
+  });
+
+  const headerConfig: {
+    theme: VerdictTheme;
+    emoji: string;
+    title: string;
+    subtitle: string;
+  } =
+    winnerTeam === 'fall_mouse'
+      ? {
+          theme: 'purple',
+          emoji: '🃏',
+          title: 'Fall Mouse ชนะเดี่ยว!',
+          subtitle: 'ถูกโหวตมากที่สุด จึงพลิกเกมชนะเดี่ยวทันที',
+        }
+      : winnerTeam === 'mice'
+      ? {
+          theme: 'emerald',
+          emoji: '🏆',
+          title: 'ฝ่ายหนูขี้เซาชนะ!',
+          subtitle: 'จับตัวจอมโจรชีสได้สำเร็จทั้งโต๊ะ',
+        }
+      : {
+          theme: 'amber',
+          emoji: '🧀',
+          title: 'ฝ่ายจอมโจรชีสชนะ!',
+          subtitle: 'จอมโจรไม่ถูกเปิดโปง ชนะร่วมกับลูกน้อง',
+        };
+
+  const accusedIsFollower =
+    Boolean(accusedPlayer?.isFollower) ||
+    Boolean(
+      accusedPlayer && currentRoom.followerIds?.includes(accusedPlayer.id)
+    );
 
   return (
     <motion.div
       key="phase-game-over"
-      initial={{ opacity: 0, scale: 0.96 }}
+      initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.25, ease: 'easeOut' }}
-      className="space-y-5 text-center"
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      className="space-y-3"
     >
-      <div className="space-y-2">
-        <span className="px-3 py-1 bg-emerald-100 text-emerald-900 rounded-full text-xs font-bold inline-block">
-          STEP 6 · รอบที่ {roundNum}: เปิดการ์ดคนที่ถูกชี้มากที่สุด & ตัดสินผลผู้ชนะ
-        </span>
-        <div className="text-5xl pt-1">
-          {currentRoom.winnerTeam === 'fall_mouse'
-            ? '🃏'
-            : currentRoom.winnerTeam === 'mice'
-            ? '🏆'
-            : '🧀'}
-        </div>
-        <h3 className="text-2xl font-black text-slate-900">
-          {currentRoom.winnerTeam === 'fall_mouse'
-            ? 'Fall Mouse ถูกโหวตมากที่สุด — ชนะเดี่ยวทันที (+3 แต้ม)!'
-            : currentRoom.winnerTeam === 'mice'
-            ? 'เปิดโปงจอมโจรชีสสำเร็จ — ฝ่ายหนูขี้เซาชนะพร้อมกันทุกคน!'
-            : 'จอมโจรชีสไม่ถูกเปิดโปง — จอมโจรชีสและลูกน้องชนะไปด้วยกัน!'}
-        </h3>
-        <p className="text-xs text-slate-600 max-w-md mx-auto">
-          {currentRoom.winnerTeam === 'fall_mouse'
-            ? 'ทุกคนหลงกลชี้โหวต Fall Mouse มากที่สุด ทำให้ Fall Mouse พลิกเกมคว้าชัยชนะเดี่ยวไปครอง!'
-            : currentRoom.winnerTeam === 'mice'
-            ? 'ผู้เล่นที่ถูกชี้โหวตมากที่สุดเปิดการ์ดออกมาเป็น "จอมโจรชีส" ฝ่ายหนูขี้เซาคว้าชัยชนะ!'
-            : 'แม้จะโหวตโดนหนูขี้เซาหรือลูกน้องแทน แต่จอมโจรชีสตัวจริงไม่ถูกเปิดการ์ด จอมโจรและลูกน้องจึงชนะร่วมกัน!'}
-        </p>
-      </div>
+      {/* 1. Glanceable Top Summary */}
+      <CompactVerdictHeader
+        theme={headerConfig.theme}
+        kicker={`STEP 6 · สรุปผลรอบที่ ${roundNum}`}
+        emoji={headerConfig.emoji}
+        title={headerConfig.title}
+        subtitle={headerConfig.subtitle}
+        personalResult={
+          myPlayer && myRoleInfo
+            ? {
+                won: myWon,
+                label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${myRoleInfo.emoji} ${myShortRole}`,
+                pointsText: myRoundPts > 0 ? `+${myRoundPts} แต้ม` : '0 แต้ม',
+              }
+            : undefined
+        }
+        facts={[
+          {
+            label: currentRoom.stolenHour
+              ? `🧀 จอมโจร (ตี ${currentRoom.stolenHour}:00 น.)`
+              : '🧀 จอมโจรชีส',
+            value: thiefPlayer ? thiefPlayer.name : '-',
+            sub: thiefPlayer ? `รวม ${scoresMap[thiefPlayer.id] || 0} แต้ม` : undefined,
+          },
+          {
+            label: '🎯 ถูกโหวตมากที่สุด',
+            value: accusedPlayer ? accusedPlayer.name : 'ไม่มี',
+            sub: accusedPlayer
+              ? `${voteCounts[accusedPlayer.id] || 0} โหวต · ${getShortRoleLabel(
+                  accusedPlayer.role,
+                  accusedIsFollower
+                )}`
+              : undefined,
+          },
+        ]}
+      />
 
-      {/* Reveal All Roles, Dice Cups & Cumulative Points Around the Table */}
-      <div className="p-4 sm:p-5 bg-white border border-amber-100 rounded-3xl shadow-xs space-y-3 text-left">
-        <div className="text-xs font-bold text-slate-800 pb-2 border-b border-amber-100 flex items-center justify-between flex-wrap gap-2">
-          <span>เฉลยการ์ดตัวละคร · เลขเต๋าใต้ถ้วย · คะแนนที่ได้รับรอบนี้</span>
-          <span className="font-mono text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-lg">
-            ชีสถูกขโมยตอน ตี {currentRoom.stolenHour}:00 น.
-          </span>
-        </div>
+      {/* 2. Minimal 1-Row-Per-Player Expandable Table */}
+      <CompactVerdictRoster title={`รายชื่อผู้เล่น (${players.length} คน)`}>
+        {sortedPlayers.map((p) => {
+          const isAccused = currentRoom.accusedPlayerId === p.id;
+          const isFollower =
+            Boolean(p.isFollower) ||
+            Boolean(currentRoom.followerIds?.includes(p.id));
+          const roleInfo = getCheeseThiefRoleDetails(p.role, isFollower);
+          const roundPts = roundScoresMap[p.id] || 0;
+          const totalPts = scoresMap[p.id] || 0;
+          const won = isPlayerWinner(p);
+          const votesReceived = voteCounts[p.id] || 0;
+          const votedForName = p.voteTargetId
+            ? playerNameById[p.voteTargetId]
+            : undefined;
 
-        <div className="space-y-2">
-          {players.map((p) => {
-            const isAccused = currentRoom.accusedPlayerId === p.id;
-            const roleInfo = getCheeseThiefRoleDetails(p.role, p.isFollower);
-            const roundPts = roundScoresMap[p.id] || 0;
-            const totalPts = scoresMap[p.id] || 0;
-            return (
-              <div
-                key={p.id}
-                className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-xs sm:text-sm ${
-                  isAccused
-                    ? 'bg-rose-50/70 border-rose-300'
-                    : 'bg-amber-50/40 border-amber-200/60'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center font-bold text-amber-900 text-xs shrink-0 overflow-hidden shadow-2xs">
-                    {p.avatarUrl ? (
-                      <img
-                        src={p.avatarUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      p.name.slice(0, 2).toUpperCase()
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                      <span>
-                        {p.name} {p.id === currentUid && '(คุณ)'}
-                      </span>
-                      {isAccused && (
-                        <span className="text-[10px] px-2 py-0.5 bg-rose-600 text-white rounded-full font-bold">
-                          ถูกชี้โหวตมากที่สุด (เปิดการ์ด)
-                        </span>
-                      )}
-                      {roundPts > 0 && (
-                        <span className="text-[10px] font-mono px-2 py-0.5 bg-emerald-600 text-white rounded-full font-extrabold">
-                          +{roundPts} แต้มรอบนี้
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono">
-                      เต๋าในถ้วย: ตี {p.diceHour || '?'}:00 น.
-                      {p.secondaryDiceHour
-                        ? ` / ลูกที่ 2: ตี ${p.secondaryDiceHour}:00 น.`
-                        : ''}
-                      {p.peekedTargetName
-                        ? ` · ส่องถ้วย ${p.peekedTargetName} (ตี ${p.peekedDiceValue})`
-                        : ''}
-                      {` · คะแนนสะสมรวม: ${totalPts} แต้ม`}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-xl text-xs font-bold border shrink-0 ${roleInfo.color}`}
-                >
-                  {roleInfo.titleTh}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+          const statusNotes: string[] = [];
+          if (won) statusNotes.push('ชนะ');
+          if (isAccused) statusNotes.push(`โดนโหวต (${votesReceived})`);
 
-      {/* Play Again or End Game & View Table Scoreboard Buttons */}
-      <div className="flex flex-col sm:flex-row gap-3 pt-1">
+          const details = [
+            {
+              label: 'เต๋าใต้ถ้วย',
+              value: p.secondaryDiceHour
+                ? `ตี ${p.diceHour || '?'}:00 / ตี ${p.secondaryDiceHour}:00`
+                : `ตี ${p.diceHour || '?'}:00 น.`,
+            },
+            {
+              label: 'โหวตให้',
+              value: votedForName || 'ไม่ได้โหวต',
+            },
+            {
+              label: 'บทบาทเต็ม',
+              value: roleInfo.titleTh,
+            },
+            {
+              label: 'คะแนนสะสม',
+              value: `${totalPts} แต้ม`,
+            },
+          ];
+
+          if (p.peekedTargetName) {
+            details.push({
+              label: 'แอบส่องถ้วย',
+              value: `${p.peekedTargetName} (ตี ${p.peekedDiceValue}:00)`,
+            });
+          }
+
+          return (
+            <ExpandableVerdictRow
+              key={p.id}
+              isExpanded={expandedPlayerId === p.id}
+              onToggle={() =>
+                setExpandedPlayerId((prev) => (prev === p.id ? null : p.id))
+              }
+              name={p.name}
+              isMe={p.id === currentUid}
+              avatarUrl={p.avatarUrl}
+              roleEmoji={roleInfo.emoji}
+              roleShort={getShortRoleLabel(p.role, isFollower)}
+              statusNote={statusNotes.join(' · ') || undefined}
+              rightValue={roundPts > 0 ? `+${roundPts}` : '0'}
+              rightTone={roundPts > 0 ? 'win' : 'neutral'}
+              highlightTone={won ? 'win' : isAccused ? 'accused' : 'none'}
+              details={details}
+            />
+          );
+        })}
+      </CompactVerdictRoster>
+
+      {/* 3. Action Buttons */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
         <button
           type="button"
           disabled={isLoading}
           onClick={onPlayAgain}
-          className="flex-1 py-3.5 px-4 font-extrabold text-sm bg-amber-400 hover:bg-amber-300 text-amber-950 rounded-2xl shadow-xs transition-all hover:scale-[1.01] active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+          className="w-full py-3 px-4 font-extrabold text-sm bg-amber-400 hover:bg-amber-300 text-amber-950 rounded-2xl shadow-xs transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
         >
-          <RotateCcw className="w-4 h-4" />
+          <RotateCcw className="w-4 h-4 shrink-0" />
           <span>เล่นรอบใหม่ทันที (สะสมแต้มต่อ)</span>
         </button>
 
@@ -153,9 +258,9 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
           <button
             type="button"
             onClick={onOpenScoreModal}
-            className="flex-1 py-3.5 px-4 font-extrabold text-sm bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl shadow-xs transition-all hover:scale-[1.01] active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+            className="w-full py-3 px-4 font-extrabold text-sm bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl shadow-xs transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
           >
-            <Trophy className="w-4 h-4" />
+            <Trophy className="w-4 h-4 shrink-0" />
             <span>จบเกม & สรุปคะแนนโต๊ะนี้</span>
           </button>
         )}

@@ -49,6 +49,7 @@ import {
   CompactHubFriendsCard,
   CompactLobbyFriendPullBar,
 } from '../friends/CompactFriendsSection';
+import { CollapsibleLobbyDrawer } from '../common/CollapsibleLobbyDrawer';
 import {
   saveActiveRoomSession,
   clearActiveRoomSession,
@@ -631,109 +632,91 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
           </p>
         </div>
 
-        {/* Two-Column Setup: [1] iPad Board QR Handshake & [2] Player Join & Seats */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
-          {/* Column 1: Dedicated iPad Central Board QR Code Gate */}
-          <div
-            className={`p-5 sm:p-6 rounded-3xl border-2 flex flex-col justify-between space-y-4 bg-white shadow-sm ${
-              ipadReady ? 'border-emerald-400' : 'border-pink-400'
-            }`}
+        {/* Setup: Collapsed iPad Board QR Gate + Primary Players & Invite Panel */}
+        <div className="space-y-4">
+          <CollapsibleLobbyDrawer
+            theme={ipadReady ? 'emerald' : 'pink'}
+            title="จอ iPad กระดานกลาง (QR)"
+            summaryText="สแกน QR วางแท็บเล็ตเป็นกระดาน 480 สีกลางโต๊ะ · แตะเพื่อดู QR"
+            icon={
+              <span
+                className={`w-7 h-7 rounded-xl flex items-center justify-center ${
+                  ipadReady
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-pink-100 text-pink-700 border border-pink-200'
+                }`}
+              >
+                <Tablet className="w-4 h-4" />
+              </span>
+            }
+            statusText={ipadReady ? 'เชื่อมแล้ว' : 'รอสแกน'}
+            statusTone={ipadReady ? 'active' : 'neutral'}
           >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <Tablet className="w-5 h-5 text-pink-600" />
-                  <span>1. สแกน QR Code สำหรับ iPad กระดานกลาง</span>
-                </span>
-                <span
-                  className={`text-xs font-bold px-2.5 py-1 rounded-lg ${
-                    ipadReady
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {ipadReady ? 'เชื่อมต่อ iPad แล้ว' : 'รอสแกนจาก iPad'}
-                </span>
-              </div>
-
+            <div className="space-y-3 pt-1">
               <p className="text-xs text-slate-600 leading-relaxed">
                 นำ <strong>iPad หรือแท็บเล็ต</strong> ที่วางกลางโต๊ะมาสแกน QR Code นี้
                 ระบบจะเปิดหน้ากระดานสี 480 ช่องแบบเต็มจอและถอดเก้าอี้ผู้เล่นของ iPad ออกอัตโนมัติ
               </p>
 
-              {/* QR Image Box */}
-              <div className="flex flex-col items-center justify-center p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+              <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 bg-white/90 border border-slate-200 rounded-2xl">
                 <img
                   src={ipadQrImgUrl}
                   alt="QR Code สำหรับเชื่อมต่อไปยังกระดานกลาง iPad"
                   referrerPolicy="no-referrer"
-                  className="w-44 h-44 rounded-xl border border-white shadow-sm bg-white p-1.5"
+                  className="w-36 h-36 rounded-xl border border-slate-100 shadow-2xs bg-white p-1.5 shrink-0"
                 />
-                <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+                <div className="grid grid-cols-1 gap-2 w-full">
                   <button
                     type="button"
                     onClick={() => handleCopyUrl(ipadBoardUrl, 'ipad')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold cursor-pointer"
+                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap truncate"
                   >
                     {copiedLinkType === 'ipad' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>คัดลอกลิงก์กระดาน iPad แล้ว</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">คัดลอกแล้ว!</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>คัดลอกลิงก์สำหรับ iPad</span>
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">คัดลอกลิงก์ iPad</span>
                       </>
                     )}
                   </button>
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      onClick={() => registerHuesCuesIpadBoard(room.id, !ipadReady)}
+                      className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap truncate"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {ipadReady ? 'สถานะ iPad: เปิด' : 'สถานะ iPad: ปิด'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
-
-            {/* Host Testing Bypass or Status Confirmation */}
-            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2">
-              {ipadReady ? (
-                <div className="text-xs font-extrabold text-emerald-700 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>กระดานกลาง iPad พร้อมใช้งานแล้ว!</span>
-                </div>
-              ) : (
-                <span className="text-xs text-slate-600 font-bold">
-                  สามารถเชื่อม iPad หรือกดเริ่มเล่นผ่านมือถือได้ทันที
-                </span>
-              )}
-
-              {isHost && (
-                <button
-                  type="button"
-                  onClick={() => registerHuesCuesIpadBoard(room.id, !ipadReady)}
-                  className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {ipadReady
-                    ? 'ยกเลิกสถานะเชื่อมต่อ iPad'
-                    : 'เปิดสถานะเชื่อมต่อ iPad'}
-                </button>
-              )}
-            </div>
-          </div>
+          </CollapsibleLobbyDrawer>
 
           {/* Column 2: Players Seated & Friend Invites */}
           <div className="p-5 sm:p-6 rounded-3xl border border-amber-200 bg-white shadow-sm flex flex-col justify-between space-y-4">
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <Smartphone className="w-5 h-5 text-amber-600" />
-                  <span>2. ผู้เล่นในโต๊ะ ({players.length}/10 คน)</span>
+                <span className="text-sm font-extrabold text-slate-900 flex items-center gap-2 min-w-0">
+                  <Smartphone className="w-5 h-5 text-amber-600 shrink-0" />
+                  <span className="truncate">2. ผู้เล่นในโต๊ะ ({players.length}/10 คน)</span>
                 </span>
                 {isHost && players.length < 10 && (
                   <button
                     type="button"
                     onClick={() => addPracticeTablemate(room.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-lg cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-lg cursor-pointer shrink-0 whitespace-nowrap"
                   >
-                    <Bot className="w-3.5 h-3.5" />
-                    <span>+ เพิ่มบอทซ้อมเล่น</span>
+                    <Bot className="w-3.5 h-3.5 shrink-0" />
+                    <span>+ เพิ่มบอท</span>
                   </button>
                 )}
               </div>
@@ -746,34 +729,34 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-lg border border-amber-200 bg-white p-1 shrink-0"
                 />
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="text-xs font-bold text-slate-900">
-                    ชวนเพื่อนเข้าห้องด้วยมือถือ (#{room.roomCode})
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="text-xs font-bold text-slate-900 truncate">
+                    ชวนเพื่อนเข้าห้อง (#{room.roomCode})
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    สแกนเพื่อเข้าเป็นตัวผู้เล่นสำหรับกดเลือกสีบนมือถือของตัวเอง
+                  <p className="text-[11px] text-slate-500 line-clamp-1">
+                    สแกนเพื่อเข้าเป็นตัวผู้เล่นบนมือถือ
                   </p>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <div className="grid grid-cols-2 gap-1.5 pt-0.5 w-full">
                     <button
                       type="button"
                       onClick={() => handleCopyUrl(playerJoinUrl, 'player')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-amber-950 cursor-pointer"
+                      className={`w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2 py-1 bg-white border border-amber-300 rounded-lg text-[11px] font-bold text-amber-950 cursor-pointer whitespace-nowrap truncate ${
+                        !onOpenFriendModal ? 'col-span-2' : ''
+                      }`}
                     >
-                      <QrCode className="w-3 h-3" />
-                      <span>
-                        {copiedLinkType === 'player'
-                          ? 'คัดลอกลิงก์ผู้เล่นแล้ว!'
-                          : 'คัดลอกลิงก์ชวนเพื่อน'}
+                      <QrCode className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {copiedLinkType === 'player' ? 'คัดลอกแล้ว!' : 'คัดลอกลิงก์'}
                       </span>
                     </button>
                     {onOpenFriendModal && (
                       <button
                         type="button"
                         onClick={onOpenFriendModal}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 border border-rose-200 rounded-lg text-[11px] font-bold text-rose-900 cursor-pointer"
+                        className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 px-2 py-1 bg-rose-50 border border-rose-200 rounded-lg text-[11px] font-bold text-rose-900 cursor-pointer whitespace-nowrap truncate"
                       >
-                        <UserPlus className="w-3 h-3" />
-                        <span>รายชื่อเพื่อน</span>
+                        <UserPlus className="w-3 h-3 shrink-0" />
+                        <span className="truncate">+ แอดเพื่อน</span>
                       </button>
                     )}
                   </div>
@@ -793,7 +776,7 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
                 }}
                 onOpenFriendModal={onOpenFriendModal}
                 accent="amber"
-                title={`ดึงเพื่อนเข้าโต๊ะทันที (${friends.length} คน)`}
+                title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
               />
 
               {/* Seated Players List */}

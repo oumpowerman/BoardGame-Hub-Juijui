@@ -1,27 +1,50 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
 
 interface UseUndercoverGameMasterOptions {
   currentRoom: FirestoreRoom | null;
   players: FirestorePlayer[];
+  currentUid: string;
   soundEnabled: boolean;
 }
 
 export function useUndercoverGameMaster({
   currentRoom,
   players,
+  currentUid,
   soundEnabled,
 }: UseUndercoverGameMasterOptions) {
+  const lastPhaseAnnouncedRef = useRef<string>('');
+  const isHost = Boolean(
+    currentRoom && currentUid && currentRoom.hostId === currentUid
+  );
+
   useEffect(() => {
     thaiGameMaster.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  // Phase & Round Verdict Voice Narration
   useEffect(() => {
-    if (!currentRoom || !soundEnabled) return;
+    return () => {
+      thaiGameMaster.cancel();
+    };
+  }, []);
+
+  // Phase & Round Verdict Voice Narration (Host only)
+  useEffect(() => {
+    if (!currentRoom || !soundEnabled || !isHost) return;
+    if (currentRoom.status === 'lobby') {
+      lastPhaseAnnouncedRef.current = '';
+      return;
+    }
 
     const round = currentRoom.undercoverRoundNumber || 1;
+    const phaseKey = `${currentRoom.id}_${currentRoom.status}_r${round}_v${Boolean(
+      currentRoom.undercoverRoundVerdictPending
+    )}`;
+
+    if (lastPhaseAnnouncedRef.current === phaseKey) return;
+    lastPhaseAnnouncedRef.current = phaseKey;
 
     if (currentRoom.status === 'undercover_deal') {
       thaiGameMaster.speakUndercoverDeal(
@@ -59,6 +82,7 @@ export function useUndercoverGameMaster({
       );
     }
   }, [
+    currentRoom?.id,
     currentRoom?.status,
     currentRoom?.undercoverRoundVerdictPending,
     currentRoom?.undercoverRoundNumber,
@@ -67,14 +91,16 @@ export function useUndercoverGameMaster({
     currentRoom?.accusedPlayerId,
     currentRoom?.winnerTeam,
     soundEnabled,
+    isHost,
     players,
   ]);
 
-  // Speaker Turn Callout during Clue Phase
+  // Speaker Turn Callout during Clue Phase (Host only)
   useEffect(() => {
     if (
       !currentRoom ||
       !soundEnabled ||
+      !isHost ||
       currentRoom.status !== 'undercover_clue' ||
       !currentRoom.undercoverTurnPlayerId
     ) {
@@ -94,5 +120,6 @@ export function useUndercoverGameMaster({
     currentRoom?.undercoverRoundNumber,
     players,
     soundEnabled,
+    isHost,
   ]);
 }

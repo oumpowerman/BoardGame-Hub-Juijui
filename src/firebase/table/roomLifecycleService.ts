@@ -23,10 +23,43 @@ import { UserProfile } from '../userService';
 import { FirestoreRoom, FirestorePlayer } from './types';
 import {
   BOT_NAMES,
+  buildRoomActivityTimestamps,
   generate4DigitCode,
+  isRoomExpired,
   syncRoomPlayerCount,
 } from './roomHelpers';
 import { recordFriendPlayedWith } from '../../utils/friendSortUtils';
+
+const cleaningRoomIds = new Set<string>();
+
+export async function cleanupSingleExpiredRoom(roomId: string): Promise<void> {
+  if (!roomId || cleaningRoomIds.has(roomId)) return;
+  cleaningRoomIds.add(roomId);
+  try {
+    await deleteTableRoom(roomId);
+  } catch (err) {
+    console.warn(`Could not clean up expired room ${roomId}:`, err);
+  } finally {
+    cleaningRoomIds.delete(roomId);
+  }
+}
+
+export async function cleanupExpiredRooms(): Promise<void> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'rooms'), orderBy('createdAt', 'asc'), limit(40))
+    );
+    const nowMs = Date.now();
+    for (const roomDoc of snap.docs) {
+      const data = roomDoc.data() as Omit<FirestoreRoom, 'id'>;
+      if (isRoomExpired(data, nowMs)) {
+        await cleanupSingleExpiredRoom(roomDoc.id);
+      }
+    }
+  } catch (error) {
+    console.warn('Error sweeping expired rooms:', error);
+  }
+}
 
 // 0. Clean up any existing rooms hosted by this user (Enforce 1 Room per Host)
 export async function cleanupHostPreviousRooms(
@@ -151,7 +184,7 @@ export async function createTableRoom(
     playerCount: 1,
     maxPlayers: clampedMax,
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    ...buildRoomActivityTimestamps(),
   };
 
   try {
@@ -167,6 +200,8 @@ export async function createTableRoom(
       joinedAt: new Date().toISOString(),
     };
     await setDoc(doc(db, 'rooms', roomId, 'players', user.uid), playerData);
+
+    void cleanupExpiredRooms();
 
     return { id: roomId, ...roomData };
   } catch (error) {
@@ -186,12 +221,21 @@ export async function findRoomByCode(
     const q = query(
       collection(db, 'rooms'),
       where('roomCode', '==', trimmed),
-      limit(1)
+      limit(5)
     );
     const snap = await getDocs(q);
     if (snap.empty) return null;
-    const docSnap = snap.docs[0];
-    return { id: docSnap.id, ...(docSnap.data() as Omit<FirestoreRoom, 'id'>) };
+
+    const nowMs = Date.now();
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data() as Omit<FirestoreRoom, 'id'>;
+      if (isRoomExpired(data, nowMs)) {
+        void cleanupSingleExpiredRoom(docSnap.id);
+        continue;
+      }
+      return { id: docSnap.id, ...data };
+    }
+    return null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -219,6 +263,15 @@ export async function joinTableRoom(
     ]);
 
     const roomData = roomSnap.data() as FirestoreRoom | undefined;
+    if (!roomSnap.exists() || !roomData || isRoomExpired(roomData)) {
+      if (roomSnap.exists()) {
+        void cleanupSingleExpiredRoom(roomId);
+      }
+      throw new Error(
+        'ห้องนี้หมดอายุการใช้งานเนื่องจากไม่มีการเล่นเกิน 24 ชั่วโมง และถูกยุบเรียบร้อยแล้ว'
+      );
+    }
+
     const existingPlayers = playersSnap.docs.map(
       (d) => d.data() as FirestorePlayer
     );
@@ -247,7 +300,7 @@ export async function joinTableRoom(
         await updateDoc(doc(db, 'rooms', roomId), {
           hostId: user.uid,
           hostName: updatedName,
-          updatedAt: new Date().toISOString(),
+          ...buildRoomActivityTimestamps(),
         });
       }
       await syncRoomPlayerCount(roomId);
@@ -274,7 +327,7 @@ export async function joinTableRoom(
       await updateDoc(doc(db, 'rooms', roomId), {
         hostId: user.uid,
         hostName: cleanName,
-        updatedAt: new Date().toISOString(),
+        ...buildRoomActivityTimestamps(),
       });
     }
     await syncRoomPlayerCount(roomId);
@@ -425,6 +478,16 @@ export async function deleteTableRoom(roomId: string): Promise<void> {
     for (const d of playersSnap.docs) {
       await deleteDoc(doc(db, 'rooms', roomId, 'players', d.id));
     }
+    try {
+      const invitesSnap = await getDocs(
+        query(collection(db, 'room_invites'), where('roomId', '==', roomId))
+      );
+      for (const invDoc of invitesSnap.docs) {
+        await deleteDoc(doc(db, 'room_invites', invDoc.id));
+      }
+    } catch {
+      // Best-effort invite cleanup
+    }
     await deleteDoc(doc(db, 'rooms', roomId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `rooms/${roomId}`);
@@ -473,14 +536,14 @@ export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
       guesserNoVotes: 0,
       winnerTeam: 'none',
       accusedPlayerId: '',
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }
 }
 
-// 10. Real-Time Listener for ALL Active Rooms
+// 10. Real-Time Listener for ALL Active Rooms (Auto-filters & sweeps >24h inactive rooms)
 export function listenToActiveRooms(
   onUpdate: (rooms: FirestoreRoom[]) => void
 ): Unsubscribe {
@@ -492,11 +555,20 @@ export function listenToActiveRooms(
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<FirestoreRoom, 'id'>),
-      }));
-      onUpdate(list);
+      const nowMs = Date.now();
+      const activeRooms: FirestoreRoom[] = [];
+      for (const d of snap.docs) {
+        const room = {
+          id: d.id,
+          ...(d.data() as Omit<FirestoreRoom, 'id'>),
+        };
+        if (isRoomExpired(room, nowMs)) {
+          void cleanupSingleExpiredRoom(room.id);
+        } else {
+          activeRooms.push(room);
+        }
+      }
+      onUpdate(activeRooms);
     },
     (err) => {
       handleFirestoreError(err, OperationType.LIST, 'rooms');
@@ -504,7 +576,7 @@ export function listenToActiveRooms(
   );
 }
 
-// 11. Real-Time Listener for a Single Room
+// 11. Real-Time Listener for a Single Room (Auto-disbands if inactive >24h)
 export function listenToRoom(
   roomId: string,
   onUpdate: (room: FirestoreRoom | null) => void
@@ -513,10 +585,16 @@ export function listenToRoom(
     doc(db, 'rooms', roomId),
     (snap) => {
       if (snap.exists()) {
-        onUpdate({
+        const room: FirestoreRoom = {
           id: snap.id,
           ...(snap.data() as Omit<FirestoreRoom, 'id'>),
-        });
+        };
+        if (isRoomExpired(room)) {
+          void cleanupSingleExpiredRoom(snap.id);
+          onUpdate(null);
+          return;
+        }
+        onUpdate(room);
       } else {
         onUpdate(null);
       }

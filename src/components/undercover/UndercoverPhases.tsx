@@ -6,7 +6,6 @@ import {
   Clock,
   Send,
   Vote,
-  RotateCcw,
   AlertTriangle,
   Flame,
   CheckCircle2,
@@ -22,6 +21,7 @@ import {
 } from '../../firebase/tableService';
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
 import { UndercoverRoundVerdictCard } from './UndercoverRoundVerdictCard';
+import { UndercoverGameOverStep } from './UndercoverGameOverStep';
 
 interface UndercoverPhasesProps {
   currentRoom: FirestoreRoom;
@@ -724,122 +724,14 @@ export const UndercoverPhases: React.FC<UndercoverPhasesProps> = ({
 
       {/* PHASE 5: GAME OVER & FULL REVEAL */}
       {currentRoom.status === 'undercover_game_over' && (
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-6"
-        >
-          <div className="bg-white border border-violet-200 rounded-3xl p-6 sm:p-10 text-center shadow-sm space-y-6">
-            <div className="space-y-2">
-              <div className="text-4xl sm:text-5xl">
-                {currentRoom.winnerTeam === 'civilians'
-                  ? '🎉'
-                  : currentRoom.winnerTeam === 'undercover'
-                  ? '🕶️'
-                  : '👑'}
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                {currentRoom.winnerTeam === 'civilians' &&
-                  'ฝ่ายพลเมือง (Civilians) ชนะ!'}
-                {currentRoom.winnerTeam === 'undercover' &&
-                  'ฝ่ายสายลับ (Undercover) ชนะ!'}
-                {currentRoom.winnerTeam === 'mr_white' &&
-                  'มิสเตอร์ไวท์ (Mr. White) ชนะเดี่ยว!'}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600">
-                {currentRoom.winnerTeam === 'civilians' &&
-                  'พลเมืองร่วมมือกันจับสายลับและ Mr. White ออกจากโต๊ะได้สำเร็จ'}
-                {currentRoom.winnerTeam === 'undercover' &&
-                  'สายลับแฝงตัวอย่างแนบเนียนจนมีจำนวนเท่ากับหรือมากกว่าพลเมือง'}
-                {currentRoom.winnerTeam === 'mr_white' &&
-                  'Mr. White ทายคำลับของพลเมืองถูกต้องและขโมยชัยชนะไปครอง!'}
-              </p>
-            </div>
-
-            {/* Secret Words Reveal Comparison Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto py-2">
-              <div className="p-4 rounded-2xl bg-violet-50 border border-violet-200 space-y-1">
-                <div className="text-xs font-mono font-bold text-violet-700">
-                  คำของฝ่ายพลเมือง (Civilian)
-                </div>
-                <div className="text-2xl font-black text-slate-900">
-                  {currentRoom.undercoverCivilianWord || '-'}
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1">
-                <div className="text-xs font-mono font-bold text-amber-800">
-                  คำของฝ่ายสายลับ (Undercover)
-                </div>
-                <div className="text-2xl font-black text-amber-950">
-                  {currentRoom.undercoverSpyWord || '-'}
-                </div>
-              </div>
-            </div>
-
-            {/* All Players Identity List */}
-            <div className="space-y-2 max-w-xl mx-auto text-left pt-2">
-              <div className="text-xs font-extrabold text-slate-500 uppercase tracking-wider mb-2">
-                เฉลยบทบาทผู้เล่นทุกคนในโต๊ะ
-              </div>
-              <div className="space-y-2">
-                {players.map((p) => {
-                  const isCiv = p.role === 'undercover_civilian';
-                  const isSpy = p.role === 'undercover_spy';
-
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between p-3 rounded-2xl bg-violet-50/40 border border-violet-200/80 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-slate-900">
-                          {p.name}
-                        </span>
-                        {p.id === currentUid && (
-                          <span className="text-[10px] text-violet-700 font-bold">
-                            (คุณ)
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-md font-extrabold text-[11px] border ${
-                            isCiv
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                              : isSpy
-                              ? 'bg-rose-100 text-rose-800 border-rose-200'
-                              : 'bg-amber-100 text-amber-900 border-amber-200'
-                          }`}
-                        >
-                          {isCiv ? 'พลเมือง' : isSpy ? 'สายลับ' : 'Mr. White'}
-                        </span>
-                        <span className="text-slate-600 text-xs font-bold">
-                          ({p.undercoverWord || 'ไม่มีคำ'})
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Rematch Button */}
-            {isHost && (
-              <div className="max-w-md mx-auto pt-4">
-                <button
-                  type="button"
-                  onClick={onRematch}
-                  disabled={isLoading}
-                  className="w-full py-3.5 px-6 rounded-2xl bg-violet-500 hover:bg-violet-600 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>เล่นใหม่อีกตา (สับคำ & บทบาทใหม่)</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </motion.div>
+        <UndercoverGameOverStep
+          currentRoom={currentRoom}
+          players={players}
+          currentUid={currentUid}
+          isHost={isHost}
+          isLoading={isLoading}
+          onRematch={onRematch}
+        />
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import {
   FirestoreRoom,
   FirestorePlayer,
@@ -8,9 +8,13 @@ import {
   submitDetectiveInspection,
   startDyingMessageVoting,
   castDyingMessageVote,
+  updateDyingMessageSpeakerMode,
   isAutoControlledSeat,
 } from '../../firebase/tableService';
-import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import {
+  thaiGameMaster,
+  TtsStatusSnapshot,
+} from '../../utils/thaiGameMasterTTS';
 import { tableAudio } from '../../utils/tableAudio';
 
 interface UseDyingMessageGameMasterProps {
@@ -18,6 +22,167 @@ interface UseDyingMessageGameMasterProps {
   players: FirestorePlayer[];
   currentUid: string;
   isIpadBoardView: boolean;
+}
+
+type ChimeType =
+  | 'none'
+  | 'dice'
+  | 'sleep'
+  | 'wake'
+  | 'morning'
+  | 'vote'
+  | 'verdict_fail'
+  | 'gameover_good'
+  | 'gameover_evil';
+
+function getDyingMessagePhaseNarration(room: FirestoreRoom | null): {
+  phaseTitle: string;
+  script: string;
+  chime: ChimeType;
+  clipId?: string;
+  dynamicCallout?: string;
+} {
+  if (!room) {
+    return { phaseTitle: '', script: '', chime: 'none' };
+  }
+  const round = room.dmRoundNumber || 1;
+
+  switch (room.status) {
+    case 'lobby':
+      return {
+        phaseTitle: 'เตรียมพร้อมก่อนเริ่มเกม',
+        script:
+          'กดปุ่ม "ทดสอบเสียง GM" เพื่อปลดล็อกเสียงเบราว์เซอร์ล่วงหน้า เมื่อเริ่มเกมระบบจะพากย์นำทุกจังหวะให้อัตโนมัติ',
+        chime: 'none',
+        clipId: 'dm_test',
+      };
+    case 'dm_role_deal':
+      return {
+        phaseTitle: 'แจกบทบาทลับ',
+        script:
+          'แจกบทบาทลับเรียบร้อย กดค้างที่การ์ดในมือถือเพื่อดูบทบาทของตัวเอง แล้ววางมือถือลงเพื่อเตรียมเข้าสู่ยามค่ำคืน',
+        chime: 'dice',
+        clipId: 'dm_role_deal',
+      };
+    case 'dm_night_kill':
+      return {
+        phaseTitle: `คืนที่ ${round} · ฆาตกรเลือกเหยื่อ`,
+        script:
+          'ค่ำคืนแห่งคดีฆาตกรรมเริ่มต้นขึ้น ขอให้ทุกคนหลับตา ฆาตกรเงามืดโปรดเลือกเหยื่อหนึ่งคนบนหน้าจอ',
+        chime: 'sleep',
+        clipId: 'dm_night_kill',
+      };
+    case 'dm_victim_clue':
+      return {
+        phaseTitle: `คืนที่ ${round} · ทิ้งเบาะแสมรณะ`,
+        script: `คืนที่ ${round} ผู้ตายโปรดเลือกการ์ดเบาะแสมรณะจริงหนึ่งใบที่สื่อถึงตัวฆาตกร และฆาตกรโปรดเลือกการ์ดเบาะแสปลอมสองใบเพื่อตบตาชาวบ้าน`,
+        chime: 'wake',
+        clipId: 'dm_victim_clue',
+      };
+    case 'dm_special_roles':
+      return {
+        phaseTitle: `คืนที่ ${round} · ตำรวจสายสืบ`,
+        script:
+          'ถึงเวลาของตำรวจสายสืบ โปรดเลือกส่องผู้ต้องสงสัยหนึ่งคนบนหน้าจอมือถือ',
+        chime: 'dice',
+        clipId: 'dm_special_roles',
+      };
+    case 'dm_day_discussion':
+      if (room.dmDoctorSkillUsed) {
+        return {
+          phaseTitle: `กลางวันรอบที่ ${round} · หมอชันสูตร`,
+          script:
+            'หมอชันสูตรได้ใช้ความสามารถพิเศษ ตัดการ์ดเบาะแสปลอมบนกระดานออกไปหนึ่งใบแล้ว!',
+          chime: 'morning',
+          clipId: 'dm_day_doctor_skill',
+        };
+      }
+      return {
+        phaseTitle: `กลางวันรอบที่ ${round} · สืบสวน`,
+        script:
+          'เช้าวันใหม่มาถึงแล้ว ทุกคนลืมตาและเงยหน้าดูการ์ดเบาะแสมรณะทั้งสามใบบนกระดานกลาง ห้ามผู้ตายพูดใบ้เพิ่มเติม เริ่มการสืบสวนได้!',
+        chime: 'morning',
+        clipId: 'dm_day_discussion',
+      };
+    case 'dm_voting':
+      return {
+        phaseTitle: `รอบที่ ${round} · โหวตชี้ตัว`,
+        script:
+          'หมดเวลาสืบสวน ถึงเวลาชี้ตัวฆาตกร! นับสาม สอง หนึ่ง ชี้ตัวผู้ต้องสงสัยพร้อมกัน หรือกดโหวตยืนยันได้เลย',
+        chime: 'vote',
+        clipId: 'dm_voting',
+      };
+    case 'dm_round_verdict':
+      return {
+        phaseTitle: `ผลโหวตรอบที่ ${round}`,
+        script: `ผู้ที่ถูกโหวตออกคือ ${
+          room.dmLastEliminatedName || 'ผู้ต้องสงสัย'
+        } แต่น่าเสียดายที่เขาไม่ใช่ฆาตกรตัวจริง! คดีจึงต้องดำเนินต่อไปในคืนถัดไป`,
+        chime: 'verdict_fail',
+        clipId: 'dm_round_verdict',
+        dynamicCallout: room.dmLastEliminatedName
+          ? `ผู้ที่ถูกโหวตออกคือคุณ ${room.dmLastEliminatedName}`
+          : undefined,
+      };
+    case 'dm_game_over':
+      if (room.winnerTeam === 'dm_civilians') {
+        return {
+          phaseTitle: 'ปิดคดีสำเร็จ · ฝ่ายคนดีชนะ',
+          script: `ขอแสดงความยินดีด้วย! ชาวบ้านและสายสืบจับตัวฆาตกร ${
+            room.dmKillerName || ''
+          } ได้สำเร็จ ฝ่ายคนดีเป็นฝ่ายชนะ!`,
+          chime: 'gameover_good',
+          clipId: 'dm_gameover_good',
+          dynamicCallout: room.dmKillerName
+            ? `ฆาตกรตัวจริงคือคุณ ${room.dmKillerName}`
+            : undefined,
+        };
+      }
+      return {
+        phaseTitle: 'คดีพลิก · ฝ่ายฆาตกรชนะ',
+        script: `คดีปิดไม่ลง! ฆาตกรตัวจริงคือ ${
+          room.dmKillerName || ''
+        } สามารถตบตาชาวบ้านได้สำเร็จ ฝ่ายฆาตกรเป็นฝ่ายชนะ!`,
+        chime: 'gameover_evil',
+        clipId: 'dm_gameover_evil',
+        dynamicCallout: room.dmKillerName
+          ? `ฆาตกรตัวจริงคือคุณ ${room.dmKillerName}`
+          : undefined,
+      };
+    default:
+      return { phaseTitle: '', script: '', chime: 'none' };
+  }
+}
+
+function playPhaseChime(chime: ChimeType, round: number) {
+  switch (chime) {
+    case 'dice':
+      tableAudio.playDiceRoll();
+      break;
+    case 'sleep':
+      tableAudio.playSleepChime();
+      break;
+    case 'wake':
+      tableAudio.playWakeChime(round);
+      break;
+    case 'morning':
+      tableAudio.playMorningGong();
+      break;
+    case 'vote':
+      tableAudio.playWakeChime(3);
+      break;
+    case 'verdict_fail':
+      tableAudio.playDramaticReveal(false);
+      break;
+    case 'gameover_good':
+      tableAudio.playDramaticReveal(true);
+      break;
+    case 'gameover_evil':
+      tableAudio.playDramaticReveal(false);
+      break;
+    default:
+      break;
+  }
 }
 
 export function useDyingMessageGameMaster({
@@ -28,13 +193,61 @@ export function useDyingMessageGameMaster({
 }: UseDyingMessageGameMasterProps) {
   const [isVoiceEnabled, setIsVoiceEnabled] = useState<boolean>(true);
   const [debateSecondsLeft, setDebateSecondsLeft] = useState<number>(180);
+  const [ttsSnapshot, setTtsSnapshot] = useState<TtsStatusSnapshot>(() =>
+    thaiGameMaster.getStatusSnapshot()
+  );
   const lastAnnouncedKeyRef = useRef<string>('');
 
   const isHost = activeRoom?.hostId === currentUid;
-  // When iPad Central Board is connected, prioritize voice from the iPad or Host
-  const shouldSpeakOnThisDevice =
-    isVoiceEnabled &&
-    (isIpadBoardView || (!activeRoom?.dmIpadConnected && isHost));
+  const activeSpeakerMode: 'ipad' | 'host' = activeRoom?.dmIpadConnected
+    ? activeRoom.dmSpeakerMode === 'host'
+      ? 'host'
+      : 'ipad'
+    : 'host';
+
+  const isDesignatedSpeaker = activeRoom
+    ? activeRoom.dmIpadConnected
+      ? activeSpeakerMode === 'host'
+        ? isHost
+        : isIpadBoardView
+      : isHost
+    : false;
+
+  const shouldSpeakOnThisDevice = isVoiceEnabled && isDesignatedSpeaker;
+
+  const {
+    phaseTitle: currentPhaseTitle,
+    script: currentGmScript,
+    chime: currentPhaseChime,
+    clipId: currentPhaseClipId,
+    dynamicCallout: currentDynamicCallout,
+  } = getDyingMessagePhaseNarration(activeRoom);
+
+  // 0. Subscribe to global TTS status & passively unlock audio on first user gesture
+  useEffect(() => {
+    const unsub = thaiGameMaster.subscribeStatus(setTtsSnapshot);
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!activeRoom || typeof window === 'undefined') return;
+    const handleFirstGesture = () => {
+      thaiGameMaster.unlockFromUserGesture();
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, [activeRoom?.id]);
+
+  // Cancel any lingering speech when leaving Dying Message
+  useEffect(() => {
+    return () => {
+      thaiGameMaster.cancel();
+    };
+  }, []);
 
   // 1. Debate Countdown Timer during dm_day_discussion + failover auto-transition
   useEffect(() => {
@@ -77,7 +290,19 @@ export function useDyingMessageGameMaster({
 
   // 2. Thai Game Master TTS Narration & Sound Effects
   useEffect(() => {
-    if (!activeRoom) return;
+    if (!activeRoom) {
+      lastAnnouncedKeyRef.current = '';
+      return;
+    }
+
+    if (activeRoom.status === 'lobby') {
+      lastAnnouncedKeyRef.current = '';
+      return;
+    }
+
+    // Check speaker permission BEFORE marking phaseKey as announced
+    if (!shouldSpeakOnThisDevice || !currentGmScript) return;
+
     const round = activeRoom.dmRoundNumber || 1;
     const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}_${Boolean(
       activeRoom.dmDoctorSkillUsed
@@ -86,89 +311,15 @@ export function useDyingMessageGameMaster({
     if (lastAnnouncedKeyRef.current === phaseKey) return;
     lastAnnouncedKeyRef.current = phaseKey;
 
-    if (!shouldSpeakOnThisDevice) return;
-
-    switch (activeRoom.status) {
-      case 'dm_role_deal':
-        tableAudio.playDiceRoll();
-        thaiGameMaster.speak(
-          'แจกบทบาทลับเรียบร้อย กดค้างที่การ์ดในมือถือเพื่อดูบทบาทของตัวเอง แล้ววางมือถือลงเพื่อเตรียมเข้าสู่ยามค่ำคืน',
-          phaseKey
-        );
-        break;
-      case 'dm_night_kill':
-        tableAudio.playSleepChime();
-        thaiGameMaster.speak(
-          'ค่ำคืนแห่งคดีฆาตกรรมเริ่มต้นขึ้น ขอให้ทุกคนหลับตา ฆาตกรเงามืดโปรดเลือกเหยื่อหนึ่งคนบนหน้าจอ',
-          phaseKey
-        );
-        break;
-      case 'dm_victim_clue':
-        tableAudio.playWakeChime(round);
-        thaiGameMaster.speak(
-          `คืนที่ ${round} ผู้ตายโปรดเลือกการ์ดเบาะแสมรณะจริงหนึ่งใบที่สื่อถึงตัวฆาตกร และฆาตกรโปรดเลือกการ์ดเบาะแสปลอมสองใบเพื่อตบตาชาวบ้าน`,
-          phaseKey
-        );
-        break;
-      case 'dm_special_roles':
-        tableAudio.playDiceRoll();
-        thaiGameMaster.speak(
-          'ถึงเวลาของตำรวจสายสืบ โปรดเลือกส่องผู้ต้องสงสัยหนึ่งคนบนหน้าจอมือถือ',
-          phaseKey
-        );
-        break;
-      case 'dm_day_discussion':
-        tableAudio.playMorningGong();
-        if (activeRoom.dmDoctorSkillUsed) {
-          thaiGameMaster.speak(
-            'หมอชันสูตรได้ใช้ความสามารถพิเศษ ตัดการ์ดเบาะแสปลอมบนกระดานออกไปหนึ่งใบแล้ว!',
-            phaseKey
-          );
-        } else {
-          thaiGameMaster.speak(
-            `เช้าวันใหม่มาถึงแล้ว ทุกคนลืมตาและเงยหน้าดูการ์ดเบาะแสมรณะทั้งสามใบบนกระดานกลาง ห้ามผู้ตายพูดใบ้เพิ่มเติม เริ่มการสืบสวนได้!`,
-            phaseKey
-          );
-        }
-        break;
-      case 'dm_voting':
-        tableAudio.playWakeChime(3);
-        thaiGameMaster.speak(
-          'หมดเวลาสืบสวน ถึงเวลาชี้ตัวฆาตกร! นับสาม สอง หนึ่ง ชี้ตัวผู้ต้องสงสัยพร้อมกัน หรือกดโหวตยืนยันได้เลย',
-          phaseKey
-        );
-        break;
-      case 'dm_round_verdict':
-        tableAudio.playDramaticReveal(false);
-        thaiGameMaster.speak(
-          `ผู้ที่ถูกโหวตออกคือ ${
-            activeRoom.dmLastEliminatedName || 'ผู้ต้องสงสัย'
-          } แต่น่าเสียดายที่เขาไม่ใช่ฆาตกรตัวจริง! คดีจึงต้องดำเนินต่อไปในคืนถัดไป`,
-          phaseKey
-        );
-        break;
-      case 'dm_game_over':
-        tableAudio.playDramaticReveal(
-          activeRoom.winnerTeam === 'dm_civilians'
-        );
-        if (activeRoom.winnerTeam === 'dm_civilians') {
-          thaiGameMaster.speak(
-            `ขอแสดงความยินดีด้วย! ชาวบ้านและสายสืบจับตัวฆาตกร ${
-              activeRoom.dmKillerName || ''
-            } ได้สำเร็จ ฝ่ายคนดีเป็นฝ่ายชนะ!`,
-            phaseKey
-          );
-        } else {
-          thaiGameMaster.speak(
-            `คดีปิดไม่ลง! ฆาตกรตัวจริงคือ ${
-              activeRoom.dmKillerName || ''
-            } สามารถตบตาชาวบ้านได้สำเร็จ ฝ่ายฆาตกรเป็นฝ่ายชนะ!`,
-            phaseKey
-          );
-        }
-        break;
-      default:
-        break;
+    playPhaseChime(currentPhaseChime, round);
+    if (currentPhaseClipId) {
+      thaiGameMaster.speakDyingMessagePhase(
+        currentPhaseClipId,
+        phaseKey,
+        currentDynamicCallout
+      );
+    } else {
+      thaiGameMaster.speak(currentGmScript, phaseKey);
     }
   }, [
     activeRoom?.id,
@@ -179,6 +330,10 @@ export function useDyingMessageGameMaster({
     activeRoom?.dmKillerName,
     activeRoom?.dmLastEliminatedName,
     shouldSpeakOnThisDevice,
+    currentGmScript,
+    currentPhaseChime,
+    currentPhaseClipId,
+    currentDynamicCallout,
   ]);
 
   // 3. Automated Bot AI Controller (Runs on Host/iPad immediately, or any active client as fallback)
@@ -208,10 +363,23 @@ export function useDyingMessageGameMaster({
       );
       if (candidates.length > 0) {
         const timer = window.setTimeout(() => {
-          const picked =
-            candidates[Math.floor(Math.random() * candidates.length)];
+          const humanCivilians = candidates.filter(
+            (p) => !isAutoControlledSeat(p, currentUid) && p.role === 'dm_civilian'
+          );
+          const botCandidates = candidates.filter((p) =>
+            isAutoControlledSeat(p, currentUid)
+          );
+
+          const pool =
+            humanCivilians.length > 0
+              ? humanCivilians
+              : botCandidates.length > 0
+              ? botCandidates
+              : candidates;
+
+          const picked = pool[Math.floor(Math.random() * pool.length)];
           selectDyingMessageVictim(activeRoom.id, picked.id);
-        }, 1800 + failoverOffsetMs);
+        }, 1600 + failoverOffsetMs);
         return () => window.clearTimeout(timer);
       }
     }
@@ -316,9 +484,73 @@ export function useDyingMessageGameMaster({
     currentUid,
   ]);
 
+  const unlockAndReplay = useCallback(() => {
+    thaiGameMaster.unlockFromUserGesture();
+    if (!isVoiceEnabled) {
+      setIsVoiceEnabled(true);
+    }
+    thaiGameMaster.setEnabled(true);
+
+    if (!activeRoom || activeRoom.status === 'lobby') {
+      thaiGameMaster.testDyingMessageVoice();
+      return;
+    }
+
+    const round = activeRoom.dmRoundNumber || 1;
+    playPhaseChime(currentPhaseChime, round);
+    const replayKey = `replay_${activeRoom.id}_${activeRoom.status}_${Date.now()}`;
+    if (currentPhaseClipId) {
+      thaiGameMaster.speakClip(
+        currentPhaseClipId,
+        replayKey,
+        currentDynamicCallout,
+        true
+      );
+    } else if (currentGmScript) {
+      thaiGameMaster.speak(currentGmScript, replayKey, 0.95, 1.0, true);
+    }
+  }, [
+    activeRoom,
+    isVoiceEnabled,
+    currentPhaseChime,
+    currentPhaseClipId,
+    currentDynamicCallout,
+    currentGmScript,
+  ]);
+
+  const replayCurrentScript = useCallback(() => {
+    unlockAndReplay();
+  }, [unlockAndReplay]);
+
+  const testGmVoice = useCallback(() => {
+    if (!isVoiceEnabled) {
+      setIsVoiceEnabled(true);
+    }
+    thaiGameMaster.setEnabled(true);
+    thaiGameMaster.testDyingMessageVoice();
+  }, [isVoiceEnabled]);
+
+  const toggleSpeakerMode = useCallback(async () => {
+    if (!activeRoom) return;
+    thaiGameMaster.unlockFromUserGesture();
+    const nextMode: 'ipad' | 'host' =
+      activeSpeakerMode === 'host' ? 'ipad' : 'host';
+    await updateDyingMessageSpeakerMode(activeRoom.id, nextMode);
+  }, [activeRoom, activeSpeakerMode]);
+
   return {
     isVoiceEnabled,
     setIsVoiceEnabled,
     debateSecondsLeft,
+    ttsSnapshot,
+    activeSpeakerMode,
+    isDesignatedSpeaker,
+    shouldSpeakOnThisDevice,
+    currentPhaseTitle,
+    currentGmScript,
+    unlockAndReplay,
+    replayCurrentScript,
+    testGmVoice,
+    toggleSpeakerMode,
   };
 }

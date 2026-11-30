@@ -6,7 +6,8 @@ import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
 
 export function useAvalonGameMaster(
   room?: FirestoreRoom | null,
-  players: FirestorePlayer[] = []
+  players: FirestorePlayer[] = [],
+  currentUid?: string
 ) {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -15,10 +16,17 @@ export function useAvalonGameMaster(
   const prevQuestResultsLenRef = useRef<number>(0);
 
   const isGameOver = room?.status === 'avalon_scoring';
+  const isHost = Boolean(room && currentUid && room.hostId === currentUid);
 
   useEffect(() => {
     thaiGameMaster.setEnabled(soundEnabled);
   }, [soundEnabled]);
+
+  useEffect(() => {
+    return () => {
+      thaiGameMaster.cancel();
+    };
+  }, []);
 
   const initAudio = () => {
     if (!audioCtxRef.current && typeof window !== 'undefined') {
@@ -96,9 +104,9 @@ export function useAvalonGameMaster(
     setTimeout(() => playTone(1046.5, 0.4), 450);
   };
 
-  // Trigger Thai AI Game Master Voice Narration on Avalon Phase Transitions
+  // Trigger Thai AI Game Master Voice Narration on Avalon Phase Transitions (Host only)
   useEffect(() => {
-    if (!room || !soundEnabled) return;
+    if (!room || !soundEnabled || !isHost) return;
 
     const status = room.status;
     const questIndex = room.avalonCurrentQuestIndex || 0;
@@ -173,6 +181,7 @@ export function useAvalonGameMaster(
     room?.avalonAssassinationSuccess,
     players,
     soundEnabled,
+    isHost,
   ]);
 
   useEffect(() => {

@@ -57,12 +57,30 @@ export function formatRelativePlayedTime(isoDate?: string): string {
   });
 }
 
+export function deduplicateFriendsList(friends: UserProfile[]): UserProfile[] {
+  const seenUids = new Set<string>();
+  const seenNames = new Set<string>();
+  const unique: UserProfile[] = [];
+  for (const f of friends) {
+    if (!f || !f.uid) continue;
+    const normName = (f.accountName || '').trim().toLowerCase();
+    if (seenUids.has(f.uid) || (normName && seenNames.has(normName))) {
+      continue;
+    }
+    seenUids.add(f.uid);
+    if (normName) seenNames.add(normName);
+    unique.push(f);
+  }
+  return unique;
+}
+
 export function sortFriendsList(
   friends: UserProfile[],
   statsMap: Record<string, FriendPlayStat>,
   mode: FriendSortMode = 'recent_frequent'
 ): UserProfile[] {
-  return [...friends].sort((a, b) => {
+  const uniqueFriends = deduplicateFriendsList(friends);
+  return uniqueFriends.sort((a, b) => {
     const statA = statsMap[a.uid];
     const statB = statsMap[b.uid];
     const countA = statA?.playCount || 0;
@@ -132,7 +150,7 @@ export function useSortedFriends(
   return {
     sortedFriends,
     topFriends,
-    remainingCount: Math.max(0, friends.length - limitCount),
+    remainingCount: Math.max(0, sortedFriends.length - limitCount),
     sortMode,
     setSortMode,
     getFriendStat,

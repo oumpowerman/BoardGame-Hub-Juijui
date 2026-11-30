@@ -76,7 +76,7 @@ export async function startInsiderGameAndDealRoles(
     roles[insiderIdx] = 'insider_traitor';
 
     const catId = roomData?.wordCategory || 'all';
-    const pickedWord = getRandomInsiderWord(catId);
+    const pickedWord = getRandomInsiderWord(catId, roomData?.secretWord);
 
     for (let i = 0; i < players.length; i++) {
       const isBotOrPulledFriend = isAutoControlledSeat(players[i], user.uid);

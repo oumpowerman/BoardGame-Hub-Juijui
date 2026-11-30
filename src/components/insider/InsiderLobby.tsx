@@ -19,6 +19,7 @@ import {
   ALL_INSIDER_CATEGORY_OPTIONS,
   InsiderWordCategoryId,
 } from '../../data/insiderWords';
+import { InsiderWordSelector } from './InsiderWordSelector';
 import {
   SameRoomQuickFriendBar,
   SeatQuickAddFriendButton,
@@ -76,23 +77,23 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
         <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-white select-all py-1">
           #{activeRoom.roomCode}
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
           <button
             type="button"
             onClick={onOpenShareModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white text-rose-700 hover:bg-rose-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white text-rose-700 hover:bg-rose-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>QR Code & ลิงก์ชวนเพื่อน</span>
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">QR ชวนเพื่อน</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenFriendModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-900/30 hover:bg-rose-900/50 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-rose-900/30 hover:bg-rose-900/50 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap truncate"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>+ ค้นหา / รับแอดเพื่อนเพิ่ม</span>
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">+ แอดเพื่อน</span>
           </button>
         </div>
       </div>
@@ -105,7 +106,7 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
         onPullFriend={onInviteFriendToRoom}
         onOpenFriendModal={onOpenFriendModal}
         accent="rose"
-        title={`ดึงเพื่อนที่แอดแล้วเข้าห้องนี้ (${friends.length} คนในรายชื่อเพื่อน)`}
+        title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
 
       {/* Insider Game Settings: Word Category, Timer Duration, Optional Custom Word */}
@@ -120,135 +121,53 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
           </span>
         </div>
 
-        {/* Word Category Buttons */}
-        <div className="space-y-2">
-          <label className="text-xs font-bold text-slate-700 block">
-            1. เลือกหมวดหมู่คำศัพท์ภาษาไทย:
+        {/* Word Category & Word Selection Component */}
+        <InsiderWordSelector
+          selectedCategory={(activeRoom.wordCategory as InsiderWordCategoryId) || 'all'}
+          onCategoryChange={(cat) =>
+            onUpdateLobbySettings(
+              cat,
+              activeRoom.quizDurationSeconds || 180
+            )
+          }
+          customWord={customLobbyWord}
+          onCustomWordChange={onCustomLobbyWordChange}
+          variant="lobby"
+        />
+
+        {/* Sand Timer Duration */}
+        <div className="pt-2 border-t border-rose-100 space-y-1.5">
+          <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
+            <Hourglass className="w-3.5 h-3.5 text-rose-500" />
+            <span>เวลาของนาฬิกาทรายช่วงถาม-ตอบ:</span>
           </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {ALL_INSIDER_CATEGORY_OPTIONS.map((cat) => {
-              const isSelected =
-                (activeRoom.wordCategory || 'all') === cat.id;
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { sec: 180, label: '3 นาที (มาตรฐาน)' },
+              { sec: 300, label: '5 นาที (คุยสบายๆ)' },
+            ].map((opt) => {
+              const active =
+                (activeRoom.quizDurationSeconds || 180) === opt.sec;
               return (
                 <button
-                  key={cat.id}
+                  key={opt.sec}
                   type="button"
                   onClick={() =>
                     onUpdateLobbySettings(
-                      cat.id as InsiderWordCategoryId,
-                      activeRoom.quizDurationSeconds || 180
+                      (activeRoom.wordCategory as InsiderWordCategoryId) || 'all',
+                      opt.sec
                     )
                   }
-                  className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-rose-500 text-white border-rose-600 shadow-2xs'
-                      : 'bg-rose-50/40 hover:bg-rose-50 text-slate-700 border-rose-200/70'
+                  className={`py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
+                    active
+                      ? 'bg-amber-300 text-amber-950 border-amber-400 shadow-2xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
                   }`}
                 >
-                  <span>{cat.emoji}</span>
-                  <span className="truncate">{cat.labelTh}</span>
+                  {opt.label}
                 </button>
               );
             })}
-          </div>
-        </div>
-
-        {/* Sand Timer Duration & Optional Custom Word */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-rose-100">
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 flex items-center gap-1">
-              <Hourglass className="w-3.5 h-3.5 text-rose-500" />
-              <span>2. เวลาของนาฬิกาทรายช่วงถาม-ตอบ:</span>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { sec: 180, label: '3 นาที (มาตรฐาน)' },
-                { sec: 300, label: '5 นาที (คุยสบายๆ)' },
-              ].map((opt) => {
-                const active =
-                  (activeRoom.quizDurationSeconds || 180) === opt.sec;
-                return (
-                  <button
-                    key={opt.sec}
-                    type="button"
-                    onClick={() =>
-                      onUpdateLobbySettings(
-                        activeRoom.wordCategory || 'all',
-                        opt.sec
-                      )
-                    }
-                    className={`py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
-                      active
-                        ? 'bg-amber-300 text-amber-950 border-amber-400 shadow-2xs'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 block">
-              3. พิมพ์คำศัพท์ลับเองล่วงหน้า (เว้นว่างเพื่อสุ่มอัตโนมัติ):
-            </label>
-            <input
-              type="text"
-              maxLength={50}
-              value={customLobbyWord}
-              onChange={(e) => onCustomLobbyWordChange(e.target.value)}
-              placeholder="เว้นว่างไว้เพื่อสุ่มจากหมวดหมู่ (หรือ Master เปลี่ยนคำในเกมได้)"
-              className="w-full px-3 py-2 text-xs font-bold bg-rose-50/40 border border-rose-200 rounded-xl text-slate-900 focus:outline-none focus:border-rose-400"
-            />
-          </div>
-        </div>
-
-        {/* Gemini AI Word Generator Sub-panel */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 via-pink-50 to-amber-50 border border-rose-200 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-rose-950">
-              <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
-              <span>สร้างคำศัพท์ลับ Insider สดใหม่ด้วย Gemini 3.8 Flash</span>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-2">
-            <input
-              type="text"
-              id="insider-ai-topic"
-              placeholder="ระบุธีมหรือหัวข้อที่อยากให้ AI คิด (เช่น คาเฟ่, บอร์ดเกม, สัตว์แปลกๆ) หรือปล่อยว่าง..."
-              className="w-full sm:flex-1 px-3.5 py-2 bg-white border border-rose-200 focus:border-rose-400 rounded-xl text-xs font-semibold text-slate-900 placeholder-slate-400 outline-none"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                const inputEl = document.getElementById(
-                  'insider-ai-topic'
-                ) as HTMLInputElement;
-                const prompt = inputEl?.value || '';
-                const cat = activeRoom.wordCategory || 'all';
-                try {
-                  const res = await fetch('/api/insider/generate-word', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ category: cat, themePrompt: prompt }),
-                  });
-                  if (!res.ok) throw new Error('API error');
-                  const data = await res.json();
-                  if (data.word) {
-                    onCustomLobbyWordChange(data.word);
-                  }
-                } catch {
-                  // Fallback
-                }
-              }}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-2xs"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>ให้ Gemini คิดคำลับ</span>
-            </button>
           </div>
         </div>
       </div>

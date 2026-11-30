@@ -9,6 +9,7 @@ import {
   Send,
   ChevronRight,
   X,
+  Plus,
 } from 'lucide-react';
 import { BaseModal } from '../BaseModal';
 import { UserProfile } from '../../firebase/userService';
@@ -319,10 +320,11 @@ export const AllFriendsQuickModal: React.FC<AllFriendsQuickModalProps> = ({
                             recordFriendPlayedWith(friend.uid);
                             onPullFriend(friend);
                           }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${style.pullBtn}`}
+                          title={`เพิ่ม ${friend.accountName} เข้าโต๊ะ`}
+                          aria-label={`เพิ่ม ${friend.accountName} เข้าโต๊ะ`}
+                          className={`w-8 h-8 inline-flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${style.pullBtn}`}
                         >
-                          <Send className="w-3 h-3" />
-                          <span>+ ดึงเข้าโต๊ะ</span>
+                          <Plus className="w-4 h-4 stroke-[2.5]" />
                         </button>
                       )
                     ) : (
@@ -536,7 +538,7 @@ export const CompactLobbyFriendPullBar: React.FC<
 
   return (
     <div
-      className={`p-4 ${style.stripBg} border ${style.stripBorder} rounded-2xl space-y-2.5`}
+      className={`p-3.5 sm:p-4 ${style.stripBg} border ${style.stripBorder} rounded-2xl space-y-2.5`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -545,15 +547,9 @@ export const CompactLobbyFriendPullBar: React.FC<
           >
             <Users className={`w-4 h-4 ${style.iconColor} shrink-0`} />
             <span>
-              {title ||
-                `ดึงเพื่อนของคุณเข้ามานั่งในโต๊ะทันที (${friends.length} คน)`}
+              {title || `เพื่อนที่แอดแล้ว (${friends.length} คน)`}
             </span>
           </span>
-          {friends.length > 0 && (
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              เรียงจากเพื่อน 5 คนแรกที่เล่นด้วยกันล่าสุดและบ่อยที่สุด
-            </p>
-          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -561,13 +557,13 @@ export const CompactLobbyFriendPullBar: React.FC<
             <button
               type="button"
               onClick={() => setIsAllModalOpen(true)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${style.moreBtn}`}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${style.moreBtn}`}
             >
               <Search className="w-3 h-3" />
               <span>
                 {remainingCount > 0
-                  ? `ดูเพื่อนทั้งหมด (+${remainingCount})`
-                  : `ค้นหาเพื่อน (${friends.length})`}
+                  ? `ทั้งหมด (+${remainingCount})`
+                  : `ค้นหา (${friends.length})`}
               </span>
             </button>
           )}
@@ -575,7 +571,7 @@ export const CompactLobbyFriendPullBar: React.FC<
             <button
               type="button"
               onClick={onOpenFriendModal}
-              className={`text-xs font-bold ${style.linkText} hover:underline cursor-pointer whitespace-nowrap`}
+              className={`text-[11px] font-bold ${style.linkText} hover:underline cursor-pointer whitespace-nowrap`}
             >
               จัดการเพื่อน →
             </button>
@@ -586,7 +582,7 @@ export const CompactLobbyFriendPullBar: React.FC<
       {friends.length === 0 ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-white/90 rounded-xl border border-slate-200/70 text-xs text-slate-600">
           <span>
-            แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อดึงมานั่งโต๊ะเดียวกันได้ทันที
+            แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อชวนมานั่งโต๊ะเดียวกันได้ทันที
           </span>
           {onOpenFriendModal && (
             <button
@@ -599,29 +595,46 @@ export const CompactLobbyFriendPullBar: React.FC<
           )}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {topFriends.map((friend) => {
             const alreadySeated = seatedPlayerIds.includes(friend.uid);
             const stat = getFriendStat(friend.uid);
             return (
               <div
                 key={friend.uid}
-                className={`px-3 py-1.5 bg-white border ${style.cardBorder} rounded-xl flex items-center gap-2 shadow-2xs`}
+                className={`w-full pl-2.5 pr-1.5 py-1.5 bg-white border ${style.cardBorder} rounded-xl flex items-center justify-between gap-1.5 shadow-2xs min-w-0`}
               >
-                <div className="min-w-0">
-                  <span className="text-xs font-bold text-slate-900 block truncate max-w-[130px]">
-                    {friend.accountName}
-                  </span>
-                  {stat && stat.playCount > 0 && (
-                    <span className="text-[10px] text-slate-500 block tabular-nums">
-                      เล่นด้วยกัน {stat.playCount} ครั้ง
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-extrabold text-slate-700 shrink-0 overflow-hidden">
+                    {friend.avatarUrl ? (
+                      <img
+                        src={friend.avatarUrl}
+                        alt={friend.accountName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      friend.accountName.slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-extrabold text-slate-900 block truncate">
+                      {friend.accountName}
                     </span>
-                  )}
+                    {stat && stat.playCount > 0 && (
+                      <span className="text-[10px] text-slate-400 block truncate tabular-nums">
+                        {stat.playCount} ครั้ง
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {alreadySeated ? (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md whitespace-nowrap">
-                    ✓ นั่งแล้ว
+                  <span
+                    title="อยู่ในห้องแล้ว"
+                    className="w-7 h-7 inline-flex items-center justify-center text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg shrink-0"
+                  >
+                    <Check className="w-3.5 h-3.5" />
                   </span>
                 ) : (
                   !maxPlayersReached && (
@@ -631,9 +644,11 @@ export const CompactLobbyFriendPullBar: React.FC<
                         recordFriendPlayedWith(friend.uid);
                         onPullFriend(friend);
                       }}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 ${style.pullBtn} text-[11px] font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap`}
+                      aria-label={`เชิญ ${friend.accountName} เข้าห้อง`}
+                      title={`เชิญ ${friend.accountName} เข้าห้อง`}
+                      className={`w-7 h-7 inline-flex items-center justify-center ${style.pullBtn} rounded-lg cursor-pointer transition-colors shrink-0`}
                     >
-                      <span>+ ดึงเข้าโต๊ะ</span>
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
                     </button>
                   )
                 )}
@@ -645,11 +660,11 @@ export const CompactLobbyFriendPullBar: React.FC<
             <button
               type="button"
               onClick={() => setIsAllModalOpen(true)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs whitespace-nowrap ${style.moreBtn}`}
+              className={`w-full px-2.5 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs min-w-0 ${style.moreBtn}`}
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>+ ดูเพื่อนอีก {remainingCount} คน</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">+ ดูอีก {remainingCount} คน</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           )}
         </div>
@@ -664,7 +679,7 @@ export const CompactLobbyFriendPullBar: React.FC<
         onPullFriend={onPullFriend}
         onOpenFriendManager={onOpenFriendModal}
         accent={accent}
-        title={`ดึงเพื่อนเข้าโต๊ะ (${friends.length} คนในรายชื่อเพื่อน)`}
+        title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
     </div>
   );

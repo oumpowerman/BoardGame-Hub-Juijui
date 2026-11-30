@@ -137,6 +137,7 @@ export const UndercoverScreen: React.FC<UndercoverScreenProps> = ({
   useUndercoverGameMaster({
     currentRoom,
     players,
+    currentUid: currentUser.uid,
     soundEnabled,
   });
 

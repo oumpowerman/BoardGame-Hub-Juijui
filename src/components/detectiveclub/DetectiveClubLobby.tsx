@@ -2,7 +2,6 @@ import React from 'react';
 import {
   QrCode,
   UserPlus,
-  Users,
   Shield,
   Bot,
   Crown,
@@ -10,7 +9,11 @@ import {
   Play,
   BookOpen,
 } from 'lucide-react';
-import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
+import {
+  FirestoreRoom,
+  FirestorePlayer,
+  isDetectiveBotPlayer,
+} from '../../firebase/tableService';
 import { UserProfile } from '../../firebase/userService';
 import {
   SameRoomQuickFriendBar,
@@ -54,6 +57,8 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
   onStartGame,
 }) => {
   const myPlayer = players.find((p) => p.id === currentUser.uid);
+  const syncedDurationSeconds =
+    currentRoom.dcDiscussionDurationSeconds ?? discussionDurationSeconds;
 
   return (
     <div className="space-y-5">
@@ -68,27 +73,27 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
         <p className="text-xs text-amber-900 font-semibold max-w-md mx-auto">
           🃏 เตรียมชุดไพ่จริง (Physical Cards) วางไว้กลางโต๊ะเพื่อใช้เล่นคู่กับแอปนี้
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
           <button
             type="button"
             onClick={onOpenShareModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white text-amber-950 hover:bg-amber-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white text-amber-950 hover:bg-amber-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>QR Code & ลิงก์ชวนเพื่อน</span>
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">QR ชวนเพื่อน</span>
           </button>
           <button
             type="button"
             onClick={onOpenFriendModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-950/20 hover:bg-amber-950/30 text-amber-950 border border-amber-950/20 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-950/20 hover:bg-amber-950/30 text-amber-950 border border-amber-950/20 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap truncate"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>+ ค้นหา / รับแอดเพื่อนเพิ่ม</span>
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">+ แอดเพื่อน</span>
           </button>
         </div>
       </div>
 
-      {/* Invite Friends Strip (Top 5 Recent & Frequent + Modal) */}
+      {/* Invite Friends Strip */}
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
@@ -96,7 +101,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
         onPullFriend={onInviteFriend}
         onOpenFriendModal={onOpenFriendModal}
         accent="amber"
-        title={`ดึงเพื่อนที่แอดแล้วเข้าห้องนี้ (${friends.length} คน)`}
+        title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
 
       {/* Lobby Settings & Hybrid Play Guide Card */}
@@ -124,10 +129,14 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
             </div>
             <ul className="text-[11px] text-slate-700 space-y-1 list-disc list-inside leading-relaxed">
               <li>
-                <strong>ก่อนเริ่มเกม:</strong> สับกองไพ่รูปภาพจริง แล้วแจกให้ผู้เล่นทุกคนถือในมือคนละ <strong>6 ใบ</strong> (ห้ามให้คนอื่นเห็นไพ่ในมือ)
+                <strong>ก่อนเริ่มเกม:</strong> สับกองไพ่รูปภาพจริง
+                แล้วแจกให้ผู้เล่นทุกคนถือในมือคนละ <strong>6 ใบ</strong>{' '}
+                (ห้ามให้คนอื่นเห็นไพ่ในมือ)
               </li>
               <li>
-                <strong>ระหว่างเล่น:</strong> หงายไพ่รูปภาพจากมือลงบนโต๊ะหน้าตัวเองคนละ 2 ใบตามคิวที่แอปเรียก แล้วชี้ไพ่บนโต๊ะเพื่อเล่าเหตุผล
+                <strong>ระหว่างเล่น:</strong>{' '}
+                หงายไพ่รูปภาพจากมือลงบนโต๊ะหน้าตัวเองคนละ 2 ใบตามคิวที่แอปเรียก
+                แล้วชี้ไพ่บนโต๊ะเพื่อเล่าเหตุผล
               </li>
             </ul>
           </div>
@@ -141,21 +150,26 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
             </div>
             <ul className="text-[11px] text-slate-700 space-y-1 list-disc list-inside leading-relaxed">
               <li>
-                <strong>สมุดโน้ตลับดิจิทัล:</strong> ผู้ตั้งโจทย์พิมพ์คำลับในแอป ระบบส่งคำลับให้นักสืบทุกคน และส่ง <strong>หน้ากระดาษว่างเปล่า</strong> ให้ Conspirator 1 คนอัตโนมัติ
+                <strong>สมุดโน้ตลับดิจิทัล:</strong>{' '}
+                ผู้ตั้งโจทย์พิมพ์คำลับในแอป ระบบส่งคำลับให้นักสืบทุกคน และส่ง{' '}
+                <strong>หน้ากระดาษว่างเปล่า</strong> ให้ Conspirator 1
+                คนอัตโนมัติ
               </li>
               <li>
-                <strong>รันคิว + โหวต + คิดแต้ม:</strong> แอปขานชื่อคิววางไพ่ โหวตจับคนเนียนในมือถือ และคำนวณแต้ม (+3 / +4 / +5 VP) ให้ทันที
+                <strong>รันคิว + โหวต + คิดแต้ม:</strong>{' '}
+                แอปขานชื่อคิววางไพ่ โหวตจับคนเนียนในมือถือ และคำนวณแต้ม (+3 / +4
+                / +5 VP) ให้ทันที
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Discussion Timer Selector */}
+        {/* Discussion Timer Selector (Synced via Firestore) */}
         <div className="p-4 rounded-2xl bg-stone-50 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <BookOpen className="w-4 h-4 text-amber-600" />
-              <span>เวลาถกเถียง & อธิบายเหตุผลของไพ่ 2 ใบ</span>
+              <span>เวลาถกเถียง &amp; อธิบายเหตุผลของไพ่ 2 ใบ</span>
             </div>
             <p className="text-[11px] text-slate-600">
               เวลานับถอยหลังช่วงให้แต่ละคนอธิบายว่าไพ่ 2 ใบหน้าตัวเองเกี่ยวกับคำศัพท์ลับอย่างไร
@@ -169,7 +183,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
                   type="button"
                   onClick={() => onSelectDiscussionDuration(sec)}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-mono font-extrabold border transition-colors cursor-pointer ${
-                    discussionDurationSeconds === sec
+                    syncedDurationSeconds === sec
                       ? 'bg-amber-400 border-amber-500 text-amber-950 font-black'
                       : 'bg-white border-amber-200 text-slate-700 hover:bg-amber-50'
                   }`}
@@ -180,7 +194,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
             </div>
           ) : (
             <div className="text-xs font-mono font-bold text-amber-950 bg-white px-3 py-2 rounded-xl border border-amber-200 shrink-0">
-              {discussionDurationSeconds} วินาที
+              {syncedDurationSeconds} วินาที
             </div>
           )}
         </div>
@@ -201,7 +215,8 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
               ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/8 คน · ขั้นต่ำ 4 คน)
             </h3>
             <p className="text-[11px] text-slate-500">
-              ทุกคนจะผลัดกันเป็นผู้ตั้งโจทย์ (Active Player) โดยในแต่ละรอบจะมี Conspirator แอบแฝง 1 คน
+              ทุกคนจะผลัดกันเป็นผู้ตั้งโจทย์ (Active Player)
+              โดยในแต่ละรอบจะมี Conspirator แอบแฝง 1 คน
             </p>
           </div>
 
@@ -220,8 +235,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {players.map((p, idx) => {
             const isMe = p.id === currentUser.uid;
-            const isBotSeat =
-              p.id.startsWith('bot_') || p.id.startsWith('mate_');
+            const isBotSeat = isDetectiveBotPlayer(p);
 
             return (
               <div
@@ -243,7 +257,9 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
                       {isMe
                         ? 'คุณ'
                         : isBotSeat
-                        ? 'บอทซ้อมมือ'
+                        ? 'บอทซ้อมมือ (อัตโนมัติ)'
+                        : p.isFriendSeat
+                        ? 'เพื่อนในวง (เล่นผ่านมือถือ)'
                         : 'ผู้เล่นออนไลน์'}
                     </div>
                   </div>

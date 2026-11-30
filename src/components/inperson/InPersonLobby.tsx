@@ -27,6 +27,7 @@ import {
   SeatQuickAddFriendButton,
 } from '../friends/SameRoomQuickFriendBar';
 import { CompactLobbyFriendPullBar } from '../friends/CompactFriendsSection';
+import { CollapsibleLobbyDrawer } from '../common/CollapsibleLobbyDrawer';
 
 interface InPersonLobbyProps {
   currentRoom: FirestoreRoom | null;
@@ -251,63 +252,48 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
 
   const ruleInfo = getPlayerCountRuleDescription(players.length);
 
+  const currentDuration = currentRoom.cheeseNightDuration || 10;
+  const fallMouseEnabled = Boolean(
+    currentRoom.enableFallMouse && players.length >= 6
+  );
+
   // SCREEN 2: Step 1 Lobby Waiting Room (4-8 Players)
   return (
-    <div className="space-y-5">
-      {/* 6-Step Progress Bar */}
-      <div className="grid grid-cols-6 gap-1.5 p-2 bg-white/90 border border-amber-200/80 rounded-2xl">
-        {STEP_LIST.map((item) => {
-          const isCurrent = item.step === 1;
-          return (
-            <div
-              key={item.step}
-              className={`py-1.5 px-1 rounded-xl text-center transition-all ${
-                isCurrent
-                  ? 'bg-amber-400 text-amber-950 font-extrabold shadow-2xs'
-                  : 'bg-slate-50 text-slate-400 font-medium'
-              }`}
-            >
-              <div className="text-[10px] font-mono">STEP {item.step}</div>
-              <div className="text-[10px] truncate">{item.label}</div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Room Code Banner */}
-      <div className="p-5 bg-gradient-to-br from-amber-300/90 via-amber-200 to-rose-200/90 border border-amber-300 rounded-3xl text-center shadow-sm space-y-1.5">
+    <div className="space-y-3.5">
+      {/* 1. PRIMARY OPEN: Room Code Banner */}
+      <div className="p-4 sm:p-5 bg-gradient-to-br from-amber-300/90 via-amber-200 to-rose-200/90 border border-amber-300 rounded-3xl text-center shadow-sm space-y-2">
         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-950 block">
-          STEP 1 · ตั้งโต๊ะเตรียมอุปกรณ์ (การ์ดตัวละคร · ถ้วยเต๋า · ชีสกลางโต๊ะ)
+          STEP 1 · ตั้งโต๊ะเตรียมอุปกรณ์
         </span>
-        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-slate-950 select-all py-1">
+        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-slate-950 select-all py-0.5">
           #{currentRoom.roomCode}
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-lg mx-auto w-full pt-1">
           {onOpenShareModal && (
             <button
               type="button"
               onClick={onOpenShareModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-400 hover:bg-amber-500 text-amber-950 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-400 hover:bg-amber-500 text-amber-950 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
             >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>QR Code & ลิงก์ชวนเพื่อน</span>
+              <QrCode className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">QR ชวนเพื่อน</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={handleCopyCode}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white/90 hover:bg-white text-slate-800 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white/90 hover:bg-white text-slate-800 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
           >
             {copiedLink ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="text-emerald-700">คัดลอกรหัสห้องแล้ว!</span>
+                <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="text-emerald-700 truncate">คัดลอกแล้ว!</span>
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5 text-slate-600" />
-                <span>คัดลอกรหัส #{currentRoom.roomCode}</span>
+                <Copy className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span className="truncate">คัดลอก #{currentRoom.roomCode}</span>
               </>
             )}
           </button>
@@ -316,191 +302,16 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
             <button
               type="button"
               onClick={onOpenFriendModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+              className="col-span-2 sm:col-span-1 w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ ค้นหา / รับแอดเพื่อนเพิ่ม</span>
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">+ แอดเพื่อน</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* OPTIONAL IPAD CENTRAL CHEESE TABLE COMPANION CARD */}
-      <div className="p-4 sm:p-5 bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 text-white border-2 border-amber-400/60 rounded-3xl shadow-md">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-            {ipadQrImageUrl && (
-              <div className="p-2 bg-white rounded-2xl shadow-sm shrink-0">
-                <img
-                  src={ipadQrImageUrl}
-                  alt="QR Code สำหรับเชื่อม iPad โต๊ะชีสกลางวง"
-                  referrerPolicy="no-referrer"
-                  className="w-24 h-24 object-contain"
-                />
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[11px] font-black">
-                  <Tablet className="w-3.5 h-3.5" />
-                  <span>โหมดเสริม: กระดานโต๊ะชีสบน iPad</span>
-                </span>
-                {currentRoom.ctIpadConnected ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>เชื่อมต่อ iPad โต๊ะกลางแล้ว!</span>
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-amber-200/80 font-medium">
-                    เลือกเชื่อม iPad วางกลางวง หรือเล่นแค่มือถือล้วนก็ได้
-                  </span>
-                )}
-              </div>
-              <div className="text-sm sm:text-base font-black text-white">
-                วาง iPad กลางโต๊ะเพื่อแสดงก้อนชีส & อนิเมชันหนูขโมยชีสตามเวลาตื่นนอน!
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed max-w-xl">
-                ใช้กล้อง iPad สแกน QR Code นี้เพื่อเปลี่ยน iPad เป็นจานชีสกลางโต๊ะ (ไม่แย่งที่นั่งผู้เล่น) พอถึงเวลาลืมตาจะเห็นหนูขโมยกำลังย่องขโมยชีส และกดขโมยได้ทั้งบน iPad และมือถือ!
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:items-end gap-2 w-full sm:w-auto shrink-0">
-            {onSwitchToIpadTable && (
-              <button
-                type="button"
-                onClick={onSwitchToIpadTable}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-all"
-              >
-                <Tablet className="w-4 h-4" />
-                <span>เปิดหน้าจอ iPad โต๊ะกลาง</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyIpadUrl}
-              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-amber-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              {copiedIpadLink ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">คัดลอกลิงก์ iPad แล้ว!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>คัดลอกลิงก์สำหรับ iPad</span>
-                </>
-              )}
-            </button>
-
-            {onOpenScoreModal && (currentRoom.ctRoundNumber || 0) > 0 && (
-              <button
-                type="button"
-                onClick={onOpenScoreModal}
-                className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Trophy className="w-3.5 h-3.5" />
-                <span>ดูคะแนนสะสม ({currentRoom.ctRoundNumber} รอบ)</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Dynamic Rule Summary Based on Seated Player Count + Fall Mouse Toggle */}
-      <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-950 bg-amber-200/80 px-2.5 py-1 rounded-lg">
-            <Dices className="w-3.5 h-3.5 text-amber-800" />
-            <span>{ruleInfo.badge}</span>
-          </div>
-          <span className="text-[11px] font-mono text-slate-600">
-            การ์ดในกอง: จอมโจรชีส 1 ใบ + หนูขี้เซา{' '}
-            {currentRoom.enableFallMouse && players.length >= 6
-              ? `${Math.max(3, players.length) - 2} ใบ + Fall Mouse 1 ใบ`
-              : `${Math.max(4, players.length) - 1} ใบ`}
-          </span>
-        </div>
-        <p className="text-xs text-slate-700 leading-relaxed">{ruleInfo.detail}</p>
-
-        {/* Fall Mouse Special Mode Toggle (Available for 6-8 players) */}
-        <div className="pt-2 border-t border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="text-xs">
-            <span className="font-bold text-rose-900 inline-flex items-center gap-1">
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-              <span>โหมดพิเศษ: การ์ด Fall Mouse (สำหรับ 6–8 คน)</span>
-            </span>
-            <p className="text-[11px] text-slate-500">
-              แทนที่หนูขี้เซา 1 ตัวด้วย Fall Mouse ซึ่งจะชนะเดี่ยวทันทีหากหลอกให้ทุกคนโหวตตัวเองมากที่สุด!
-            </p>
-          </div>
-          {isHost && onToggleFallMouse ? (
-            <button
-              type="button"
-              disabled={players.length < 6}
-              onClick={() => onToggleFallMouse(!currentRoom.enableFallMouse)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
-                players.length < 6
-                  ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
-                  : currentRoom.enableFallMouse
-                  ? 'bg-rose-600 border-rose-600 text-white shadow-2xs'
-                  : 'bg-white border-rose-200 text-rose-800 hover:bg-rose-50'
-              }`}
-            >
-              {players.length < 6
-                ? 'ต้องมี 6–8 คนจึงเปิดได้'
-                : currentRoom.enableFallMouse
-                ? '✓ เปิดใช้ Fall Mouse แล้ว'
-                : 'เปิดใช้การ์ด Fall Mouse'}
-            </button>
-          ) : (
-            <span className="text-xs font-bold text-rose-800">
-              {currentRoom.enableFallMouse && players.length >= 6
-                ? 'เปิดใช้งาน Fall Mouse'
-                : 'โหมดปกติ'}
-            </span>
-          )}
-        </div>
-
-        {/* Night Hour Duration Setting (5s - 20s) */}
-        <div className="pt-2.5 border-t border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="text-xs">
-            <span className="font-bold text-amber-950 inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-amber-700" />
-              <span>ความยาวนับถอยหลังต่อชั่วโมงกลางคืน (ตี 1 ถึง ตี 6)</span>
-            </span>
-            <p className="text-[11px] text-slate-500">
-              กำหนดเวลาให้ผู้เล่นลืมตาขโมยชีสหรือส่องถ้วยเต๋าในแต่ละชั่วโมง (ค่าเริ่มต้น 10 วิ)
-            </p>
-          </div>
-
-          <div className="inline-flex items-center gap-1 p-1 bg-amber-50/80 border border-amber-200 rounded-xl shrink-0">
-            {[5, 8, 10, 15, 20].map((sec) => {
-              const currentDur = currentRoom.cheeseNightDuration || 10;
-              const isSelected = currentDur === sec;
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  disabled={!isHost || isLoading}
-                  onClick={() => onChangeNightDuration?.(sec)}
-                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-amber-600 text-white shadow-2xs font-extrabold'
-                      : 'text-amber-900 hover:bg-amber-100'
-                  }`}
-                >
-                  {sec}s
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Invite Accepted Friends Strip (Top 5 Recent & Frequent + Modal) */}
+      {/* 2. PRIMARY OPEN: Compact Friends Invite Bar (Icon-only +) */}
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
@@ -508,8 +319,227 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
         onPullFriend={(friend) => onInviteFriend?.(friend)}
         onOpenFriendModal={onOpenFriendModal}
         accent="emerald"
-        title={`ดึงเพื่อนที่แอดแล้วเข้าห้องนี้ (${friends.length} คนในรายชื่อเพื่อน)`}
+        title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
+
+      {/* Same-Room 1-Click Add Friends Strip */}
+      <SameRoomQuickFriendBar
+        players={players}
+        currentUid={currentUid}
+        friends={friends}
+      />
+
+      {/* 3. COLLAPSED BY DEFAULT: iPad Central Board QR, Special Modes & Steps */}
+      <div className="space-y-2">
+        {/* Collapsed Drawer A: Optional iPad QR Board */}
+        <CollapsibleLobbyDrawer
+          theme="indigo"
+          title="จอ iPad โต๊ะชีสกลางวง (QR)"
+          summaryText="วางแท็บเล็ตกลางโต๊ะเป็นจานชีส · แตะเพื่อดู QR และลิงก์"
+          icon={
+            <span className="w-7 h-7 rounded-xl bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center">
+              <Tablet className="w-4 h-4" />
+            </span>
+          }
+          statusText={currentRoom.ctIpadConnected ? 'เชื่อมแล้ว' : 'โหมดเสริม'}
+          statusTone={currentRoom.ctIpadConnected ? 'active' : 'neutral'}
+        >
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-col sm:flex-row items-center gap-3.5">
+              {ipadQrImageUrl && (
+                <div className="p-2 bg-white border border-indigo-100 rounded-2xl shadow-2xs shrink-0">
+                  <img
+                    src={ipadQrImageUrl}
+                    alt="QR Code สำหรับเชื่อม iPad โต๊ะชีสกลางวง"
+                    referrerPolicy="no-referrer"
+                    className="w-24 h-24 object-contain"
+                  />
+                </div>
+              )}
+              <p className="text-xs text-slate-600 leading-relaxed text-center sm:text-left">
+                สแกน QR เพื่อวาง iPad เป็นจานชีสกลางโต๊ะ (ไม่แย่งที่นั่งผู้เล่น)
+                แสดงอนิเมชันหนูขโมยชีสตามเวลาตื่นนอน และกดขโมยได้ทั้งบน iPad และมือถือ
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 w-full">
+              {onSwitchToIpadTable && (
+                <button
+                  type="button"
+                  onClick={onSwitchToIpadTable}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer transition-all whitespace-nowrap truncate"
+                >
+                  <Tablet className="w-4 h-4 shrink-0" />
+                  <span className="truncate">เปิดจอ iPad</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCopyIpadUrl}
+                className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-indigo-200 text-indigo-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap truncate"
+              >
+                {copiedIpadLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="text-emerald-700 truncate">คัดลอกแล้ว!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">คัดลอกลิงก์ iPad</span>
+                  </>
+                )}
+              </button>
+
+              {onOpenScoreModal && (currentRoom.ctRoundNumber || 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenScoreModal}
+                  className="col-span-2 w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap truncate"
+                >
+                  <Trophy className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    ดูคะแนนสะสม ({currentRoom.ctRoundNumber} รอบ)
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        </CollapsibleLobbyDrawer>
+
+        {/* Collapsed Drawer B: Special Mode, Timer & Dynamic Rules */}
+        <CollapsibleLobbyDrawer
+          theme="amber"
+          title="โหมดพิเศษ & ตั้งค่ากติกา"
+          summaryText={`${ruleInfo.badge} · เวลา ${currentDuration}s · Fall Mouse: ${
+            fallMouseEnabled ? 'เปิด' : 'ปิด'
+          }`}
+          icon={
+            <span className="w-7 h-7 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center">
+              <Dices className="w-4 h-4" />
+            </span>
+          }
+          statusText={fallMouseEnabled ? 'Fall Mouse เปิด' : `${currentDuration}s`}
+          statusTone={fallMouseEnabled ? 'active' : 'neutral'}
+        >
+          <div className="space-y-3 pt-1">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-950">
+                  {ruleInfo.badge}
+                </span>
+                <span className="text-[11px] font-mono text-slate-600">
+                  จอมโจรชีส 1 + หนูขี้เซา{' '}
+                  {fallMouseEnabled
+                    ? `${Math.max(3, players.length) - 2} + Fall Mouse 1`
+                    : `${Math.max(4, players.length) - 1}`}
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 leading-relaxed">
+                {ruleInfo.detail}
+              </p>
+            </div>
+
+            {/* Fall Mouse Special Mode Toggle */}
+            <div className="pt-2.5 border-t border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs">
+                <span className="font-bold text-rose-900 inline-flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                  <span>โหมดพิเศษ: การ์ด Fall Mouse (6–8 คน)</span>
+                </span>
+                <p className="text-[11px] text-slate-500">
+                  ชนะเดี่ยวทันทีหากหลอกให้ทุกคนโหวตตัวเองมากที่สุด
+                </p>
+              </div>
+              {isHost && onToggleFallMouse ? (
+                <button
+                  type="button"
+                  disabled={players.length < 6}
+                  onClick={() => onToggleFallMouse(!currentRoom.enableFallMouse)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                    players.length < 6
+                      ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                      : currentRoom.enableFallMouse
+                      ? 'bg-rose-600 border-rose-600 text-white shadow-2xs'
+                      : 'bg-white border-rose-200 text-rose-800 hover:bg-rose-50'
+                  }`}
+                >
+                  {players.length < 6
+                    ? 'ต้องมี 6–8 คนจึงเปิดได้'
+                    : currentRoom.enableFallMouse
+                    ? '✓ เปิดใช้ Fall Mouse แล้ว'
+                    : 'เปิดใช้การ์ด Fall Mouse'}
+                </button>
+              ) : (
+                <span className="text-xs font-bold text-rose-800">
+                  {fallMouseEnabled ? 'เปิดใช้งาน Fall Mouse' : 'โหมดปกติ'}
+                </span>
+              )}
+            </div>
+
+            {/* Night Hour Duration Setting */}
+            <div className="pt-2.5 border-t border-amber-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs">
+                <span className="font-bold text-amber-950 inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-amber-700" />
+                  <span>เวลานับถอยหลังต่อชั่วโมง (ตี 1–6)</span>
+                </span>
+              </div>
+
+              <div className="inline-flex items-center gap-1 p-1 bg-white/90 border border-amber-200 rounded-xl shrink-0 self-start sm:self-auto">
+                {[5, 8, 10, 15, 20].map((sec) => {
+                  const isSelected = currentDuration === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost || isLoading}
+                      onClick={() => onChangeNightDuration?.(sec)}
+                      className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-600 text-white shadow-2xs font-extrabold'
+                          : 'text-amber-900 hover:bg-amber-100'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </CollapsibleLobbyDrawer>
+
+        {/* Collapsed Drawer C: STEP 1-6 Overview */}
+        <CollapsibleLobbyDrawer
+          theme="slate"
+          title="ขั้นตอนการเล่น (STEP 1–6)"
+          summaryText="กำลังอยู่ STEP 1 · ตั้งโต๊ะ (4–8 คน)"
+          statusText="STEP 1"
+        >
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
+            {STEP_LIST.map((item) => {
+              const isCurrent = item.step === 1;
+              return (
+                <div
+                  key={item.step}
+                  className={`py-2 px-1.5 rounded-xl text-center transition-all ${
+                    isCurrent
+                      ? 'bg-amber-400 text-amber-950 font-extrabold shadow-2xs'
+                      : 'bg-slate-50 text-slate-400 font-medium'
+                  }`}
+                >
+                  <div className="text-[10px] font-mono">STEP {item.step}</div>
+                  <div className="text-[10px] sm:text-[11px] truncate">
+                    {item.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CollapsibleLobbyDrawer>
+      </div>
 
       {/* Same-Room 1-Click Add Friends Strip */}
       <SameRoomQuickFriendBar

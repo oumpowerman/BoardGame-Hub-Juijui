@@ -17,8 +17,8 @@ export const InsiderSpeakerBar: React.FC<InsiderSpeakerBarProps> = ({
   onToggleVoice,
 }) => {
   return (
-    <div className="p-3 bg-rose-50/90 border border-rose-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
-      <div className="flex items-center gap-2.5 min-w-0">
+    <div className="p-3.5 sm:p-4 bg-rose-50/90 border border-rose-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
         <span className="p-2 rounded-xl bg-rose-500 text-white font-bold shrink-0">
           <Radio
             className={`w-3.5 h-3.5 ${
@@ -26,9 +26,9 @@ export const InsiderSpeakerBar: React.FC<InsiderSpeakerBarProps> = ({
             }`}
           />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <div className="font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
-            <span>ลำโพง Game Master (Insider):</span>
+            <span>ลำโพง Game Master:</span>
             <span
               className={
                 isHostVoiceEnabled
@@ -37,49 +37,51 @@ export const InsiderSpeakerBar: React.FC<InsiderSpeakerBarProps> = ({
               }
             >
               {isHostVoiceEnabled
-                ? 'เปิดเสียงพากย์ไทย (เครื่องโฮสต์)'
+                ? 'เปิดเสียงพากย์ไทย (โฮสต์)'
                 : 'ปิดเสียงพากย์ (Mute)'}
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 truncate">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
             {isHost
-              ? 'คุณคือโฮสต์ · เครื่องนี้จะพากย์เสียงสั่ง "ทุกคนหลับตา - อินไซเดอร์ลืมตาดูคำลับ" ให้ทั้งโต๊ะ'
+              ? 'เครื่องนี้จะพากย์เสียงสั่ง "ทุกคนหลับตา - อินไซเดอร์ลืมตาดูคำลับ" ให้ทั้งโต๊ะ'
               : `เสียง Game Master จะเปล่งออกจากเครื่องของ ${hostName} (โฮสต์)`}
           </p>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="w-full sm:w-auto shrink-0">
         {isHost ? (
-          <>
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={onTestVoice}
-              className="px-2.5 py-1.5 bg-white hover:bg-rose-100/60 text-rose-950 border border-rose-300 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+              className="w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-rose-100/60 text-rose-950 border border-rose-300 rounded-xl font-bold text-xs transition-colors cursor-pointer whitespace-nowrap truncate"
             >
-              🔊 ทดสอบเสียงพากย์
+              <span className="truncate">🔊 ทดสอบเสียง</span>
             </button>
             <button
               type="button"
               onClick={onToggleVoice}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl font-extrabold text-xs transition-all cursor-pointer ${
+              className={`w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl font-extrabold text-xs transition-all cursor-pointer whitespace-nowrap truncate ${
                 isHostVoiceEnabled
                   ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-2xs'
                   : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
               }`}
             >
               {isHostVoiceEnabled ? (
-                <Volume2 className="w-3.5 h-3.5" />
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5" />
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{isHostVoiceEnabled ? 'เสียง: เปิด' : 'เสียง: ปิด'}</span>
+              <span className="truncate">
+                {isHostVoiceEnabled ? 'เสียง: เปิด' : 'เสียง: ปิด'}
+              </span>
             </button>
-          </>
+          </div>
         ) : (
-          <span className="text-[11px] font-semibold text-slate-500 bg-white/80 px-2.5 py-1 rounded-lg border border-slate-200">
+          <div className="w-full sm:w-auto text-center text-[11px] font-semibold text-slate-500 bg-white/80 px-3 py-2 rounded-xl border border-slate-200">
             ฟังเสียงจากเครื่องโฮสต์
-          </span>
+          </div>
         )}
       </div>
     </div>

@@ -24,6 +24,11 @@ import {
   DoraemonPlayerEntry,
   DoraemonDrawHistoryItem,
 } from './types';
+import { buildRoomActivityTimestamps, isRoomExpired } from './roomHelpers';
+import {
+  cleanupExpiredRooms,
+  cleanupSingleExpiredRoom,
+} from './roomLifecycleService';
 
 // Helper to generate a friendly 4-digit room code (e.g., '4829')
 function generateRoomCode(): string {
@@ -91,11 +96,12 @@ export async function createDoraemonRoom(
     playerCount: players.length,
     maxPlayers: 20,
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    ...buildRoomActivityTimestamps(),
   };
 
   try {
     await setDoc(roomRef, roomData);
+    void cleanupExpiredRooms();
     return roomId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `rooms/${roomId}`);
@@ -113,7 +119,13 @@ export function listenToDoraemonRoom(
     roomRef,
     (snap) => {
       if (snap.exists()) {
-        onUpdate(snap.data() as FirestoreRoom);
+        const room = snap.data() as FirestoreRoom;
+        if (isRoomExpired(room)) {
+          void cleanupSingleExpiredRoom(snap.id);
+          onUpdate(null);
+          return;
+        }
+        onUpdate(room);
       } else {
         onUpdate(null);
       }
@@ -145,7 +157,7 @@ export async function updateDoraemonRoster(
       doraemonTurnIndex: turnIdx,
       doraemonCurrentPlayerId: curr?.id || '',
       doraemonCurrentPlayerName: curr?.name || '',
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     };
 
     if (initialKingCommand !== undefined) {
@@ -180,7 +192,7 @@ export async function startDoraemonGame(roomId: string): Promise<void> {
       doraemonTurnIndex: 0,
       doraemonCurrentPlayerId: firstPlayer?.id || '',
       doraemonCurrentPlayerName: firstPlayer?.name || '',
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -250,7 +262,7 @@ export async function drawDoraemonCard(
       doraemonCurrentPlayerName: nextPlayer?.name || '',
       doraemonTotalDrawnCount: (room.doraemonTotalDrawnCount || 0) + 1,
       status: deck.length === 0 ? 'doraemon_game_over' : 'doraemon_playing',
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     };
 
     let isSpecial = false;
@@ -309,7 +321,7 @@ export async function submitNextKingCommand(
     if (!room.doraemonPinnedKing) {
       await updateDoc(roomRef, {
         doraemonInitialKingCommand: newCommand.trim(),
-        updatedAt: new Date().toISOString(),
+        ...buildRoomActivityTimestamps(),
       });
       return;
     }
@@ -320,7 +332,7 @@ export async function submitNextKingCommand(
         command: newCommand.trim(),
         timestamp: new Date().toISOString(),
       },
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -336,7 +348,7 @@ export async function updateDoraemonCustomRules(
   try {
     await updateDoc(roomRef, {
       doraemonCustomRules: customRules,
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -367,7 +379,7 @@ export async function resetDoraemonGame(roomId: string): Promise<void> {
       doraemonCurrentPlayerName: players[0]?.name || '',
       doraemonTotalDrawnCount: 0,
       doraemonPlayers: players,
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -380,7 +392,7 @@ export async function backToDoraemonSetup(roomId: string): Promise<void> {
   try {
     await updateDoc(roomRef, {
       status: 'doraemon_setup',
-      updatedAt: new Date().toISOString(),
+      ...buildRoomActivityTimestamps(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);

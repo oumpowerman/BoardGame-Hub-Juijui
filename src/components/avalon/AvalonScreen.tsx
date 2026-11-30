@@ -93,7 +93,7 @@ export const AvalonScreen: React.FC<AvalonScreenProps> = ({
     playCardSuccessSound,
     playCardFailSound,
     playVoteCastSound,
-  } = useAvalonGameMaster(room, players);
+  } = useAvalonGameMaster(room, players, currentUserId);
 
   // Handle auto-join from URL parameter if code provided
   useEffect(() => {

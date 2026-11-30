@@ -14,6 +14,16 @@
           "maxLength": 50,
           "description": "Player chosen account display name"
         },
+        "accountNameLower": {
+          "type": "string",
+          "maxLength": 50,
+          "description": "Lowercase normalized unique account name for case-insensitive uniqueness checks"
+        },
+        "pinHash": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Hashed 4-digit account PIN for cross-device sign-in verification"
+        },
         "friendCode": {
           "type": "string",
           "maxLength": 16,
@@ -112,7 +122,7 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["cheese-thief", "insider", "undercover", "detective-club", "avalon", "hues-cues", "dying-message"],
+          "enum": ["cheese-thief", "insider", "undercover", "detective-club", "avalon", "hues-cues", "dying-message", "doraemon"],
           "description": "Game type selected for this tabletop room"
         },
         "hostId": {
@@ -148,6 +158,7 @@
             "dc_discussion",
             "dc_voting",
             "dc_scoring",
+            "dc_match_over",
             "avalon_role_reveal",
             "avalon_team_selection",
             "avalon_team_vote",
@@ -169,7 +180,10 @@
             "dm_day_discussion",
             "dm_voting",
             "dm_round_verdict",
-            "dm_game_over"
+            "dm_game_over",
+            "doraemon_setup",
+            "doraemon_playing",
+            "doraemon_game_over"
           ],
           "description": "Current lifecycle phase of the board game"
         },
@@ -214,6 +228,11 @@
           "type": "boolean",
           "description": "Whether an iPad Central Evidence Board is connected to this Dying Message room"
         },
+        "dmSpeakerMode": {
+          "type": "string",
+          "enum": ["ipad", "host"],
+          "description": "Active GM voice speaker routing when iPad board is connected"
+        },
         "dmRoundNumber": {
           "type": "number",
           "description": "Current night/day investigation round in Dying Message"
@@ -246,6 +265,16 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp 24 hours after last room activity"
+        },
+        "ttlExpireAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore Timestamp 24 hours after last activity for native TTL cleanup"
         }
       },
       "required": ["roomCode", "gameId", "hostId", "status"]

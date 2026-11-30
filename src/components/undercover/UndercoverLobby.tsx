@@ -89,22 +89,22 @@ export const UndercoverLobby: React.FC<UndercoverLobbyProps> = ({
         <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-white select-all py-1">
           #{currentRoom.roomCode}
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
           <button
             type="button"
             onClick={onOpenShareModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white text-violet-700 hover:bg-violet-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white text-violet-700 hover:bg-violet-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
           >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>QR Code & ลิงก์ชวนเพื่อน</span>
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">QR ชวนเพื่อน</span>
           </button>
           <button
             type="button"
             onClick={onOpenFriendModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-violet-900/30 hover:bg-violet-900/50 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer min-h-[36px]"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-violet-900/30 hover:bg-violet-900/50 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap truncate"
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>+ ค้นหา / รับแอดเพื่อนเพิ่ม</span>
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">+ แอดเพื่อน</span>
           </button>
         </div>
       </div>
@@ -117,7 +117,7 @@ export const UndercoverLobby: React.FC<UndercoverLobbyProps> = ({
         onPullFriend={onInviteFriend}
         onOpenFriendModal={onOpenFriendModal}
         accent="violet"
-        title={`ดึงเพื่อนที่แอดแล้วเข้าห้องนี้ (${friends.length} คน)`}
+        title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
 
       {/* Lobby Settings (Light Pastel Card) */}

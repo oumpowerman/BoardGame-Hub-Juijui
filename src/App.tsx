@@ -5,22 +5,20 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BOARD_GAMES, GAME_CATEGORIES } from './data/seedData';
+import { BOARD_GAMES } from './data/seedData';
 import {
   BoardGame,
   ForumThread,
-  GameCategoryId,
   PlayerRankingEntry,
   ServerWsEvent,
   ThreadTag,
 } from './types/boardgame';
-import { filterBoardGames } from './utils/gameLogic';
 import { ActiveSection, Navbar } from './components/Navbar';
-import { CategoryFilterBar } from './components/CategoryFilterBar';
 import { GameCatalogGrid } from './components/GameCatalogGrid';
 import { GameSubForum } from './components/GameSubForum';
 import { LeaderboardSection } from './components/LeaderboardSection';
 import { DatabaseSchemaView } from './components/DatabaseSchemaView';
+import { MinimalFooter } from './components/layout/MinimalFooter';
 import { AuthAccountScreen } from './components/auth/AuthAccountScreen';
 import { FriendManagerModal } from './components/friends/FriendManagerModal';
 import { CheeseThiefScreen } from './components/cheesethief/CheeseThiefScreen';
@@ -71,8 +69,6 @@ export default function App() {
 
   // 2. Navigation & Scene Transition State
   const [activeSection, setActiveSection] = useState<ActiveSection>('catalog');
-  const [selectedCategory, setSelectedCategory] = useState<GameCategoryId>('all');
-  const [catalogSearch, setCatalogSearch] = useState('');
   const [forumGameFilter, setForumGameFilter] =
     useState<'all' | BoardGame['slug']>('all');
   const [initialRoomCode, setInitialRoomCode] = useState<string>('');
@@ -800,12 +796,6 @@ export default function App() {
       },
     };
 
-  const filteredGames = filterBoardGames(
-    BOARD_GAMES,
-    selectedCategory,
-    catalogSearch
-  );
-
   const handleOpenGameSubForum = (slug: BoardGame['slug']) => {
     setForumGameFilter(slug);
     setActiveSection('sub-forums');
@@ -1059,46 +1049,28 @@ export default function App() {
             transition={{ duration: 0.24, ease: 'easeOut' }}
             className="space-y-10"
           >
-            {/* View 1: Board Game Catalog & Category Explorer */}
+            {/* View 1: Board Game Catalog */}
             {activeSection === 'catalog' && (
-              <div className="space-y-6">
-                <CategoryFilterBar
-                  categories={GAME_CATEGORIES}
-                  selectedCategory={selectedCategory}
-                  onSelectCategory={setSelectedCategory}
-                  searchQuery={catalogSearch}
-                  onSearchChange={setCatalogSearch}
-                  totalMatchingGames={filteredGames.length}
-                  wsConnected={wsConnected}
-                  onlineClientsCount={onlineClientsCount}
-                  activePlayerName={currentUser.accountName}
-                  activePlayerElo={currentUserEntry.overallElo}
-                />
-
-                <GameCatalogGrid
-                  games={filteredGames}
-                  realCheeseRoomsCount={realCheeseRooms.length}
-                  realInsiderRoomsCount={realInsiderRooms.length}
-                  realUndercoverRoomsCount={realUndercoverRooms.length}
-                  realDetectiveClubRoomsCount={realDetectiveClubRooms.length}
-                  realAvalonRoomsCount={realAvalonRooms.length}
-                  realHuesCuesRoomsCount={realHuesCuesRooms.length}
-                  realDyingMessageRoomsCount={realDyingMessageRooms.length}
-                  onEnterCheeseThiefScreen={() => handleEnterCheeseThiefScreen()}
-                  onEnterInsiderScreen={() => handleEnterInsiderScreen()}
-                  onEnterUndercoverScreen={() => handleEnterUndercoverScreen()}
-                  onEnterDetectiveClubScreen={() => handleEnterDetectiveClubScreen()}
-                  onEnterAvalonScreen={() => handleEnterAvalonScreen()}
-                  onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
-                  onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
-                  onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
-                  onOpenGameSubForum={handleOpenGameSubForum}
-                  onResetFilter={() => {
-                    setSelectedCategory('all');
-                    setCatalogSearch('');
-                  }}
-                />
-              </div>
+              <GameCatalogGrid
+                games={BOARD_GAMES}
+                realCheeseRoomsCount={realCheeseRooms.length}
+                realInsiderRoomsCount={realInsiderRooms.length}
+                realUndercoverRoomsCount={realUndercoverRooms.length}
+                realDetectiveClubRoomsCount={realDetectiveClubRooms.length}
+                realAvalonRoomsCount={realAvalonRooms.length}
+                realHuesCuesRoomsCount={realHuesCuesRooms.length}
+                realDyingMessageRoomsCount={realDyingMessageRooms.length}
+                onEnterCheeseThiefScreen={() => handleEnterCheeseThiefScreen()}
+                onEnterInsiderScreen={() => handleEnterInsiderScreen()}
+                onEnterUndercoverScreen={() => handleEnterUndercoverScreen()}
+                onEnterDetectiveClubScreen={() => handleEnterDetectiveClubScreen()}
+                onEnterAvalonScreen={() => handleEnterAvalonScreen()}
+                onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
+                onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
+                onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
+                onOpenGameSubForum={handleOpenGameSubForum}
+                onResetFilter={() => {}}
+              />
             )}
 
             {/* View 2: Per-Game Sub-Forums */}
@@ -1122,6 +1094,7 @@ export default function App() {
               <LeaderboardSection
                 leaderboard={leaderboard}
                 games={BOARD_GAMES}
+                currentUid={currentUser.uid}
                 onPlayGameForRank={(gameSlug) => {
                   if (gameSlug === 'insider') {
                     handleEnterInsiderScreen();
@@ -1135,6 +1108,8 @@ export default function App() {
                     handleEnterHuesCuesScreen();
                   } else if (gameSlug === 'dying-message') {
                     handleEnterDyingMessageScreen();
+                  } else if (gameSlug === 'doraemon') {
+                    handleEnterDoraemonScreen();
                   } else {
                     handleEnterCheeseThiefScreen();
                   }
@@ -1148,70 +1123,13 @@ export default function App() {
         </AnimatePresence>
       </main>
 
-      {/* Pastel Quiet Footer */}
-      <footer className="border-t border-rose-100 bg-white/80 py-6 px-4 sm:px-6 mt-12 backdrop-blur-xs">
-        <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-2">
-            <span className="p-1 rounded-lg bg-amber-100 text-amber-800">
-              👑
-            </span>
-            <span>
-              TabletopNexus — แพลตฟอร์มบอร์ดเกมออนไลน์ (หนูขโมยชีส, Insider, Undercover, Detective Club, Avalon)
-            </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => handleEnterCheeseThiefScreen()}
-              className="hover:text-amber-700 font-bold transition-colors cursor-pointer"
-            >
-              เข้าเล่นหนูขโมยชีส
-            </button>
-            <button
-              type="button"
-              onClick={() => handleEnterInsiderScreen()}
-              className="hover:text-amber-700 font-bold transition-colors cursor-pointer"
-            >
-              เข้าเล่น Insider
-            </button>
-            <button
-              type="button"
-              onClick={() => handleEnterUndercoverScreen()}
-              className="hover:text-amber-700 font-bold transition-colors cursor-pointer"
-            >
-              เข้าเล่น Undercover
-            </button>
-            <button
-              type="button"
-              onClick={() => handleEnterDetectiveClubScreen()}
-              className="hover:text-amber-700 font-bold transition-colors cursor-pointer"
-            >
-              เข้าเล่น Detective Club
-            </button>
-            <button
-              type="button"
-              onClick={() => handleEnterAvalonScreen()}
-              className="hover:text-amber-700 font-bold transition-colors cursor-pointer"
-            >
-              เข้าเล่น Avalon
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFriendModalOpen(true)}
-              className="hover:text-amber-700 transition-colors cursor-pointer"
-            >
-              ระบบเพื่อน ({friends.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('catalog')}
-              className="hover:text-amber-700 transition-colors cursor-pointer"
-            >
-              คลังบอร์ดเกม
-            </button>
-          </div>
-        </div>
-      </footer>
+      {/* Minimal Light Pastel 2-Row Footer */}
+      <MinimalFooter
+        activeSection={activeSection}
+        friendsCount={friends.length}
+        onSelectSection={setActiveSection}
+        onOpenFriendModal={() => setIsFriendModalOpen(true)}
+      />
         </>
       )}
 
