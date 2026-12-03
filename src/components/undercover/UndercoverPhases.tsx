@@ -149,45 +149,47 @@ export const UndercoverPhases: React.FC<UndercoverPhasesProps> = ({
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
-      {/* 4-Step Progress Navigation Header (Light Pastel Lavender) */}
-      <div className="bg-white border border-violet-200 rounded-2xl p-4 shadow-xs">
-        <div className="flex items-center justify-between text-xs sm:text-sm font-semibold">
-          {STEPS.map((s, idx) => {
-            const isActive = s.id === currentStepId;
-            const isDone =
-              (s.id === 'deal' && currentStepId !== 'deal') ||
-              (s.id === 'clue' &&
-                (currentStepId === 'vote' || currentStepId === 'over')) ||
-              (s.id === 'vote' && currentStepId === 'over');
+      {/* 4-Step Progress Navigation Header (Light Pastel Lavender) - Hidden during Game Over to maximize mobile viewport */}
+      {currentRoom.status !== 'undercover_game_over' && (
+        <div className="bg-white border border-violet-200 rounded-2xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs sm:text-sm font-semibold">
+            {STEPS.map((s, idx) => {
+              const isActive = s.id === currentStepId;
+              const isDone =
+                (s.id === 'deal' && currentStepId !== 'deal') ||
+                (s.id === 'clue' &&
+                  (currentStepId === 'vote' || currentStepId === 'over')) ||
+                (s.id === 'vote' && currentStepId === 'over');
 
-            return (
-              <div
-                key={s.id}
-                className={`flex items-center gap-2 ${
-                  isActive
-                    ? 'text-violet-900 font-extrabold'
-                    : isDone
-                    ? 'text-emerald-700 font-bold'
-                    : 'text-slate-400'
-                }`}
-              >
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
+              return (
+                <div
+                  key={s.id}
+                  className={`flex items-center gap-2 ${
                     isActive
-                      ? 'bg-violet-500 text-white shadow-2xs font-extrabold'
+                      ? 'text-violet-900 font-extrabold'
                       : isDone
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                      : 'bg-slate-100 text-slate-500'
+                      ? 'text-emerald-700 font-bold'
+                      : 'text-slate-400'
                   }`}
                 >
-                  {isDone ? '✓' : idx + 1}
-                </span>
-                <span className="hidden sm:inline">{s.label}</span>
-              </div>
-            );
-          })}
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${
+                      isActive
+                        ? 'bg-violet-500 text-white shadow-2xs font-extrabold'
+                        : isDone
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {isDone ? '✓' : idx + 1}
+                  </span>
+                  <span className="hidden sm:inline">{s.label}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* PHASE 1: ROLE DEAL & SECRET WORD CARD REVEAL */}
       {currentRoom.status === 'undercover_deal' && (
