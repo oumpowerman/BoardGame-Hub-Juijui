@@ -23,7 +23,9 @@ export type TransitionGameVariant =
   | 'avalon'
   | 'hues-cues'
   | 'dying-message'
-  | 'doraemon';
+  | 'doraemon'
+  | 'saboteur'
+  | 'dead-last';
 
 export type SceneTransitionMode =
   | 'enter'
@@ -208,6 +210,42 @@ const PASTEL_PALETTES: Record<TransitionGameVariant, PastelPalette> = {
     emoji: '👑',
     gameNameTh: 'ไพ่โดเรม่อน (King\'s Cup)',
     tagLabel: 'DORAEMON · THAI PARTY CARD GAME',
+  },
+  saboteur: {
+    backdrop: 'bg-gradient-to-br from-amber-100/95 via-stone-100/95 to-yellow-100/95',
+    cardBorder: 'border-amber-500',
+    cardShadow: 'shadow-amber-300/60',
+    emblemBg: 'bg-gradient-to-tr from-amber-400 via-yellow-200 to-stone-200',
+    emblemBorder: 'border-amber-600',
+    badgeBg: 'bg-amber-100/95',
+    badgeBorder: 'border-amber-400',
+    badgeText: 'text-amber-950',
+    accentIconText: 'text-amber-800',
+    progressTrack: 'bg-amber-100/90 border-amber-300',
+    progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500',
+    buttonBg: 'bg-amber-600 hover:bg-amber-700',
+    buttonText: 'text-white font-black',
+    emoji: '⛏️',
+    gameNameTh: 'ซาโบทัว 2 (Saboteur 2)',
+    tagLabel: 'SABOTEUR 2 · GOLD MINE EXPANSION',
+  },
+  'dead-last': {
+    backdrop: 'bg-gradient-to-br from-amber-100/95 via-zinc-100/95 to-rose-100/95',
+    cardBorder: 'border-amber-500',
+    cardShadow: 'shadow-amber-300/60',
+    emblemBg: 'bg-gradient-to-tr from-amber-400 via-yellow-200 to-rose-200',
+    emblemBorder: 'border-amber-600',
+    badgeBg: 'bg-amber-100/95',
+    badgeBorder: 'border-amber-400',
+    badgeText: 'text-amber-950',
+    accentIconText: 'text-amber-800',
+    progressTrack: 'bg-amber-100/90 border-amber-300',
+    progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-rose-500',
+    buttonBg: 'bg-amber-600 hover:bg-amber-700',
+    buttonText: 'text-white font-black',
+    emoji: '💰',
+    gameNameTh: 'Dead Last (แผนปล้นหักหลัง)',
+    tagLabel: 'DEAD LAST · SOCIAL COLLUSION & AMBUSH HEIST',
   },
 };
 

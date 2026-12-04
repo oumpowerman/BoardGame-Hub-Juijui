@@ -22,6 +22,8 @@ export type ActiveSection =
   | 'hues-cues-screen'
   | 'dying-message-screen'
   | 'doraemon-screen'
+  | 'saboteur-screen'
+  | 'dead-last-screen'
   | 'sub-forums'
   | 'leaderboard'
   | 'architecture';
@@ -37,6 +39,8 @@ interface NavbarProps {
   onEnterHuesCuesScreen?: () => void;
   onEnterDyingMessageScreen?: () => void;
   onEnterDoraemonScreen?: () => void;
+  onEnterSaboteurScreen?: () => void;
+  onEnterDeadLastScreen?: () => void;
   onOpenFriendModal: () => void;
   onSignOut: () => void;
   currentUser: UserProfile;
@@ -49,6 +53,8 @@ interface NavbarProps {
   liveAvalonRoomsCount?: number;
   liveHuesCuesRoomsCount?: number;
   liveDyingMessageRoomsCount?: number;
+  liveSaboteurRoomsCount?: number;
+  liveDeadLastRoomsCount?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -62,6 +68,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onEnterHuesCuesScreen,
   onEnterDyingMessageScreen,
   onEnterDoraemonScreen,
+  onEnterSaboteurScreen,
+  onEnterDeadLastScreen,
   onOpenFriendModal,
   onSignOut,
   currentUser,
@@ -74,6 +82,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   liveAvalonRoomsCount = 0,
   liveHuesCuesRoomsCount = 0,
   liveDyingMessageRoomsCount = 0,
+  liveSaboteurRoomsCount = 0,
+  liveDeadLastRoomsCount = 0,
 }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -85,7 +95,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     liveDetectiveClubRoomsCount +
     liveAvalonRoomsCount +
     liveHuesCuesRoomsCount +
-    liveDyingMessageRoomsCount;
+    liveDyingMessageRoomsCount +
+    liveSaboteurRoomsCount +
+    liveDeadLastRoomsCount;
 
   const isCurrentGameActive =
     activeSection === 'cheese-thief-screen' ||
@@ -95,7 +107,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     activeSection === 'avalon-screen' ||
     activeSection === 'hues-cues-screen' ||
     activeSection === 'dying-message-screen' ||
-    activeSection === 'doraemon-screen';
+    activeSection === 'doraemon-screen' ||
+    activeSection === 'saboteur-screen' ||
+    activeSection === 'dead-last-screen';
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -128,6 +142,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       | 'hues-cues'
       | 'dying-message'
       | 'doraemon'
+      | 'saboteur'
+      | 'dead-last'
   ) => {
     setIsDropdownOpen(false);
     if (type === 'cheese-thief') {
@@ -146,6 +162,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       onEnterDyingMessageScreen();
     } else if (type === 'doraemon' && onEnterDoraemonScreen) {
       onEnterDoraemonScreen();
+    } else if (type === 'saboteur' && onEnterSaboteurScreen) {
+      onEnterSaboteurScreen();
+    } else if (type === 'dead-last' && onEnterDeadLastScreen) {
+      onEnterDeadLastScreen();
     }
   };
 
@@ -238,7 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.96 }}
                   transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="absolute left-0 top-full mt-2 w-80 bg-white rounded-2xl p-2 shadow-xl border border-amber-200/90 z-50 space-y-1"
+                  className="absolute left-0 top-full mt-2 w-80 max-h-[75dvh] overflow-y-auto bg-white rounded-2xl p-2 shadow-xl border border-amber-200/90 z-50 space-y-1"
                 >
                   <div className="px-3 py-1.5 border-b border-amber-100 flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                     <span>เลือกห้องเล่นเกมสด</span>
@@ -462,6 +482,60 @@ export const Navbar: React.FC<NavbarProps> = ({
                       Party
                     </span>
                   </button>
+
+                  {/* Game 9: Saboteur 2 */}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGame('saboteur')}
+                    className="w-full text-left p-2.5 rounded-xl hover:bg-amber-50/90 transition-colors flex items-center justify-between gap-3 group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold text-base shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                        ⛏️
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                          <span>ซาโบทัว 2 (Saboteur 2)</span>
+                          <span className="text-[10px] text-amber-800 font-mono font-bold">
+                            (3–10 คน)
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          ขุดทองภาคเสริม · iPad จอกลาง & 1/3 รอบ
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                      {liveSaboteurRoomsCount || 0} ห้อง
+                    </span>
+                  </button>
+
+                  {/* Game 10: Dead Last */}
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGame('dead-last')}
+                    className="w-full text-left p-2.5 rounded-xl hover:bg-amber-50/90 transition-colors flex items-center justify-between gap-3 group cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-zinc-900 text-amber-400 flex items-center justify-center font-bold text-base shadow-2xs shrink-0 group-hover:scale-105 transition-transform">
+                        💰
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 truncate flex items-center gap-1.5">
+                          <span>Dead Last (แผนปล้นหักหลัง)</span>
+                          <span className="text-[10px] text-amber-800 font-mono font-bold">
+                            (4–12 คน)
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          สมคบคิด ซุ่มโจมตี & วัดใจชิงทองคำ
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-zinc-900 text-amber-400 border border-amber-500/40 shrink-0">
+                      {liveDeadLastRoomsCount || 0} ห้อง
+                    </span>
+                  </button>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -606,7 +680,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               initial={{ opacity: 0, y: 30 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 30 }}
-              className="w-full max-w-sm bg-white rounded-3xl p-4 shadow-2xl border border-amber-200 space-y-2"
+              className="w-full max-w-sm max-h-[82dvh] overflow-y-auto bg-white rounded-3xl p-4 shadow-2xl border border-amber-200 space-y-2"
             >
               <div className="flex items-center justify-between pb-2 border-b border-amber-100">
                 <span className="text-xs font-extrabold text-slate-800">
@@ -765,6 +839,48 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
                 <span className="text-xs font-bold font-mono px-2 py-0.5 rounded-lg bg-sky-500 text-white">
                   {liveDyingMessageRoomsCount || 0} ห้อง
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectGame('saboteur')}
+                className="w-full text-left p-3 rounded-2xl bg-amber-50/70 border border-amber-300/80 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">⛏️</span>
+                  <div>
+                    <div className="text-xs font-black text-slate-900">
+                      ซาโบทัว 2 (Saboteur 2)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      3–10 คน · เหมืองทองภาคเสริม & จอกลาง iPad
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-bold font-mono px-2 py-0.5 rounded-lg bg-amber-600 text-white">
+                  {liveSaboteurRoomsCount || 0} ห้อง
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectGame('dead-last')}
+                className="w-full text-left p-3 rounded-2xl bg-amber-50/70 border border-amber-400/80 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">💰</span>
+                  <div>
+                    <div className="text-xs font-black text-slate-900">
+                      Dead Last (แผนปล้นหักหลัง)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      4–12 คน · สมคบคิด AMBUSH & จอกลาง iPad
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-bold font-mono px-2 py-0.5 rounded-lg bg-zinc-900 text-amber-400">
+                  {liveDeadLastRoomsCount || 0} ห้อง
                 </span>
               </button>
             </motion.div>

@@ -53,7 +53,19 @@ export type GamePhase =
   // Doraemon Party Card phases
   | 'doraemon_setup'
   | 'doraemon_playing'
-  | 'doraemon_game_over';
+  | 'doraemon_game_over'
+  // Saboteur 2 phases
+  | 'saboteur_role_deal'
+  | 'saboteur_playing'
+  | 'saboteur_round_end'
+  | 'saboteur_game_over'
+  // Dead Last phases
+  | 'dl_collusion'
+  | 'dl_vote_reveal'
+  | 'dl_ambush_revenge'
+  | 'dl_showdown'
+  | 'dl_round_end'
+  | 'dl_game_over';
 
 export type PlayerRoleCard =
   | 'cheese_thief'
@@ -87,7 +99,14 @@ export type PlayerRoleCard =
   | 'dm_accomplice'
   | 'dm_detective'
   | 'dm_doctor'
-  | 'dm_civilian';
+  | 'dm_civilian'
+  // Saboteur 2 roles
+  | 'sab_digger_blue'
+  | 'sab_digger_green'
+  | 'sab_boss'
+  | 'sab_profiteer'
+  | 'sab_geologist'
+  | 'sab_saboteur';
 
 export interface DyingMessageEvidenceRound {
   roundNumber: number;
@@ -154,7 +173,9 @@ export interface FirestoreRoom {
     | 'avalon'
     | 'hues-cues'
     | 'dying-message'
-    | 'doraemon';
+    | 'doraemon'
+    | 'saboteur'
+    | 'dead-last';
   hostId: string;
   hostName: string;
   status: GamePhase;
@@ -307,10 +328,152 @@ export interface FirestoreRoom {
     | 'evil'
     | 'dm_civilians'
     | 'dm_killer'
+    | 'sab_blue'
+    | 'sab_green'
+    | 'sab_diggers'
+    | 'sab_saboteurs'
+    | 'dl_winner'
     | 'nobody'
     | 'in_progress'
     | 'none';
+  // Saboteur 2 Specific Fields
+  sabIpadConnected?: boolean;
+  sabIpadLastSeen?: string;
+  sabSpeakerMode?: 'ipad' | 'host';
+  sabTotalRounds?: 1 | 3;
+  sabEnableBoss?: boolean;
+  sabEnableProfiteer?: boolean;
+  sabEnableGeologist?: boolean;
+  sabRoundNumber?: number;
+  sabTurnOrderIds?: string[];
+  sabTurnIndex?: number;
+  sabCurrentPlayerId?: string;
+  sabDeck?: string[];
+  sabDiscardCount?: number;
+  sabUnusedRoles?: string[];
+  sabBoard?: Record<
+    string,
+    {
+      x: number;
+      y: number;
+      cardId: string;
+      rotated: boolean;
+      isStart?: boolean;
+      isGoal?: boolean;
+      goalSlotIndex?: number;
+      revealed?: boolean;
+      placedBy?: string;
+    }
+  >;
+  sabLastEvent?: {
+    id: string;
+    type:
+      | 'round_start'
+      | 'place_path'
+      | 'goal_stone'
+      | 'goal_gold'
+      | 'break_tool'
+      | 'fix_tool'
+      | 'map'
+      | 'rockfall'
+      | 'jail'
+      | 'free_jail'
+      | 'inspect'
+      | 'swap_hats'
+      | 'swap_hands'
+      | 'theft'
+      | 'hands_off'
+      | 'discard'
+      | 'discard_repair'
+      | 'theft_steal'
+      | 'round_end';
+    actorId: string;
+    actorName: string;
+    targetName?: string;
+    summaryTh: string;
+    highlightCoord?: string;
+    timestamp: string;
+  };
+  sabGoldScores?: Record<string, number>;
+  sabPendingTheftIds?: string[];
+  sabRoundSummary?: {
+    roundNumber: number;
+    winnerFaction: 'blue' | 'green' | 'both_diggers' | 'saboteur';
+    winnerSummaryTh: string;
+    crystalsOnBoard: number;
+    roundGoldAwards: Record<string, number>;
+    winnerPlayerIds: string[];
+    theftLogs: string[];
+  };
   accusedPlayerId?: string;
+  // Dead Last Specific Fields
+  dlIpadConnected?: boolean;
+  dlIpadLastSeen?: string;
+  dlSpeakerMode?: 'ipad' | 'host';
+  dlCollusionDurationSeconds?: 0 | 60 | 90 | 120;
+  dlTargetScore?: number;
+  dlRoundNumber?: number;
+  dlVoteTurnNumber?: number;
+  dlGoldDeck?: number[];
+  dlCenterPot?: number[];
+  dlPhaseDeadline?: string | null;
+  dlAliveIds?: string[];
+  dlTurnStartAliveIds?: string[];
+  dlPendingAmbushers?: Array<{ ambusherId: string; voterIds: string[] }>;
+  dlLastVoteResult?: {
+    turnNumber: number;
+    votes: Record<string, string>;
+    tally: Record<string, number>;
+    topVoteCount: number;
+    targetIds: string[];
+    eliminated: Array<{
+      playerId: string;
+      reason:
+        | 'majority_target'
+        | 'minority_vote'
+        | 'failed_ambush'
+        | 'ambush_revenge'
+        | 'no_vote';
+    }>;
+    summaryTh: string;
+  } | null;
+  dlShowdownResult?: {
+    finalistAId: string;
+    choiceA: 'share' | 'steal' | 'grab';
+    finalistBId: string;
+    choiceB: 'share' | 'steal' | 'grab';
+    payouts: Record<string, number[]>;
+    consolationPayouts: Record<string, number[]>;
+    isDoubleSteal: boolean;
+    summaryTh: string;
+  } | null;
+  dlRoundSummary?: {
+    roundNumber: number;
+    outcomeType: 'sole_survivor' | 'showdown' | 'no_survivors';
+    payouts: Record<string, number[]>;
+    carryoverPotCount: number;
+    summaryTh: string;
+  } | null;
+  dlIsTiebreakerShowdown?: boolean;
+  dlScores?: Record<string, number>;
+  dlWinnerId?: string;
+  dlWinnerName?: string;
+  dlLastEvent?: {
+    id: string;
+    type:
+      | 'round_start'
+      | 'vote_reveal'
+      | 'ambush_success'
+      | 'ambush_revenge'
+      | 'showdown_start'
+      | 'showdown_reveal'
+      | 'double_steal'
+      | 'no_survivors'
+      | 'round_end'
+      | 'game_over';
+    summaryTh: string;
+    timestamp: string;
+  } | null;
   // Doraemon (King's Cup Thai) Specific Fields
   doraemonPlayers?: DoraemonPlayerEntry[];
   doraemonTurnIndex?: number;
@@ -388,6 +551,23 @@ export interface FirestorePlayer {
   dmInspectedTargetId?: string;
   dmInspectedTargetName?: string;
   dmInspectedIsKiller?: boolean;
+  // Saboteur 2 Specific Fields
+  sabHand?: string[];
+  sabBrokenTools?: ('pickaxe' | 'lantern' | 'cart')[];
+  sabJailed?: boolean;
+  sabHasTheft?: boolean;
+  sabGold?: number;
+  sabLastRoundGold?: number;
+  sabPeekedGoals?: Record<string, 'gold' | 'stone'>;
+  sabInspectedRoles?: Record<string, string>;
+  // Dead Last Specific Fields
+  dlColorId?: string;
+  dlAlive?: boolean;
+  dlVoteTargetId?: string | null;
+  dlShowdownChoice?: 'share' | 'steal' | 'grab' | null;
+  dlGoldCards?: number[];
+  dlScore?: number;
+  dlLastRoundGain?: number;
   joinedAt: string;
 }
 

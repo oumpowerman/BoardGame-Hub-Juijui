@@ -103,7 +103,9 @@ export async function createTableRoom(
     | 'detective-club'
     | 'avalon'
     | 'hues-cues'
-    | 'dying-message' = 'cheese-thief',
+    | 'dying-message'
+    | 'saboteur'
+    | 'dead-last' = 'cheese-thief',
   customRoomName?: string,
   maxPlayers: number = 8
 ): Promise<FirestoreRoom> {
@@ -119,7 +121,11 @@ export async function createTableRoom(
   const clampedMax = Math.min(12, Math.max(3, maxPlayers));
 
   const defaultName =
-    gameId === 'dying-message'
+    gameId === 'dead-last'
+      ? `โต๊ะ Dead Last สมคบคิดชิงทอง ของ ${cleanHost}`
+      : gameId === 'saboteur'
+      ? `โต๊ะซาโบทัว 2 (Saboteur 2) ของ ${cleanHost}`
+      : gameId === 'dying-message'
       ? `โต๊ะเบาะแสมรณะ (Dying Message) ของ ${cleanHost}`
       : gameId === 'hues-cues'
       ? `โต๊ะทายสีจากคำใบ้ (Hues & Cues) ของ ${cleanHost}`
@@ -167,6 +173,19 @@ export async function createTableRoom(
     dmEvidenceRounds: [],
     dmDoctorSkillUsed: false,
     dmScores: { [user.uid]: 0 },
+    sabIpadConnected: false,
+    sabSpeakerMode: 'ipad',
+    sabTotalRounds: 3,
+    sabEnableBoss: true,
+    sabEnableProfiteer: true,
+    sabEnableGeologist: true,
+    sabRoundNumber: 1,
+    sabGoldScores: { [user.uid]: 0 },
+    dlIpadConnected: false,
+    dlSpeakerMode: 'ipad',
+    dlCollusionDurationSeconds: 90,
+    dlRoundNumber: 0,
+    dlScores: { [user.uid]: 0 },
     wordCategory: 'all',
     wordCategoryLabel: 'สุ่มทุกหมวดหมู่',
     secretWord: '',

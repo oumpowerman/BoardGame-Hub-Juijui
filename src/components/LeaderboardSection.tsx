@@ -79,6 +79,18 @@ const GAME_META_BADGES: Record<
     shortName: 'ไพ่โดเรม่อน',
     shortLabel: 'ไพ่โดเรม่อน (King’s Cup)',
   },
+  saboteur: {
+    emoji: '⛏️',
+    badgeBg: 'bg-amber-100 border-amber-400',
+    shortName: 'ซาโบทัว 2',
+    shortLabel: 'ซาโบทัว 2 (Saboteur 2)',
+  },
+  'dead-last': {
+    emoji: '💰',
+    badgeBg: 'bg-amber-100 border-amber-500',
+    shortName: 'Dead Last',
+    shortLabel: 'แผนปล้นหักหลัง (Dead Last)',
+  },
 };
 
 export const LeaderboardSection: React.FC<LeaderboardSectionProps> = ({

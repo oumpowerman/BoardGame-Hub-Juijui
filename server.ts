@@ -551,16 +551,51 @@ async function startServer() {
     return 'audio/wav';
   }
 
-  // Serve /audio/gm/:file with accurate Content-Type header (audio/wav or audio/mpeg)
+  function sendAudioBuffer(
+    req: express.Request,
+    res: express.Response,
+    buf: Buffer,
+    cacheControl: string
+  ) {
+    const contentType = detectAudioContentType(buf);
+    const total = buf.length;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', cacheControl);
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+      const [startStr, endStr] = rangeHeader.replace(/^bytes=/, '').split('-');
+      let start = startStr ? parseInt(startStr, 10) : 0;
+      let end = endStr ? parseInt(endStr, 10) : total - 1;
+      if (Number.isNaN(start) || start < 0) start = 0;
+      if (Number.isNaN(end) || end >= total) end = total - 1;
+
+      if (start > end || start >= total) {
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+
+      const chunk = buf.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(chunk.length));
+      return res.send(chunk);
+    }
+
+    res.setHeader('Content-Length', String(total));
+    return res.send(buf);
+  }
+
+  // Serve /audio/gm/:file with accurate Content-Type & Byte-Range headers (critical for iOS/Safari HTMLAudio)
   app.get('/audio/gm/:fileName', (req, res, next) => {
     const fileName = path.basename(String(req.params.fileName || ''));
     const fullPath = path.join(gmAudioDir, fileName);
     try {
       if (fs.existsSync(fullPath) && fs.statSync(fullPath).size > 500) {
         const buf = fs.readFileSync(fullPath);
-        res.setHeader('Content-Type', detectAudioContentType(buf));
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        return res.send(buf);
+        return sendAudioBuffer(req, res, buf, 'public, max-age=31536000, immutable');
       }
     } catch {
       // Fall through
@@ -730,6 +765,9 @@ async function startServer() {
     return genPromise;
   }
 
+  const dynamicSpeakCache = new Map<string, Buffer>();
+  const MAX_DYNAMIC_SPEAK_CACHE = 150;
+
   app.get('/api/tts/gm/:clipId', async (req, res) => {
     const clipId = String(req.params.clipId || '').replace(/\.wav$/i, '');
     if (!GM_VOICE_BY_CLIP_ID[clipId]) {
@@ -744,24 +782,36 @@ async function startServer() {
       });
     }
 
-    res.setHeader('Content-Type', detectAudioContentType(audioBuffer));
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    return res.send(audioBuffer);
+    return sendAudioBuffer(req, res, audioBuffer, 'public, max-age=31536000, immutable');
   });
 
   // Dynamic callout endpoint for player names / secret words so iPad/mobile devices without local Thai speechSynthesis still speak clearly
   app.get('/api/tts/speak', async (req, res) => {
-    const text = String(req.query.text || '').trim();
+    const text = String(req.query.text || '').trim().slice(0, 200);
     if (!text) {
       return res.status(400).json({ error: 'Missing text parameter' });
     }
-    const audioBuf = await synthesizeThaiCloudFallback(text.slice(0, 200));
+
+    const cached = dynamicSpeakCache.get(text);
+    if (cached) {
+      // Refresh LRU ordering
+      dynamicSpeakCache.delete(text);
+      dynamicSpeakCache.set(text, cached);
+      return sendAudioBuffer(req, res, cached, 'public, max-age=86400');
+    }
+
+    const audioBuf = await synthesizeThaiCloudFallback(text);
     if (!audioBuf) {
       return res.status(502).json({ error: 'Failed to synthesize dynamic speech' });
     }
-    res.setHeader('Content-Type', detectAudioContentType(audioBuf));
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    return res.send(audioBuf);
+
+    if (dynamicSpeakCache.size >= MAX_DYNAMIC_SPEAK_CACHE) {
+      const oldestKey = dynamicSpeakCache.keys().next().value;
+      if (oldestKey) dynamicSpeakCache.delete(oldestKey);
+    }
+    dynamicSpeakCache.set(text, audioBuf);
+
+    return sendAudioBuffer(req, res, audioBuf, 'public, max-age=86400');
   });
 
   app.post('/api/tts/generate-all', async (req, res) => {

@@ -1,20 +1,12 @@
 // Procedural Web Audio API Sound Effects for Board Game interactions
+import { tableAudio } from './tableAudio';
+
 class TabletopAudioEngine {
-  private ctx: AudioContext | null = null;
   public muted = false;
 
   private getContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+    return tableAudio.getSharedContext();
   }
 
   playDiceRoll() {

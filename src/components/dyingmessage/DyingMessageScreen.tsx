@@ -48,6 +48,7 @@ import {
   saveActiveRoomSession,
   clearActiveRoomSession,
 } from '../../utils/activeRoomPersistence';
+import { getDyingMessageCardById } from '../../data/dyingMessageCards';
 import { DyingMessageTopBar } from './DyingMessageTopBar';
 import { DyingMessageLobby } from './DyingMessageLobby';
 import { DyingMessageCentralBoard } from './DyingMessageCentralBoard';
@@ -312,7 +313,11 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
     setIsIpadBoardView(nextState);
     if (nextState) {
       await registerDyingMessageIpadBoard(activeRoom.id, true);
-      if (currentUser.friendCode === 'IPAD00') {
+      const shouldDetachSeat =
+        currentUser.friendCode === 'IPAD00' ||
+        (activeRoom.status === 'lobby' &&
+          activeRoom.hostId !== currentUser.uid);
+      if (shouldDetachSeat) {
         await detachPlayerSeatForIpadMode(activeRoom.id);
       }
       showToast('สลับเป็นมุมมองกระดานกลาง (iPad Board) แล้ว');
@@ -326,6 +331,43 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
         );
       }
       showToast('สลับกลับเป็นมุมมองจอมือถือผู้เล่นแล้ว');
+    }
+  };
+
+  const runPhaseAction = async (
+    action: () => Promise<unknown>,
+    fallbackErrorMsg: string
+  ) => {
+    if (isLoading) return;
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      await action();
+    } catch {
+      setErrorMessage(fallbackErrorMsg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleUseDoctorSkill = async () => {
+    if (!activeRoom || isLoading) return;
+    setErrorMessage(null);
+    setIsLoading(true);
+    try {
+      const eliminatedCardId = await useForensicDoctorSkill(activeRoom.id);
+      if (eliminatedCardId) {
+        const card = getDyingMessageCardById(eliminatedCardId);
+        showToast(
+          card
+            ? `🧪 ใช้สกิลหมอชันสูตรสำเร็จ! ตัดหลักฐานปลอม "${card.titleTh}" บนจอ iPad แล้ว`
+            : '🧪 ใช้สกิลหมอชันสูตรสำเร็จ! ตัดหลักฐานปลอมบนจอ iPad ออก 1 ใบแล้ว'
+        );
+      }
+    } catch {
+      setErrorMessage('ไม่สามารถใช้สกิลหมอชันสูตรได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -531,19 +573,41 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
             onOpenShareModal={() => setIsShareModalOpen(true)}
             onStartGameFromBoard={() => {
               thaiGameMaster.unlockFromUserGesture();
-              return startDyingMessageGame(activeRoom.id);
+              return runPhaseAction(
+                () => startDyingMessageGame(activeRoom.id),
+                'ไม่สามารถเริ่มเกมได้ในขณะนี้ กรุณาลองใหม่'
+              );
             }}
             onForceAcknowledgeRoles={() =>
-              forceAcknowledgeAllDyingMessageRoles(activeRoom.id)
+              runPhaseAction(
+                () => forceAcknowledgeAllDyingMessageRoles(activeRoom.id),
+                'ไม่สามารถข้ามขั้นตอนรับทราบบทบาทได้ กรุณาลองใหม่'
+              )
             }
-            onStartVoting={() => startDyingMessageVoting(activeRoom.id)}
+            onStartVoting={() =>
+              runPhaseAction(
+                () => startDyingMessageVoting(activeRoom.id),
+                'ไม่สามารถเริ่มช่วงโหวตได้ กรุณาลองใหม่'
+              )
+            }
             onResolveAccusationOnBoard={(suspectId) =>
-              resolveDyingMessageVoteOnBoard(activeRoom.id, suspectId)
+              runPhaseAction(
+                () => resolveDyingMessageVoteOnBoard(activeRoom.id, suspectId),
+                'ไม่สามารถบันทึกผลโหวตได้ กรุณาลองใหม่'
+              )
             }
             onContinueNextNight={() =>
-              continueToNextDyingMessageNight(activeRoom.id)
+              runPhaseAction(
+                () => continueToNextDyingMessageNight(activeRoom.id),
+                'ไม่สามารถเข้าสู่คืนถัดไปได้ กรุณาลองใหม่'
+              )
             }
-            onPlayAgain={() => resetDyingMessageToLobby(activeRoom.id)}
+            onPlayAgain={() =>
+              runPhaseAction(
+                () => resetDyingMessageToLobby(activeRoom.id),
+                'ไม่สามารถรีเซ็ตโต๊ะได้ กรุณาลองใหม่'
+              )
+            }
           />
         ) : (
           <div className="space-y-4">
@@ -568,44 +632,88 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
               currentUid={currentUser.uid}
               debateSecondsLeft={debateSecondsLeft}
               isLoading={isLoading}
-            onAcknowledgeRole={() => acknowledgeDyingMessageRole(activeRoom.id)}
-            onForceAcknowledgeRoles={() =>
-              forceAcknowledgeAllDyingMessageRoles(activeRoom.id)
-            }
-            onReDealRoles={() => startDyingMessageGame(activeRoom.id)}
-            onSelectVictim={(victimId) =>
-              selectDyingMessageVictim(activeRoom.id, victimId)
-            }
-            onSubmitVictimRealClue={(cardId) =>
-              submitVictimRealEvidenceCard(
-                activeRoom.id,
-                currentUser.uid,
-                cardId
-              )
-            }
-            onSubmitKillerFakeClues={(cardIds) =>
-              submitKillerFakeEvidenceCards(
-                activeRoom.id,
-                currentUser.uid,
-                cardIds
-              )
-            }
-            onSubmitDetectiveInspect={(targetId) =>
-              submitDetectiveInspection(
-                activeRoom.id,
-                currentUser.uid,
-                targetId
-              )
-            }
-            onUseDoctorSkill={() => useForensicDoctorSkill(activeRoom.id)}
-            onStartVoting={() => startDyingMessageVoting(activeRoom.id)}
-            onCastVote={(targetId) =>
-              castDyingMessageVote(activeRoom.id, targetId)
-            }
-            onContinueNextNight={() =>
-              continueToNextDyingMessageNight(activeRoom.id)
-            }
-            onPlayAgain={() => resetDyingMessageToLobby(activeRoom.id)}
+              onAcknowledgeRole={() =>
+                runPhaseAction(
+                  () => acknowledgeDyingMessageRole(activeRoom.id),
+                  'ไม่สามารถยืนยันบทบาทได้ กรุณาลองใหม่'
+                )
+              }
+              onForceAcknowledgeRoles={() =>
+                runPhaseAction(
+                  () => forceAcknowledgeAllDyingMessageRoles(activeRoom.id),
+                  'ไม่สามารถข้ามขั้นตอนรับทราบบทบาทได้ กรุณาลองใหม่'
+                )
+              }
+              onReDealRoles={() =>
+                runPhaseAction(
+                  () => startDyingMessageGame(activeRoom.id),
+                  'ไม่สามารถสุ่มบทบาทใหม่ได้ กรุณาลองใหม่'
+                )
+              }
+              onSelectVictim={(victimId) =>
+                runPhaseAction(
+                  () => selectDyingMessageVictim(activeRoom.id, victimId),
+                  'ไม่สามารถเลือกเหยื่อได้ กรุณาลองใหม่'
+                )
+              }
+              onSubmitVictimRealClue={(cardId) =>
+                runPhaseAction(
+                  () =>
+                    submitVictimRealEvidenceCard(
+                      activeRoom.id,
+                      currentUser.uid,
+                      cardId
+                    ),
+                  'ไม่สามารถส่งการ์ดเบาะแสจริงได้ กรุณาลองใหม่'
+                )
+              }
+              onSubmitKillerFakeClues={(cardIds) =>
+                runPhaseAction(
+                  () =>
+                    submitKillerFakeEvidenceCards(
+                      activeRoom.id,
+                      currentUser.uid,
+                      cardIds
+                    ),
+                  'ไม่สามารถส่งการ์ดเบาะแสปลอมได้ กรุณาลองใหม่'
+                )
+              }
+              onSubmitDetectiveInspect={(targetId) =>
+                runPhaseAction(
+                  () =>
+                    submitDetectiveInspection(
+                      activeRoom.id,
+                      currentUser.uid,
+                      targetId
+                    ),
+                  'ไม่สามารถส่องประวัติผู้ต้องสงสัยได้ กรุณาลองใหม่'
+                )
+              }
+              onUseDoctorSkill={handleUseDoctorSkill}
+              onStartVoting={() =>
+                runPhaseAction(
+                  () => startDyingMessageVoting(activeRoom.id),
+                  'ไม่สามารถเริ่มช่วงโหวตได้ กรุณาลองใหม่'
+                )
+              }
+              onCastVote={(targetId) =>
+                runPhaseAction(
+                  () => castDyingMessageVote(activeRoom.id, targetId),
+                  'ไม่สามารถส่งผลโหวตได้ กรุณาลองใหม่'
+                )
+              }
+              onContinueNextNight={() =>
+                runPhaseAction(
+                  () => continueToNextDyingMessageNight(activeRoom.id),
+                  'ไม่สามารถเข้าสู่คืนถัดไปได้ กรุณาลองใหม่'
+                )
+              }
+              onPlayAgain={() =>
+                runPhaseAction(
+                  () => resetDyingMessageToLobby(activeRoom.id),
+                  'ไม่สามารถรีเซ็ตโต๊ะได้ กรุณาลองใหม่'
+                )
+              }
             />
           </div>
         )}

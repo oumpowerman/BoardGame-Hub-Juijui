@@ -14,7 +14,10 @@ import {
   FirestoreRoom,
   FirestorePlayer,
 } from '../../firebase/tableService';
-import { DYING_MESSAGE_ROLES } from '../../data/dyingMessageCards';
+import {
+  DYING_MESSAGE_ROLES,
+  getDyingMessageCardById,
+} from '../../data/dyingMessageCards';
 
 interface DyingMessageMinimalPhonePadProps {
   room: FirestoreRoom;
@@ -48,11 +51,19 @@ export const DyingMessageMinimalPhonePad: React.FC<
   const myRoleKey = (myPlayer?.role || 'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
   const myRoleInfo = DYING_MESSAGE_ROLES[myRoleKey] || DYING_MESSAGE_ROLES.dm_civilian;
 
+  const isDoctor = myPlayer?.role === 'dm_doctor';
   const canUseDoctorSkill =
     room.status === 'dm_day_discussion' &&
     isAlive &&
-    myPlayer?.role === 'dm_doctor' &&
+    isDoctor &&
     !room.dmDoctorSkillUsed;
+
+  const doctorEliminatedRound = (room.dmEvidenceRounds || []).find((r) =>
+    Boolean(r.eliminatedFakeCardId)
+  );
+  const doctorEliminatedCard = doctorEliminatedRound?.eliminatedFakeCardId
+    ? getDyingMessageCardById(doctorEliminatedRound.eliminatedFakeCardId)
+    : undefined;
 
   const aliveSuspects = players.filter(
     (p) => p.dmIsAlive !== false && p.id !== myPlayer?.id
@@ -86,18 +97,35 @@ export const DyingMessageMinimalPhonePad: React.FC<
           </p>
         </div>
 
-        {/* 2. Convenience Action 1: Forensic Doctor Skill Button (Only if Doctor) */}
+        {/* 2. Convenience Action 1: Forensic Doctor Skill Button / Confirmation (Only if Doctor) */}
         {canUseDoctorSkill && (
           <div className="pt-2">
             <button
               type="button"
               disabled={isLoading}
               onClick={onUseDoctorSkill}
-              className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
+              className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-sm shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
             >
-              <FlaskConical className="w-4 h-4" />
-              <span>ใช้สกิลหมอชันสูตร: ตัดหลักฐานปลอมบน iPad 1 ใบ!</span>
+              <FlaskConical className="w-4 h-4 shrink-0" />
+              <span>
+                {isLoading
+                  ? 'กำลังตัดหลักฐานปลอมบนจอ iPad...'
+                  : 'ใช้สกิลหมอชันสูตร: ตัดหลักฐานปลอมบน iPad 1 ใบ!'}
+              </span>
             </button>
+          </div>
+        )}
+
+        {isDoctor && room.dmDoctorSkillUsed && room.status !== 'dm_game_over' && (
+          <div className="pt-2">
+            <div className="w-full py-3 px-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-extrabold flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                {doctorEliminatedCard && doctorEliminatedRound
+                  ? `ใช้สกิลหมอชันสูตรแล้ว (คืนที่ ${doctorEliminatedRound.roundNumber}): ตัดใบปลอม "${doctorEliminatedCard.titleTh}" บน iPad เรียบร้อย`
+                  : 'ใช้สกิลหมอชันสูตรแล้ว — ตัดการ์ดปลอมบนจอ iPad เรียบร้อย'}
+              </span>
+            </div>
           </div>
         )}
 
@@ -137,15 +165,12 @@ export const DyingMessageMinimalPhonePad: React.FC<
         <button
           type="button"
           onClick={() => setIsPeekingSecret((prev) => !prev)}
-          onMouseDown={() => setIsPeekingSecret(true)}
-          onMouseUp={() => setIsPeekingSecret(false)}
-          onMouseLeave={() => setIsPeekingSecret(false)}
           className="w-full py-3 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 select-none cursor-pointer"
         >
           {isPeekingSecret ? (
             <>
               <EyeOff className="w-4 h-4 text-amber-700" />
-              <span>แตะซ้ำหรือปล่อยนิ้วเพื่อซ่อนความลับ</span>
+              <span>แตะอีกครั้งเพื่อซ่อนความลับ</span>
             </>
           ) : (
             <>

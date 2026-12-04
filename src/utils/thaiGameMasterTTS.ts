@@ -1,5 +1,6 @@
 // Thai Game Master Hybrid AI Voice & Dynamic Callout Orchestrator for In-Person Tabletop Mode
 import { tableAudio } from './tableAudio';
+import { audioPlaybackEngine } from './audioPlaybackEngine';
 import {
   GM_VOICE_BY_CLIP_ID,
   GM_VOICE_BY_EXACT_TEXT,
@@ -27,21 +28,22 @@ interface QueueSegment {
   pitch: number;
 }
 
+const MAX_PENDING_QUEUE_SEGMENTS = 4;
+
 class ThaiGameMasterTTS {
   private enabled: boolean = true;
-  private volume: number = 1.0;
   private selectedVoice: SpeechSynthesisVoice | null = null;
   private unlockedByGesture: boolean = false;
   private isSpeakingNow: boolean = false;
   private status: TtsAudioStatus = 'needs_unlock';
   private lastSpokenKey: string = '';
   private statusListeners = new Set<(snapshot: TtsStatusSnapshot) => void>();
+
   private speechQueue: QueueSegment[] = [];
   private isProcessingQueue: boolean = false;
-  private watchdogTimerId: number | null = null;
-  private keepAliveTimerId: number | null = null;
-  private activeAudioEl: HTMLAudioElement | null = null;
-  private sharedAudioEl: HTMLAudioElement | null = null;
+  private queueGeneration: number = 0;
+  private nextQueueTimerId: number | null = null;
+  private globalListenersAttached: boolean = false;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -51,19 +53,38 @@ class ThaiGameMasterTTS {
           this.initVoice();
         };
       }
+      this.attachGlobalGestureKeepAlive();
       this.refreshStatus();
     }
   }
 
-  private getOrCreateSharedAudioElement(): HTMLAudioElement | null {
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
-      return null;
+  /**
+   * Passively keeps the shared Web Audio context unlocked across ALL games
+   * on user taps/keys and when returning from background tabs without interrupting active audio.
+   */
+  private attachGlobalGestureKeepAlive() {
+    if (this.globalListenersAttached || typeof window === 'undefined') return;
+    this.globalListenersAttached = true;
+
+    const handleGesture = () => {
+      this.unlockFromUserGesture();
+    };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        const ctx = tableAudio.getSharedContext();
+        if (ctx && ctx.state !== 'running') {
+          ctx.resume().catch(() => {});
+        }
+      }
+    };
+
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture, { passive: true });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
     }
-    if (!this.sharedAudioEl) {
-      this.sharedAudioEl = new Audio();
-      this.sharedAudioEl.preload = 'auto';
-    }
-    return this.sharedAudioEl;
   }
 
   private initVoice() {
@@ -81,8 +102,6 @@ class ThaiGameMasterTTS {
   }
 
   private refreshStatus() {
-    // Because primary GM narration uses pre-generated AI .wav clips,
-    // audio works on all modern browsers once unlocked by a user gesture.
     if (typeof window === 'undefined') {
       this.status = 'unsupported';
     } else if (!this.unlockedByGesture) {
@@ -143,170 +162,109 @@ class ThaiGameMasterTTS {
   }
 
   public getVolume(): number {
-    return this.volume;
+    return audioPlaybackEngine.getVolume();
   }
 
   public setVolume(val: number) {
-    this.volume = Math.max(0, Math.min(1, val));
-    if (this.activeAudioEl) {
-      this.activeAudioEl.volume = this.volume;
-    }
+    audioPlaybackEngine.setVolume(val);
   }
 
   /**
-   * Unlocks Web Audio, persistent HTML5 Audio element (for iOS/iPadOS Safari async playback),
-   * and Web Speech API within a direct user gesture (click/tap).
+   * Non-destructively unlocks Web Audio & one-time silent HTMLAudio primer on user gesture.
+   * Safe to call on every pointerdown/touchstart: never pauses or mutates active playback.
    */
   public unlockFromUserGesture(): TtsStatusSnapshot {
-    tableAudio.unlockAudio();
+    audioPlaybackEngine.unlockFromGesture();
 
     const wasUnlocked = this.unlockedByGesture;
     this.unlockedByGesture = true;
-    this.initVoice();
 
-    // Unlock persistent HTMLAudioElement on first user gesture so subsequent async Firestore phase transitions can play freely on iPad/iOS
-    const sharedAudio = this.getOrCreateSharedAudioElement();
-    if (
-      sharedAudio &&
-      !wasUnlocked &&
-      !this.isProcessingQueue &&
-      this.speechQueue.length === 0
-    ) {
-      try {
-        sharedAudio.src =
-          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-        sharedAudio.volume = 0.01;
-        const p = sharedAudio.play();
-        if (p && typeof p.then === 'function') {
-          p.then(() => {
-            if (!this.isProcessingQueue) {
-              sharedAudio.pause();
-              sharedAudio.currentTime = 0;
-              sharedAudio.volume = this.volume;
-            }
-          }).catch(() => {
-            // Ignore silent prime rejection
-          });
-        }
-      } catch {
-        // Ignore silent prime error
-      }
+    if (!wasUnlocked) {
+      this.initVoice();
+      this.refreshStatus();
     }
-
-    if (this.isSpeechSynthesisSupported()) {
-      try {
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
-        if (
-          !wasUnlocked &&
-          !window.speechSynthesis.speaking &&
-          !this.isProcessingQueue &&
-          this.speechQueue.length === 0
-        ) {
-          const silentPrime = new SpeechSynthesisUtterance(' ');
-          silentPrime.lang = 'th-TH';
-          silentPrime.volume = 0;
-          silentPrime.rate = 2;
-          if (this.selectedVoice) {
-            silentPrime.voice = this.selectedVoice;
-          }
-          window.speechSynthesis.speak(silentPrime);
-        }
-      } catch {
-        // Ignore prime errors
-      }
-    }
-
-    this.refreshStatus();
     return this.getStatusSnapshot();
   }
 
-  private clearActiveTimers() {
-    if (this.watchdogTimerId !== null) {
-      window.clearTimeout(this.watchdogTimerId);
-      this.watchdogTimerId = null;
-    }
-    if (this.keepAliveTimerId !== null) {
-      window.clearInterval(this.keepAliveTimerId);
-      this.keepAliveTimerId = null;
+  private clearQueueTimer() {
+    if (this.nextQueueTimerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.nextQueueTimerId);
+      this.nextQueueTimerId = null;
     }
   }
 
   public cancel() {
+    this.queueGeneration += 1;
+    this.clearQueueTimer();
     this.speechQueue = [];
     this.isProcessingQueue = false;
     this.isSpeakingNow = false;
     this.lastSpokenKey = '';
-    this.clearActiveTimers();
-
-    if (this.activeAudioEl) {
-      try {
-        this.activeAudioEl.onplay = null;
-        this.activeAudioEl.onended = null;
-        this.activeAudioEl.onerror = null;
-        this.activeAudioEl.pause();
-        this.activeAudioEl.currentTime = 0;
-      } catch {
-        // Ignore audio stop errors
-      }
-      this.activeAudioEl = null;
-    }
-
-    if (this.isSpeechSynthesisSupported()) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore cancel errors
-      }
-    }
+    audioPlaybackEngine.stop();
     this.emitStatus();
+  }
+
+  private enqueueSegments(segments: QueueSegment[], interrupt: boolean) {
+    if (interrupt) {
+      this.cancel();
+    } else if (this.speechQueue.length >= MAX_PENDING_QUEUE_SEGMENTS) {
+      // Drop stale backlog if rapid game phases/turns arrived faster than narration finished
+      this.speechQueue = this.speechQueue.slice(-2);
+    }
+
+    this.speechQueue.push(...segments);
+
+    if (!this.isProcessingQueue) {
+      void this.processNextInQueue(this.queueGeneration);
+    }
   }
 
   /**
    * Enqueues a pre-generated AI voice clip (by clipId) followed by an optional
-   * dynamic player name / secret word callout spoken via device TTS.
+   * dynamic player name / secret word callout played through the unified audio engine.
    */
   public speakClip(
     clipId: string,
     dedupeKey?: string,
     dynamicCalloutText?: string,
-    interrupt: boolean = false
+    interrupt: boolean = false,
+    calloutPosition: 'after' | 'before' = 'after'
   ) {
     if (!this.enabled) return;
     const effectiveKey = dedupeKey || clipId;
-    if (!interrupt && effectiveKey && this.lastSpokenKey === effectiveKey) {
+    if (effectiveKey && this.lastSpokenKey === effectiveKey) {
       return;
     }
 
-    if (interrupt) {
-      this.cancel();
-    }
-
-    if (effectiveKey) {
-      this.lastSpokenKey = effectiveKey;
-    }
-
     const clipDef = GM_VOICE_BY_CLIP_ID[clipId];
-    this.speechQueue.push({
+    const clipSegment: QueueSegment = {
       kind: 'ai_clip',
       clipId,
       text: clipDef?.text || '',
       rate: 0.95,
       pitch: 1.0,
-    });
+    };
 
-    if (dynamicCalloutText && dynamicCalloutText.trim()) {
-      this.speechQueue.push({
-        kind: 'tts_text',
-        text: dynamicCalloutText.trim(),
-        rate: 0.96,
-        pitch: 1.0,
-      });
-    }
+    const calloutSegment: QueueSegment | null =
+      dynamicCalloutText && dynamicCalloutText.trim()
+        ? {
+            kind: 'tts_text',
+            text: dynamicCalloutText.trim(),
+            rate: 0.96,
+            pitch: 1.0,
+          }
+        : null;
 
-    if (!this.isProcessingQueue) {
-      this.processNextInQueue();
+    const segments: QueueSegment[] =
+      calloutSegment && calloutPosition === 'before'
+        ? [calloutSegment, clipSegment]
+        : calloutSegment
+        ? [clipSegment, calloutSegment]
+        : [clipSegment];
+
+    this.enqueueSegments(segments, interrupt);
+    if (effectiveKey) {
+      this.lastSpokenKey = effectiveKey;
     }
   }
 
@@ -322,7 +280,7 @@ class ThaiGameMasterTTS {
     interrupt: boolean = false
   ) {
     if (!this.enabled || !text.trim()) return;
-    if (!interrupt && dedupeKey && this.lastSpokenKey === dedupeKey) return;
+    if (dedupeKey && this.lastSpokenKey === dedupeKey) return;
 
     const matchedClip = GM_VOICE_BY_EXACT_TEXT[text.trim()];
     if (matchedClip) {
@@ -330,28 +288,26 @@ class ThaiGameMasterTTS {
       return;
     }
 
-    if (interrupt) {
-      this.cancel();
-    }
+    this.enqueueSegments(
+      [
+        {
+          kind: 'tts_text',
+          text: text.trim(),
+          rate,
+          pitch,
+        },
+      ],
+      interrupt
+    );
 
     if (dedupeKey) {
       this.lastSpokenKey = dedupeKey;
     }
-
-    this.speechQueue.push({
-      kind: 'tts_text',
-      text: text.trim(),
-      rate,
-      pitch,
-    });
-
-    if (!this.isProcessingQueue) {
-      this.processNextInQueue();
-    }
   }
 
-  private processNextInQueue() {
-    this.clearActiveTimers();
+  private async processNextInQueue(generation: number) {
+    if (generation !== this.queueGeneration) return;
+    this.clearQueueTimer();
 
     if (this.speechQueue.length === 0) {
       this.isProcessingQueue = false;
@@ -369,251 +325,84 @@ class ThaiGameMasterTTS {
       return;
     }
 
-    let settled = false;
-    const finishAndContinue = (delayMs: number = 120) => {
-      if (settled) return;
-      settled = true;
-      this.clearActiveTimers();
-      this.activeAudioEl = null;
-      this.isSpeakingNow = false;
-      this.emitStatus();
-      window.setTimeout(() => {
-        this.processNextInQueue();
-      }, delayMs);
-    };
-
-    if (item.kind === 'ai_clip' && item.clipId) {
-      this.playAiClipSegment(item.clipId, item.text, finishAndContinue);
-    } else {
-      this.playTtsSegment(item, finishAndContinue);
-    }
-  }
-
-  private playAiClipSegment(
-    clipId: string,
-    fallbackText: string,
-    finishAndContinue: (delayMs?: number) => void
-  ) {
-    const audio = this.getOrCreateSharedAudioElement();
-    if (!audio) {
-      finishAndContinue(50);
-      return;
-    }
-
-    const staticUrl = getGmVoiceAudioUrl(clipId);
-    const apiFallbackUrl = `/api/tts/gm/${clipId}`;
-    let triedApiFallback = false;
-
-    try {
-      audio.pause();
-    } catch {
-      // Ignore pause error
-    }
-    audio.src = staticUrl;
-    audio.volume = this.volume;
-    this.activeAudioEl = audio;
-
-    // Watchdog in case network or audio decoding hangs
-    this.watchdogTimerId = window.setTimeout(() => {
-      try {
-        audio.pause();
-      } catch {
-        // Ignore pause error
-      }
-      finishAndContinue(60);
-    }, 22000);
-
-    audio.onplay = () => {
-      this.unlockedByGesture = true;
-      this.isSpeakingNow = true;
-      this.refreshStatus();
-    };
-
-    audio.onended = () => {
-      finishAndContinue(100);
-    };
-
-    audio.onerror = () => {
-      if (!triedApiFallback) {
-        triedApiFallback = true;
-        audio.src = apiFallbackUrl;
-        audio.play().catch((err) => {
-          this.handleAudioPlayReject(err, fallbackText, finishAndContinue);
-        });
-        return;
-      }
-      // If both static .wav and API fallback failed, fall back to browser TTS
-      if (fallbackText) {
-        this.playTtsSegment(
-          { kind: 'tts_text', text: fallbackText, rate: 0.95, pitch: 1.0 },
-          finishAndContinue
-        );
-      } else {
-        finishAndContinue(60);
-      }
-    };
-
-    audio.play().catch((err) => {
-      const errName = err instanceof Error ? err.name : String(err);
-      if (errName === 'NotAllowedError') {
+    const callbacks = {
+      onUnlockDetected: () => {
+        if (generation !== this.queueGeneration) return;
+        this.unlockedByGesture = true;
+      },
+      onStart: () => {
+        if (generation !== this.queueGeneration) return;
+        this.isSpeakingNow = true;
+        this.refreshStatus();
+      },
+      onNeedsUnlock: () => {
+        if (generation !== this.queueGeneration) return;
         this.unlockedByGesture = false;
         this.status = 'needs_unlock';
         this.emitStatus();
-        finishAndContinue(60);
-        return;
-      }
-      if (!triedApiFallback) {
-        triedApiFallback = true;
-        audio.src = apiFallbackUrl;
-        audio.play().catch((err2) => {
-          this.handleAudioPlayReject(err2, fallbackText, finishAndContinue);
-        });
-      } else {
-        this.handleAudioPlayReject(err, fallbackText, finishAndContinue);
-      }
-    });
-  }
+      },
+    };
 
-  private handleAudioPlayReject(
-    err: unknown,
-    fallbackText: string,
-    finishAndContinue: (delayMs?: number) => void
-  ) {
-    const errName = err instanceof Error ? err.name : String(err);
-    if (errName === 'NotAllowedError') {
-      this.unlockedByGesture = false;
-      this.status = 'needs_unlock';
-      this.emitStatus();
-      finishAndContinue(60);
-      return;
-    }
-    if (fallbackText && this.isSpeechSynthesisSupported()) {
-      this.playTtsSegment(
-        { kind: 'tts_text', text: fallbackText, rate: 0.95, pitch: 1.0 },
-        finishAndContinue
+    if (item.kind === 'ai_clip' && item.clipId) {
+      const staticUrl = getGmVoiceAudioUrl(item.clipId);
+      const apiFallbackUrl = `/api/tts/gm/${item.clipId}`;
+
+      const result = await audioPlaybackEngine.playAudioUrls(
+        [staticUrl, apiFallbackUrl],
+        callbacks,
+        8000
       );
+
+      if (generation !== this.queueGeneration || result.cancelled) return;
+
+      // Only fall back to device SpeechSynthesis if both static file & API failed (and not blocked by autoplay lock)
+      if (!result.played && !result.needsUnlock && item.text.trim()) {
+        if (!this.selectedVoice) this.initVoice();
+        await audioPlaybackEngine.playSpeechSynthesisFallback(
+          item.text,
+          this.selectedVoice,
+          item.rate,
+          item.pitch,
+          callbacks
+        );
+      }
+    } else if (item.text.trim()) {
+      // Unified audio pipeline: play dynamic Thai callout via /api/tts/speak on the same Web Audio context
+      // to avoid OS audio-session fighting & Chrome SpeechSynthesis GC dropouts.
+      const speakUrl = `/api/tts/speak?text=${encodeURIComponent(item.text.trim())}`;
+      const result = await audioPlaybackEngine.playAudioUrls(
+        [speakUrl],
+        callbacks,
+        5000
+      );
+
+      if (generation !== this.queueGeneration || result.cancelled) return;
+
+      if (!result.played && !result.needsUnlock && this.isSpeechSynthesisSupported()) {
+        if (!this.selectedVoice) this.initVoice();
+        await audioPlaybackEngine.playSpeechSynthesisFallback(
+          item.text,
+          this.selectedVoice,
+          item.rate,
+          item.pitch,
+          callbacks
+        );
+      }
+    }
+
+    if (generation !== this.queueGeneration) return;
+
+    this.isSpeakingNow = false;
+    this.emitStatus();
+
+    const delayMs = this.speechQueue.length > 0 ? 120 : 0;
+    if (delayMs > 0) {
+      this.nextQueueTimerId = window.setTimeout(() => {
+        this.nextQueueTimerId = null;
+        void this.processNextInQueue(generation);
+      }, delayMs);
     } else {
-      finishAndContinue(60);
-    }
-  }
-
-  private playTtsSegment(
-    item: QueueSegment,
-    finishAndContinue: (delayMs?: number) => void
-  ) {
-    if (!item.text.trim()) {
-      finishAndContinue(50);
-      return;
-    }
-
-    if (!this.selectedVoice) {
-      this.initVoice();
-    }
-
-    // If the device has no native Thai speechSynthesis voice (common on iPad/iOS/Android),
-    // play the dynamic callout via /api/tts/speak on our unlocked HTMLAudioElement
-    if (!this.selectedVoice || !this.isSpeechSynthesisSupported()) {
-      const audio = this.getOrCreateSharedAudioElement();
-      if (audio) {
-        try {
-          audio.pause();
-        } catch {
-          // Ignore pause error
-        }
-        audio.src = `/api/tts/speak?text=${encodeURIComponent(item.text.trim())}`;
-        audio.volume = this.volume;
-        this.activeAudioEl = audio;
-        this.watchdogTimerId = window.setTimeout(() => {
-          try {
-            audio.pause();
-          } catch {
-            // Ignore pause error
-          }
-          finishAndContinue(60);
-        }, 12000);
-        audio.onplay = () => {
-          this.unlockedByGesture = true;
-          this.isSpeakingNow = true;
-          this.refreshStatus();
-        };
-        audio.onended = () => finishAndContinue(100);
-        audio.onerror = () => finishAndContinue(60);
-        audio.play().catch(() => finishAndContinue(60));
-        return;
-      }
-      finishAndContinue(50);
-      return;
-    }
-
-    try {
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
-      }
-
-      const utterance = new SpeechSynthesisUtterance(item.text);
-      utterance.lang = 'th-TH';
-      utterance.rate = item.rate;
-      utterance.pitch = item.pitch;
-      utterance.volume = this.volume;
-
-      if (this.selectedVoice) {
-        utterance.voice = this.selectedVoice;
-      }
-
-      utterance.onstart = () => {
-        this.unlockedByGesture = true;
-        this.isSpeakingNow = true;
-        this.refreshStatus();
-      };
-
-      utterance.onend = () => {
-        finishAndContinue(100);
-      };
-
-      utterance.onerror = (event: SpeechSynthesisErrorEvent) => {
-        const errCode = event?.error || '';
-        if (errCode === 'not-allowed' || errCode === 'audio-busy') {
-          this.unlockedByGesture = false;
-          this.status = 'needs_unlock';
-          this.emitStatus();
-        }
-        finishAndContinue(50);
-      };
-
-      const watchdogMs = Math.max(4000, Math.min(18000, item.text.length * 170));
-      this.watchdogTimerId = window.setTimeout(() => {
-        try {
-          if (window.speechSynthesis.speaking) {
-            window.speechSynthesis.cancel();
-          }
-        } catch {
-          // Ignore timeout cancel errors
-        }
-        finishAndContinue(50);
-      }, watchdogMs);
-
-      const isIosDevice =
-        typeof navigator !== 'undefined' &&
-        /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (!isIosDevice) {
-        this.keepAliveTimerId = window.setInterval(() => {
-          try {
-            if (
-              window.speechSynthesis.speaking &&
-              !window.speechSynthesis.paused
-            ) {
-              window.speechSynthesis.pause();
-              window.speechSynthesis.resume();
-            }
-          } catch {
-            // Ignore keep-alive errors
-          }
-        }, 10000);
-      }
-
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      finishAndContinue(50);
+      this.isProcessingQueue = false;
     }
   }
 
@@ -625,9 +414,10 @@ class ThaiGameMasterTTS {
     clipId: string,
     dedupeKey: string,
     dynamicCalloutText?: string,
-    interrupt: boolean = false
+    interrupt: boolean = false,
+    calloutPosition: 'after' | 'before' = 'after'
   ) {
-    this.speakClip(clipId, dedupeKey, dynamicCalloutText, interrupt);
+    this.speakClip(clipId, dedupeKey, dynamicCalloutText, interrupt, calloutPosition);
   }
 
   public testDyingMessageVoice() {
@@ -642,7 +432,7 @@ class ThaiGameMasterTTS {
 
   public speakNightBegins() {
     tableAudio.playSleepChime();
-    this.speakClip('ct_night_begins', 'night_begins');
+    this.speakClip('ct_night_begins', `night_begins_${Date.now()}`, undefined, true);
   }
 
   public speakHourWake(hour: number) {
@@ -667,7 +457,7 @@ class ThaiGameMasterTTS {
 
   public speakMorningWake() {
     tableAudio.playMorningGong();
-    this.speakClip('ct_morning_wake', 'morning_wake');
+    this.speakClip('ct_morning_wake', 'morning_wake', undefined, true);
   }
 
   public testVoice() {
@@ -682,7 +472,7 @@ class ThaiGameMasterTTS {
 
   public speakInsiderMasterWordCheck() {
     tableAudio.playHourChime(2);
-    this.speakClip('ins_master_check', 'insider_master_word_check');
+    this.speakClip('ins_master_check', `insider_master_word_check_${Date.now()}`, undefined, true);
   }
 
   public speakInsiderMasterCloseEyes() {
@@ -702,7 +492,7 @@ class ThaiGameMasterTTS {
 
   public speakInsiderQuizStart() {
     tableAudio.playMorningGong();
-    this.speakClip('ins_quiz_start', 'insider_quiz_start');
+    this.speakClip('ins_quiz_start', 'insider_quiz_start', undefined, true);
   }
 
   public speakInsiderWordGuessed(guesserName: string) {
@@ -710,29 +500,25 @@ class ThaiGameMasterTTS {
     this.speakClip(
       'ins_word_guessed',
       `insider_guessed_${guesserName}`,
-      guesserName ? `ผู้ที่ทายคำถูกคือคุณ ${guesserName}` : undefined
+      guesserName ? `ผู้ที่ทายคำถูกคือคุณ ${guesserName}` : undefined,
+      true
     );
   }
 
   public speakInsiderGeneralVote() {
     tableAudio.playHourChime(5);
-    this.speakClip('ins_general_vote', 'insider_general_vote');
+    this.speakClip('ins_general_vote', 'insider_general_vote', undefined, true);
   }
 
   public speakInsiderTimeoutLoss() {
     tableAudio.playDramaticReveal(false);
-    this.speakClip('ins_timeout_loss', 'insider_timeout_loss');
+    this.speakClip('ins_timeout_loss', 'insider_timeout_loss', undefined, true);
   }
 
   public testInsiderVoice() {
     this.unlockFromUserGesture();
     tableAudio.playHourChime(4);
-    this.speakClip(
-      'ins_test',
-      `test_insider_voice_${Date.now()}`,
-      undefined,
-      true
-    );
+    this.speakClip('ins_test', `test_insider_voice_${Date.now()}`, undefined, true);
   }
 
   // ==========================================================================
@@ -741,18 +527,13 @@ class ThaiGameMasterTTS {
 
   public speakAvalonRoleDeal() {
     tableAudio.playWakeChime(2);
-    this.speakClip('av_role_deal', `avalon_role_deal_${Date.now()}`);
+    this.speakClip('av_role_deal', `avalon_role_deal_${Date.now()}`, undefined, true);
   }
 
   public speakAvalonTabletopNightScript() {
     this.unlockFromUserGesture();
     tableAudio.playSleepChime();
-    this.speakClip(
-      'av_night_script',
-      `avalon_night_script_${Date.now()}`,
-      undefined,
-      true
-    );
+    this.speakClip('av_night_script', `avalon_night_script_${Date.now()}`, undefined, true);
   }
 
   public speakAvalonTeamSelection(
@@ -770,10 +551,7 @@ class ThaiGameMasterTTS {
 
   public speakAvalonTeamVote(questNumber: number) {
     tableAudio.playHourChime(3);
-    this.speakClip(
-      'av_team_vote',
-      `avalon_team_vote_${questNumber}_${Date.now()}`
-    );
+    this.speakClip('av_team_vote', `avalon_team_vote_${questNumber}_${Date.now()}`);
   }
 
   public speakAvalonQuestVote(questNumber: number) {
@@ -805,32 +583,29 @@ class ThaiGameMasterTTS {
 
   public speakAvalonAssassination() {
     tableAudio.playSleepChime();
-    this.speakClip('av_assassination', 'avalon_assassination');
+    this.speakClip('av_assassination', 'avalon_assassination', undefined, true);
   }
 
   public speakAvalonGameOver(winnerTeam: string, assassinated?: boolean) {
     tableAudio.playDramaticReveal(winnerTeam === 'good');
     if (winnerTeam === 'good') {
-      this.speakClip('av_gameover_good', 'avalon_gameover_good');
+      this.speakClip('av_gameover_good', 'avalon_gameover_good', undefined, true);
     } else if (assassinated) {
       this.speakClip(
         'av_gameover_evil_assassin',
-        'avalon_gameover_evil_assassin'
+        'avalon_gameover_evil_assassin',
+        undefined,
+        true
       );
     } else {
-      this.speakClip('av_gameover_evil_quests', 'avalon_gameover_evil');
+      this.speakClip('av_gameover_evil_quests', 'avalon_gameover_evil', undefined, true);
     }
   }
 
   public testAvalonVoice() {
     this.unlockFromUserGesture();
     tableAudio.playWakeChime(3);
-    this.speakClip(
-      'av_test',
-      `test_avalon_voice_${Date.now()}`,
-      undefined,
-      true
-    );
+    this.speakClip('av_test', `test_avalon_voice_${Date.now()}`, undefined, true);
   }
 
   // ==========================================================================
@@ -841,8 +616,9 @@ class ThaiGameMasterTTS {
     tableAudio.playWakeChime(2);
     this.speakClip(
       'uc_deal',
-      `uc_deal_${categoryLabel}`,
-      categoryLabel ? `หมวดหมู่ ${categoryLabel}` : undefined
+      `uc_deal_${categoryLabel}_${Date.now()}`,
+      categoryLabel ? `หมวดหมู่ ${categoryLabel}` : undefined,
+      true
     );
   }
 
@@ -851,13 +627,14 @@ class ThaiGameMasterTTS {
     this.speakClip(
       'uc_speaker_turn',
       `uc_turn_r${round}_${speakerName}`,
-      `รอบที่ ${round} เชิญคุณ ${speakerName}`
+      `รอบที่ ${round} เชิญคุณ ${speakerName}`,
+      true
     );
   }
 
   public speakUndercoverVotePhase(round: number) {
     tableAudio.playMorningGong();
-    this.speakClip('uc_vote_phase', `uc_vote_r${round}`);
+    this.speakClip('uc_vote_phase', `uc_vote_r${round}`, undefined, true);
   }
 
   public speakUndercoverRoundVerdict(
@@ -869,7 +646,8 @@ class ThaiGameMasterTTS {
     this.speakClip(
       'uc_round_verdict',
       `uc_verdict_r${nextRound}_${eliminatedName}`,
-      `ผู้ที่ถูกคัดออกคือคุณ ${eliminatedName} ตัวตนคือ ${roleLabel}`
+      `ผู้ที่ถูกคัดออกคือคุณ ${eliminatedName} ตัวตนคือ ${roleLabel}`,
+      true
     );
   }
 
@@ -878,7 +656,8 @@ class ThaiGameMasterTTS {
     this.speakClip(
       'uc_mrwhite_chance',
       `uc_mrwhite_guess_${playerName}`,
-      playerName ? `คุณ ${playerName} คือมิสเตอร์ไวท์` : undefined
+      playerName ? `คุณ ${playerName} คือมิสเตอร์ไวท์` : undefined,
+      true
     );
   }
 
@@ -896,7 +675,8 @@ class ThaiGameMasterTTS {
     this.speakClip(
       clipId,
       `uc_gameover_${winnerTeam}_${civWord}`,
-      `คำของพลเมืองคือ ${civWord} และคำของสายลับคือ ${spyWord}`
+      `คำของพลเมืองคือ ${civWord} และคำของสายลับคือ ${spyWord}`,
+      true
     );
   }
 
@@ -910,93 +690,126 @@ class ThaiGameMasterTTS {
   // 6. Detective Club (ชมรมนักสืบ) Scripted Moments
   // ==========================================================================
 
-  public speakDetectiveWordEntry(activePlayerName: string, roundNumber: number = 1) {
+  public speakDetectiveWordEntry(
+    activePlayerName: string,
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
+  ) {
     tableAudio.playWakeChime(2);
     this.speakClip(
       'dc_word_entry',
-      `dc_word_entry_r${roundNumber}_${activePlayerName}`,
-      activePlayerName ? `ผู้ตั้งโจทย์รอบนี้คือคุณ ${activePlayerName}` : undefined
+      dedupeKeyOverride || `dc_word_entry_r${roundNumber}_${activePlayerName}`,
+      activePlayerName ? `ผู้ตั้งโจทย์รอบนี้คือคุณ ${activePlayerName}` : undefined,
+      true
     );
   }
 
   public speakDetectiveCardRound(
     cardRound: number,
     currentTurnPlayerName: string,
-    roundNumber: number = 1
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
   ) {
     tableAudio.playWakeChime(cardRound === 1 ? 3 : 4);
     const clipId = cardRound === 1 ? 'dc_card_round_1' : 'dc_card_round_2';
     this.speakClip(
       clipId,
-      `dc_card_round_r${roundNumber}_c${cardRound}_${currentTurnPlayerName}`,
-      currentTurnPlayerName ? `เริ่มที่คุณ ${currentTurnPlayerName}` : undefined
+      dedupeKeyOverride ||
+        `dc_card_round_r${roundNumber}_c${cardRound}_${currentTurnPlayerName}`,
+      currentTurnPlayerName ? `เริ่มที่คุณ ${currentTurnPlayerName}` : undefined,
+      true
     );
   }
 
   public speakDetectivePlayerCardTurn(
     cardRound: number,
     playerName: string,
-    roundNumber: number = 1
+    roundNumber: number = 1,
+    interrupt: boolean = false,
+    dedupeKeyOverride?: string
   ) {
     tableAudio.playHourChime(cardRound === 1 ? 2 : 3);
     this.speakClip(
       'dc_player_card_turn',
-      `dc_player_card_r${roundNumber}_c${cardRound}_${playerName}`,
-      playerName ? `เชิญคุณ ${playerName} วางไพ่ใบที่ ${cardRound}` : undefined
+      dedupeKeyOverride ||
+        `dc_player_card_r${roundNumber}_c${cardRound}_${playerName}`,
+      playerName ? `เชิญคุณ ${playerName} วางไพ่ใบที่ ${cardRound}` : undefined,
+      interrupt
     );
   }
 
   public speakDetectiveDiscussion(
     secretWord: string,
     activePlayerName: string,
-    roundNumber: number = 1
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
   ) {
     tableAudio.playMorningGong();
     this.speakClip(
       'dc_discussion',
-      `dc_discussion_r${roundNumber}_${secretWord}`,
-      `คำศัพท์ลับคือ ${secretWord} เชิญคุณ ${activePlayerName}`
+      dedupeKeyOverride || `dc_discussion_r${roundNumber}_${secretWord}`,
+      `คำศัพท์ลับคือ ${secretWord} เชิญคุณ ${activePlayerName}`,
+      true
     );
   }
 
   public speakDetectiveSpeakerTurn(
     speakerName: string,
     roundNumber: number = 1,
-    speakerIndex: number = 0
+    speakerIndex: number = 0,
+    interrupt: boolean = false,
+    dedupeKeyOverride?: string
   ) {
     tableAudio.playHourChime(3);
     this.speakClip(
       'dc_speaker_turn',
-      `dc_speaker_r${roundNumber}_s${speakerIndex}_${speakerName}`,
-      speakerName ? `เชิญคุณ ${speakerName}` : undefined
+      dedupeKeyOverride ||
+        `dc_speaker_r${roundNumber}_s${speakerIndex}_${speakerName}`,
+      speakerName ? `เชิญคุณ ${speakerName}` : undefined,
+      interrupt
     );
   }
 
-  public speakDetectiveTimeUp(roundNumber: number = 1) {
+  public speakDetectiveTimeUp(
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
+  ) {
     tableAudio.playMorningGong();
     this.speak(
       'หมดเวลาอธิบายไพ่แล้วครับ เชิญโฮสต์กดเปิดโหวตจับผิดได้เลย',
-      `dc_timeup_r${roundNumber}`,
+      dedupeKeyOverride || `dc_timeup_r${roundNumber}`,
       0.98,
-      1.0
+      1.0,
+      true
     );
   }
 
-  public speakDetectiveVoting(roundNumber: number = 1) {
+  public speakDetectiveVoting(
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
+  ) {
     tableAudio.playHourChime(5);
-    this.speakClip('dc_voting', `dc_voting_r${roundNumber}`);
+    this.speakClip(
+      'dc_voting',
+      dedupeKeyOverride || `dc_voting_r${roundNumber}`,
+      undefined,
+      true
+    );
   }
 
   public speakDetectiveScoring(
     caught: boolean,
     conspiratorName: string,
-    roundNumber: number = 1
+    roundNumber: number = 1,
+    dedupeKeyOverride?: string
   ) {
     const clipId = caught ? 'dc_scoring_caught' : 'dc_scoring_escaped';
     this.speakClip(
       clipId,
-      `dc_scoring_r${roundNumber}_${caught ? 'caught' : 'escaped'}_${conspiratorName}`,
-      conspiratorName ? `ผู้สมรู้ร่วมคิดคือคุณ ${conspiratorName}` : undefined
+      dedupeKeyOverride ||
+        `dc_scoring_r${roundNumber}_${caught ? 'caught' : 'escaped'}_${conspiratorName}`,
+      conspiratorName ? `ผู้สมรู้ร่วมคิดคือคุณ ${conspiratorName}` : undefined,
+      true
     );
   }
 

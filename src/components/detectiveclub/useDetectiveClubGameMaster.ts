@@ -1,8 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { tableAudio } from '../../utils/tableAudio';
-import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import {
+  thaiGameMaster,
+  TtsStatusSnapshot,
+} from '../../utils/thaiGameMasterTTS';
 
 export interface UseDetectiveClubGameMasterOptions {
   activeRoom: FirestoreRoom | null;
@@ -14,12 +17,16 @@ export interface UseDetectiveClubGameMasterOptions {
 export interface UseDetectiveClubGameMasterReturn {
   discussionSecondsLeft: number;
   isDiscussionTimeUp: boolean;
+  ttsSnapshot: TtsStatusSnapshot;
+  canReplayNarration: boolean;
+  replayCurrentNarration: () => void;
 }
 
 /**
  * Custom Hook isolating Detective Club synced discussion countdown timer,
- * Thai Game Master voice narration (per-round deduped across card & speaker turns),
- * time-up alert chime, and per-phase celebratory reveal fanfare.
+ * passive user-gesture audio unlock, smooth non-chopping Thai Game Master
+ * voice queue (deduped across phases/turns), on-demand replay, time-up chime,
+ * and per-phase celebratory reveal fanfare.
  */
 export function useDetectiveClubGameMaster({
   activeRoom,
@@ -28,7 +35,11 @@ export function useDetectiveClubGameMaster({
   soundEnabled,
 }: UseDetectiveClubGameMasterOptions): UseDetectiveClubGameMasterReturn {
   const [discussionSecondsLeft, setDiscussionSecondsLeft] = useState<number>(90);
+  const [ttsSnapshot, setTtsSnapshot] = useState<TtsStatusSnapshot>(() =>
+    thaiGameMaster.getStatusSnapshot()
+  );
 
+  const prevRoomIdRef = useRef<string | undefined>(undefined);
   const prevStatusRef = useRef<string | undefined>(undefined);
   const prevRoundNumberRef = useRef<number | undefined>(undefined);
   const prevActivePlayerIdRef = useRef<string | undefined>(undefined);
@@ -43,6 +54,26 @@ export function useDetectiveClubGameMaster({
     activeRoom && currentUid && activeRoom.hostId === currentUid
   );
 
+  // Subscribe to global TTS engine status snapshot
+  useEffect(() => {
+    const unsub = thaiGameMaster.subscribeStatus(setTtsSnapshot);
+    return () => unsub();
+  }, []);
+
+  // Passively unlock Web Audio & HTMLAudio on first user gesture (safe, non-destructive)
+  useEffect(() => {
+    if (!activeRoom || typeof window === 'undefined') return;
+    const handleFirstGesture = () => {
+      thaiGameMaster.unlockFromUserGesture();
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, [activeRoom?.id]);
+
   useEffect(() => {
     thaiGameMaster.setEnabled(soundEnabled);
   }, [soundEnabled]);
@@ -53,9 +84,29 @@ export function useDetectiveClubGameMaster({
     };
   }, []);
 
+  // Reset phase/turn tracking when switching rooms or returning to lobby
+  useEffect(() => {
+    if (
+      !activeRoom ||
+      activeRoom.status === 'lobby' ||
+      activeRoom.id !== prevRoomIdRef.current
+    ) {
+      prevRoomIdRef.current = activeRoom?.id;
+      prevStatusRef.current = activeRoom?.status;
+      prevRoundNumberRef.current = undefined;
+      prevActivePlayerIdRef.current = undefined;
+      prevCardRoundRef.current = undefined;
+      prevTurnIndexRef.current = undefined;
+      prevSpeakerIndexRef.current = undefined;
+      lastTimeUpKeyRef.current = '';
+      lastCelebratedKeyRef.current = '';
+    }
+  }, [activeRoom?.id, activeRoom?.status]);
+
   // Thai Game Master Voice Narration on Phase, Card Round, Player Turn & Speaker Turn Changes (Host only)
   useEffect(() => {
     if (!activeRoom || !soundEnabled || !isHost) return;
+    if (activeRoom.status === 'lobby') return;
 
     const status = activeRoom.status;
     const roundNumber = activeRoom.dcRoundNumber || 1;
@@ -103,10 +154,12 @@ export function useDetectiveClubGameMaster({
           roundNumber
         );
       } else if (turnIndexChanged && currentTurnPlayerId) {
+        // Queue smoothly without cutting off previous player's turn announcement mid-sentence
         thaiGameMaster.speakDetectivePlayerCardTurn(
           cardRound,
           currentTurnPlayerName,
-          roundNumber
+          roundNumber,
+          false
         );
       }
     } else if (status === 'dc_discussion') {
@@ -117,10 +170,12 @@ export function useDetectiveClubGameMaster({
           roundNumber
         );
       } else if (speakerIndexChanged && speakerIndex > 0) {
+        // Queue smoothly without harshly cutting off previous speaker callout
         thaiGameMaster.speakDetectiveSpeakerTurn(
           currentSpeakerName,
           roundNumber,
-          speakerIndex
+          speakerIndex,
+          false
         );
       }
     } else if (status === 'dc_voting' && statusChanged) {
@@ -132,6 +187,7 @@ export function useDetectiveClubGameMaster({
       thaiGameMaster.speakDetectiveScoring(caught, conspiratorName, roundNumber);
     }
   }, [
+    activeRoom?.id,
     activeRoom?.status,
     activeRoom?.dcRoundNumber,
     activeRoom?.dcCardRound,
@@ -272,8 +328,102 @@ export function useDetectiveClubGameMaster({
     soundEnabled,
   ]);
 
+  const canReplayNarration = Boolean(
+    activeRoom &&
+      activeRoom.status !== 'lobby' &&
+      activeRoom.status !== 'dc_match_over'
+  );
+
+  // On-demand unlock & replay of the current phase/turn narration (mirrors Dying Message UX)
+  const replayCurrentNarration = useCallback(() => {
+    thaiGameMaster.unlockFromUserGesture();
+    thaiGameMaster.setEnabled(true);
+
+    if (!activeRoom || activeRoom.status === 'lobby') {
+      thaiGameMaster.testDetectiveVoice();
+      return;
+    }
+
+    const status = activeRoom.status;
+    const roundNumber = activeRoom.dcRoundNumber || 1;
+    const cardRound = activeRoom.dcCardRound || 1;
+    const turnOrderIds = activeRoom.dcTurnOrderIds || [];
+    const turnIndex = activeRoom.dcTurnIndex ?? 0;
+    const speakerIndex = activeRoom.dcSpeakerIndex ?? 0;
+    const activePlayer = players.find(
+      (p) => p.id === activeRoom.dcActivePlayerId
+    );
+    const activePlayerName = activePlayer?.name || 'ผู้ตั้งโจทย์';
+    const currentTurnPlayerName =
+      players.find((p) => p.id === turnOrderIds[turnIndex])?.name ||
+      activePlayerName;
+    const currentSpeakerName =
+      players.find((p) => p.id === turnOrderIds[speakerIndex])?.name ||
+      activePlayerName;
+    const replayKey = `dc_replay_${activeRoom.id}_${status}_${Date.now()}`;
+
+    if (status === 'dc_word_entry') {
+      thaiGameMaster.speakDetectiveWordEntry(
+        activePlayerName,
+        roundNumber,
+        replayKey
+      );
+    } else if (status === 'dc_card_rounds') {
+      if (turnIndex === 0) {
+        thaiGameMaster.speakDetectiveCardRound(
+          cardRound,
+          currentTurnPlayerName,
+          roundNumber,
+          replayKey
+        );
+      } else {
+        thaiGameMaster.speakDetectivePlayerCardTurn(
+          cardRound,
+          currentTurnPlayerName,
+          roundNumber,
+          true,
+          replayKey
+        );
+      }
+    } else if (status === 'dc_discussion') {
+      if (speakerIndex === 0) {
+        thaiGameMaster.speakDetectiveDiscussion(
+          activeRoom.dcSecretWord || '-',
+          activePlayerName,
+          roundNumber,
+          replayKey
+        );
+      } else {
+        thaiGameMaster.speakDetectiveSpeakerTurn(
+          currentSpeakerName,
+          roundNumber,
+          speakerIndex,
+          true,
+          replayKey
+        );
+      }
+    } else if (status === 'dc_voting') {
+      thaiGameMaster.speakDetectiveVoting(roundNumber, replayKey);
+    } else if (status === 'dc_scoring') {
+      const caught = Boolean(activeRoom.dcRoundSummary?.caught);
+      const conspiratorName =
+        activeRoom.dcRoundSummary?.conspiratorName || 'ผู้สมรู้ร่วมคิด';
+      thaiGameMaster.speakDetectiveScoring(
+        caught,
+        conspiratorName,
+        roundNumber,
+        replayKey
+      );
+    } else {
+      thaiGameMaster.testDetectiveVoice();
+    }
+  }, [activeRoom, players]);
+
   return {
     discussionSecondsLeft,
     isDiscussionTimeUp,
+    ttsSnapshot,
+    canReplayNarration,
+    replayCurrentNarration,
   };
 }

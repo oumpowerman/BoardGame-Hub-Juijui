@@ -18,6 +18,8 @@ export interface BoardGame {
     | 'hues-cues'
     | 'dying-message'
     | 'doraemon'
+    | 'saboteur'
+    | 'dead-last'
     | 'werewolf-night'
     | 'catan-frontier';
   titleTh: string;

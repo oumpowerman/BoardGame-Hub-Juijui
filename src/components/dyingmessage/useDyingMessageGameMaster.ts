@@ -41,6 +41,7 @@ function getDyingMessagePhaseNarration(room: FirestoreRoom | null): {
   chime: ChimeType;
   clipId?: string;
   dynamicCallout?: string;
+  calloutPosition?: 'after' | 'before';
 } {
   if (!room) {
     return { phaseTitle: '', script: '', chime: 'none' };
@@ -72,13 +73,24 @@ function getDyingMessagePhaseNarration(room: FirestoreRoom | null): {
         chime: 'sleep',
         clipId: 'dm_night_kill',
       };
-    case 'dm_victim_clue':
+    case 'dm_victim_clue': {
+      const victimName = room.dmVictimName?.trim();
+      const victimCallout = victimName
+        ? round === 1
+          ? `ผู้เคราะห์ร้ายคืนนี้คือคุณ ${victimName} ขอเชิญลืมตาได้เลย`
+          : `คืนที่ ${round} ผู้ตายคือคุณ ${victimName} ขอเชิญลืมตาได้เลย`
+        : undefined;
       return {
         phaseTitle: `คืนที่ ${round} · ทิ้งเบาะแสมรณะ`,
-        script: `คืนที่ ${round} ผู้ตายโปรดเลือกการ์ดเบาะแสมรณะจริงหนึ่งใบที่สื่อถึงตัวฆาตกร และฆาตกรโปรดเลือกการ์ดเบาะแสปลอมสองใบเพื่อตบตาชาวบ้าน`,
+        script: victimName
+          ? `${victimCallout} — ผู้ตายโปรดเลือกการ์ดเบาะแสมรณะจริงหนึ่งใบที่สื่อถึงตัวฆาตกร และฆาตกรโปรดเลือกการ์ดเบาะแสปลอมสองใบเพื่อตบตาชาวบ้าน`
+          : `คืนที่ ${round} ผู้ตายโปรดเลือกการ์ดเบาะแสมรณะจริงหนึ่งใบที่สื่อถึงตัวฆาตกร และฆาตกรโปรดเลือกการ์ดเบาะแสปลอมสองใบเพื่อตบตาชาวบ้าน`,
         chime: 'wake',
         clipId: 'dm_victim_clue',
+        dynamicCallout: victimCallout,
+        calloutPosition: 'before',
       };
+    }
     case 'dm_special_roles':
       return {
         phaseTitle: `คืนที่ ${round} · ตำรวจสายสืบ`,
@@ -87,13 +99,16 @@ function getDyingMessagePhaseNarration(room: FirestoreRoom | null): {
         chime: 'dice',
         clipId: 'dm_special_roles',
       };
-    case 'dm_day_discussion':
-      if (room.dmDoctorSkillUsed) {
+    case 'dm_day_discussion': {
+      const currentRoundEvidence = room.dmEvidenceRounds?.find(
+        (r) => r.roundNumber === round
+      );
+      if (currentRoundEvidence?.eliminatedFakeCardId) {
         return {
           phaseTitle: `กลางวันรอบที่ ${round} · หมอชันสูตร`,
           script:
             'หมอชันสูตรได้ใช้ความสามารถพิเศษ ตัดการ์ดเบาะแสปลอมบนกระดานออกไปหนึ่งใบแล้ว!',
-          chime: 'morning',
+          chime: 'wake',
           clipId: 'dm_day_doctor_skill',
         };
       }
@@ -104,6 +119,7 @@ function getDyingMessagePhaseNarration(room: FirestoreRoom | null): {
         chime: 'morning',
         clipId: 'dm_day_discussion',
       };
+    }
     case 'dm_voting':
       return {
         phaseTitle: `รอบที่ ${round} · โหวตชี้ตัว`,
@@ -221,6 +237,7 @@ export function useDyingMessageGameMaster({
     chime: currentPhaseChime,
     clipId: currentPhaseClipId,
     dynamicCallout: currentDynamicCallout,
+    calloutPosition: currentCalloutPosition,
   } = getDyingMessagePhaseNarration(activeRoom);
 
   // 0. Subscribe to global TTS status & passively unlock audio on first user gesture
@@ -257,6 +274,7 @@ export function useDyingMessageGameMaster({
     }
 
     setDebateSecondsLeft(activeRoom.dmDebateDurationSeconds || 180);
+    let failoverTimerId: number | null = null;
     const interval = window.setInterval(() => {
       setDebateSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -268,7 +286,7 @@ export function useDyingMessageGameMaster({
           if (isPrimaryActive) {
             startDyingMessageVoting(activeRoom.id);
           } else {
-            window.setTimeout(() => {
+            failoverTimerId = window.setTimeout(() => {
               startDyingMessageVoting(activeRoom.id);
             }, 2200);
           }
@@ -278,7 +296,12 @@ export function useDyingMessageGameMaster({
       });
     }, 1000);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (failoverTimerId !== null) {
+        window.clearTimeout(failoverTimerId);
+      }
+    };
   }, [
     activeRoom?.id,
     activeRoom?.status,
@@ -304,9 +327,13 @@ export function useDyingMessageGameMaster({
     if (!shouldSpeakOnThisDevice || !currentGmScript) return;
 
     const round = activeRoom.dmRoundNumber || 1;
-    const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}_${Boolean(
-      activeRoom.dmDoctorSkillUsed
-    )}`;
+    const currentRoundEvidence = activeRoom.dmEvidenceRounds?.find(
+      (r) => r.roundNumber === round
+    );
+    const doctorEliminatedThisRound = Boolean(
+      currentRoundEvidence?.eliminatedFakeCardId
+    );
+    const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}_${doctorEliminatedThisRound}`;
 
     if (lastAnnouncedKeyRef.current === phaseKey) return;
     lastAnnouncedKeyRef.current = phaseKey;
@@ -316,16 +343,20 @@ export function useDyingMessageGameMaster({
       thaiGameMaster.speakDyingMessagePhase(
         currentPhaseClipId,
         phaseKey,
-        currentDynamicCallout
+        currentDynamicCallout,
+        true,
+        currentCalloutPosition
       );
     } else {
-      thaiGameMaster.speak(currentGmScript, phaseKey);
+      thaiGameMaster.speak(currentGmScript, phaseKey, 0.95, 1.0, true);
     }
   }, [
     activeRoom?.id,
     activeRoom?.status,
     activeRoom?.dmRoundNumber,
     activeRoom?.dmDoctorSkillUsed,
+    activeRoom?.dmEvidenceRounds,
+    activeRoom?.dmVictimName,
     activeRoom?.winnerTeam,
     activeRoom?.dmKillerName,
     activeRoom?.dmLastEliminatedName,
@@ -334,6 +365,7 @@ export function useDyingMessageGameMaster({
     currentPhaseChime,
     currentPhaseClipId,
     currentDynamicCallout,
+    currentCalloutPosition,
   ]);
 
   // 3. Automated Bot AI Controller (Runs on Host/iPad immediately, or any active client as fallback)
@@ -400,7 +432,7 @@ export function useDyingMessageGameMaster({
           if (pickedCard) {
             submitVictimRealEvidenceCard(activeRoom.id, victim.id, pickedCard);
           }
-        }, 1600);
+        }, 1600 + failoverOffsetMs);
         timers.push(t1);
       }
 
@@ -417,7 +449,7 @@ export function useDyingMessageGameMaster({
             killer.id,
             hand.slice(0, 2)
           );
-        }, 2100);
+        }, 2100 + failoverOffsetMs);
         timers.push(t2);
       }
 
@@ -437,7 +469,7 @@ export function useDyingMessageGameMaster({
         const timer = window.setTimeout(() => {
           const target = suspects[Math.floor(Math.random() * suspects.length)];
           submitDetectiveInspection(activeRoom.id, detective.id, target.id);
-        }, 1800);
+        }, 1800 + failoverOffsetMs);
         return () => window.clearTimeout(timer);
       }
     }
@@ -466,7 +498,7 @@ export function useDyingMessageGameMaster({
                 await castDyingMessageVote(activeRoom.id, picked.id, bot.id);
               }
             }
-          }, 1500);
+          }, 1500 + failoverOffsetMs);
           return () => window.clearTimeout(timer);
         }
       }
@@ -504,7 +536,8 @@ export function useDyingMessageGameMaster({
         currentPhaseClipId,
         replayKey,
         currentDynamicCallout,
-        true
+        true,
+        currentCalloutPosition
       );
     } else if (currentGmScript) {
       thaiGameMaster.speak(currentGmScript, replayKey, 0.95, 1.0, true);
@@ -515,6 +548,7 @@ export function useDyingMessageGameMaster({
     currentPhaseChime,
     currentPhaseClipId,
     currentDynamicCallout,
+    currentCalloutPosition,
     currentGmScript,
   ]);
 

@@ -82,16 +82,26 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
   const isDoctor = myPlayer?.role === 'dm_doctor';
   const isCurrentVictim = room.dmVictimId === currentUid;
   const killerPlayer = players.find((p) => p.id === room.dmKillerId);
+  const myCandidateCards = myPlayer?.dmCandidateCards || [];
+  const candidateCardsKey = myCandidateCards.join(',');
+
+  // Reset local card picks & role peek whenever round, phase, or dealt hand changes
+  useEffect(() => {
+    setSelectedVictimCard('');
+    setSelectedKillerCards([]);
+    setIsPeekingRole(false);
+  }, [room.id, room.status, room.dmRoundNumber, candidateCardsKey]);
 
   const toggleKillerFakeCard = (cardId: string) => {
     setSelectedKillerCards((prev) => {
-      if (prev.includes(cardId)) {
-        return prev.filter((id) => id !== cardId);
+      const validPrev = prev.filter((id) => myCandidateCards.includes(id));
+      if (validPrev.includes(cardId)) {
+        return validPrev.filter((id) => id !== cardId);
       }
-      if (prev.length >= 2) {
-        return [prev[1], cardId];
+      if (validPrev.length >= 2) {
+        return [validPrev[1], cardId];
       }
-      return [...prev, cardId];
+      return [...validPrev, cardId];
     });
   };
 
@@ -134,12 +144,9 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
           </p>
         </div>
 
-        {/* Tap or Hold to Peek Role Card */}
+        {/* Tap to Peek Role Card */}
         <div
           onClick={() => setIsPeekingRole((prev) => !prev)}
-          onMouseDown={() => setIsPeekingRole(true)}
-          onMouseUp={() => setIsPeekingRole(false)}
-          onMouseLeave={() => setIsPeekingRole(false)}
           className={`p-6 rounded-3xl border-2 transition-all select-none cursor-pointer ${
             isPeekingRole
               ? `${myRoleInfo.badgeBg} ${myRoleInfo.badgeBorder}`
@@ -168,7 +175,7 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                 แตะที่นี่เพื่อเปิดดูการ์ดบทบาทลับของคุณ
               </div>
               <div className="text-xs text-slate-500">
-                (แตะซ้ำหรือปล่อยนิ้วเพื่อปิดซ่อน)
+                (แตะอีกครั้งเพื่อปิดซ่อน)
               </div>
             </div>
           )}
@@ -305,7 +312,10 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
     const killerSubmitted = (myPlayer?.dmSelectedCardIds?.length || 0) >= 2;
 
     if (isCurrentVictim) {
-      const candidateIds = myPlayer?.dmCandidateCards || [];
+      const candidateIds = myCandidateCards;
+      const validSelectedVictimCard = candidateIds.includes(selectedVictimCard)
+        ? selectedVictimCard
+        : '';
       return (
         <div className="max-w-lg mx-auto bg-white border-2 border-purple-300 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 flex items-center gap-3.5">
@@ -340,13 +350,17 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center text-emerald-900 text-xs sm:text-sm font-extrabold">
               ✓ ส่งเบาะแสมรณะเรียบร้อย! รอฆาตกรเลือกหลักฐานปลอมสักครู่...
             </div>
+          ) : candidateIds.length === 0 ? (
+            <div className="p-5 rounded-2xl bg-purple-50 border border-purple-200 text-center text-purple-900 text-xs sm:text-sm font-bold">
+              กำลังแจกการ์ดเบาะแส 6 ใบให้คุณสักครู่...
+            </div>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {candidateIds.map((cId) => {
                   const card = getDyingMessageCardById(cId);
                   if (!card) return null;
-                  const isPicked = selectedVictimCard === cId;
+                  const isPicked = validSelectedVictimCard === cId;
                   return (
                     <button
                       key={cId}
@@ -374,11 +388,13 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
 
               <button
                 type="button"
-                disabled={!selectedVictimCard || isLoading}
-                onClick={() => onSubmitVictimRealClue(selectedVictimCard)}
+                disabled={!validSelectedVictimCard || isLoading}
+                onClick={() => onSubmitVictimRealClue(validSelectedVictimCard)}
                 className="w-full py-3.5 px-5 rounded-2xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-extrabold text-sm cursor-pointer transition-all"
               >
-                ยืนยันส่งการ์ดเบาะแสมรณะใบนี้ (1 ใบ)
+                {isLoading
+                  ? 'กำลังส่งการ์ดเบาะแสมรณะ...'
+                  : 'ยืนยันส่งการ์ดเบาะแสมรณะใบนี้ (1 ใบ)'}
               </button>
             </>
           )}
@@ -387,7 +403,10 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
     }
 
     if (isKiller) {
-      const candidateIds = myPlayer?.dmCandidateCards || [];
+      const candidateIds = myCandidateCards;
+      const validSelectedKillerCards = selectedKillerCards.filter((id) =>
+        candidateIds.includes(id)
+      );
       return (
         <div className="max-w-lg mx-auto bg-white border-2 border-rose-300 rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="space-y-1 text-center">
@@ -395,7 +414,7 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
               🗡️ สร้างหลักฐานเท็จตบตาชาวบ้าน
             </span>
             <h3 className="text-base sm:text-lg font-black text-slate-900 pt-1">
-              เลือกการ์ดเบาะแสปลอม 2 ใบ ({selectedKillerCards.length}/2)
+              เลือกการ์ดเบาะแสปลอม 2 ใบ ({validSelectedKillerCards.length}/2)
             </h3>
             <p className="text-xs text-slate-500">
               เลือกการ์ดที่ชี้เป้าไปหาเพื่อนคนอื่นในวง เพื่อเบี่ยงประเด็นไม่ให้คนสงสัยคุณ!
@@ -406,13 +425,17 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
             <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-center text-emerald-900 text-xs sm:text-sm font-extrabold">
               ✓ ใส่การ์ดหลักฐานปลอมครบ 2 ใบแล้ว! รอผู้ตายเลือกการ์ดสักครู่...
             </div>
+          ) : candidateIds.length === 0 ? (
+            <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-center text-rose-900 text-xs sm:text-sm font-bold">
+              กำลังแจกการ์ดหลักฐานปลอม 6 ใบให้คุณสักครู่...
+            </div>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {candidateIds.map((cId) => {
                   const card = getDyingMessageCardById(cId);
                   if (!card) return null;
-                  const isPicked = selectedKillerCards.includes(cId);
+                  const isPicked = validSelectedKillerCards.includes(cId);
                   return (
                     <button
                       key={cId}
@@ -440,11 +463,13 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
 
               <button
                 type="button"
-                disabled={selectedKillerCards.length !== 2 || isLoading}
-                onClick={() => onSubmitKillerFakeClues(selectedKillerCards)}
+                disabled={validSelectedKillerCards.length !== 2 || isLoading}
+                onClick={() => onSubmitKillerFakeClues(validSelectedKillerCards)}
                 className="w-full py-3.5 px-5 rounded-2xl bg-rose-500 hover:bg-rose-600 disabled:opacity-50 text-white font-extrabold text-sm cursor-pointer transition-all"
               >
-                ยืนยันส่งการ์ดเบาะแสปลอม 2 ใบ
+                {isLoading
+                  ? 'กำลังส่งการ์ดเบาะแสปลอม...'
+                  : 'ยืนยันส่งการ์ดเบาะแสปลอม 2 ใบ'}
               </button>
             </>
           )}
@@ -744,22 +769,18 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
         <div className="rounded-3xl bg-white border border-amber-200 p-3.5 space-y-2.5 shadow-2xs">
           <button
             type="button"
-            onMouseDown={() => setIsPeekingRole(true)}
-            onMouseUp={() => setIsPeekingRole(false)}
-            onMouseLeave={() => setIsPeekingRole(false)}
-            onTouchStart={() => setIsPeekingRole(true)}
-            onTouchEnd={() => setIsPeekingRole(false)}
+            onClick={() => setIsPeekingRole((prev) => !prev)}
             className="w-full py-2.5 px-4 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 select-none cursor-pointer"
           >
             {isPeekingRole ? (
               <>
                 <EyeOff className="w-4 h-4 text-amber-700" />
-                <span>ปล่อยนิ้วเพื่อซ่อนความลับ</span>
+                <span>แตะอีกครั้งเพื่อซ่อนความลับ</span>
               </>
             ) : (
               <>
                 <Eye className="w-4 h-4 text-amber-700" />
-                <span>กดค้างเพื่อแอบดูบทบาท / ผลส่องส่วนตัว</span>
+                <span>แตะเพื่อแอบดูบทบาท / ผลส่องส่วนตัว</span>
                 {myPlayer?.role === 'dm_detective' &&
                   myPlayer.dmInspectedTargetName && (
                     <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black animate-pulse">
@@ -839,7 +860,13 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                   }`}
                 >
                   <div className="text-3xl mb-1">{card.emoji}</div>
-                  <div className="text-sm font-black text-slate-900">
+                  <div
+                    className={`text-sm font-black ${
+                      isEliminated
+                        ? 'text-slate-400 line-through'
+                        : 'text-slate-900'
+                    }`}
+                  >
                     {card.titleTh}
                   </div>
                   <div className="text-xs text-slate-600">{card.subtitleTh}</div>

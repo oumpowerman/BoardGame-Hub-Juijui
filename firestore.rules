@@ -73,7 +73,7 @@ service cloud.firestore {
       return data.roomCode is string &&
              data.roomCode.size() == 4 &&
              data.roomCode.matches('^[0-9A-Z]{4}$') &&
-             data.gameId in ['cheese-thief', 'insider', 'undercover', 'detective-club', 'avalon', 'hues-cues', 'dying-message', 'doraemon'] &&
+             data.gameId in ['cheese-thief', 'insider', 'undercover', 'detective-club', 'avalon', 'hues-cues', 'dying-message', 'doraemon', 'saboteur', 'dead-last'] &&
              data.hostId is string &&
              data.hostId.size() <= 128 &&
              data.status in [
@@ -123,9 +123,24 @@ service cloud.firestore {
                'dm_game_over',
                'doraemon_setup',
                'doraemon_playing',
-               'doraemon_game_over'
+               'doraemon_game_over',
+               'saboteur_role_deal',
+               'saboteur_playing',
+               'saboteur_round_end',
+               'saboteur_game_over',
+               'dl_collusion',
+               'dl_vote_reveal',
+               'dl_ambush_revenge',
+               'dl_showdown',
+               'dl_round_end',
+               'dl_game_over'
              ] &&
              (!('dmSpeakerMode' in data) || data.dmSpeakerMode in ['ipad', 'host']) &&
+             (!('sabSpeakerMode' in data) || data.sabSpeakerMode in ['ipad', 'host']) &&
+             (!('dlSpeakerMode' in data) || data.dlSpeakerMode in ['ipad', 'host']) &&
+             (!('sabEnableBoss' in data) || data.sabEnableBoss is bool) &&
+             (!('sabEnableProfiteer' in data) || data.sabEnableProfiteer is bool) &&
+             (!('sabEnableGeologist' in data) || data.sabEnableGeologist is bool) &&
              (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64)) &&
              (!('ttlExpireAt' in data) || data.ttlExpireAt is timestamp);
     }

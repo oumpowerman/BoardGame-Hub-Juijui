@@ -1,5 +1,13 @@
 import React from 'react';
-import { Volume2, VolumeX, QrCode, LogOut, Sparkles } from 'lucide-react';
+import {
+  Volume2,
+  VolumeX,
+  QrCode,
+  LogOut,
+  Sparkles,
+  RotateCcw,
+} from 'lucide-react';
+import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 
 export interface DetectiveClubActiveRoomHeaderProps {
   roomCode: string;
@@ -7,8 +15,11 @@ export interface DetectiveClubActiveRoomHeaderProps {
   hostName: string;
   isHost: boolean;
   soundEnabled: boolean;
+  ttsSnapshot?: TtsStatusSnapshot;
+  canReplayNarration?: boolean;
   onToggleSound: () => void;
   onTestVoice?: () => void;
+  onReplayNarration?: () => void;
   onOpenShareModal: () => void;
   onLeaveRoom: () => void;
 }
@@ -21,11 +32,17 @@ export const DetectiveClubActiveRoomHeader: React.FC<
   hostName,
   isHost,
   soundEnabled,
+  ttsSnapshot,
+  canReplayNarration = false,
   onToggleSound,
   onTestVoice,
+  onReplayNarration,
   onOpenShareModal,
   onLeaveRoom,
 }) => {
+  const needsAudioUnlock =
+    isHost && soundEnabled && Boolean(ttsSnapshot && !ttsSnapshot.isUnlocked);
+
   return (
     <div className="space-y-3.5 pb-4 border-b border-amber-200/70">
       <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -47,6 +64,18 @@ export const DetectiveClubActiveRoomHeader: React.FC<
         </div>
       </div>
 
+      {/* One-Tap Audio Unlock Banner for iOS/Mobile Hosts when browser blocks autoplay */}
+      {needsAudioUnlock && onReplayNarration && (
+        <button
+          type="button"
+          onClick={onReplayNarration}
+          className="w-full py-2.5 px-3.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <Volume2 className="w-4 h-4 text-amber-700 shrink-0 animate-pulse" />
+          <span>แตะเพื่อปลดล็อกเสียงพากย์ GM บนอุปกรณ์นี้</span>
+        </button>
+      )}
+
       <div
         className={`grid gap-2 w-full ${
           isHost && onTestVoice
@@ -56,18 +85,34 @@ export const DetectiveClubActiveRoomHeader: React.FC<
       >
         {isHost && onTestVoice ? (
           <>
-            <button
-              type="button"
-              onClick={onTestVoice}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 transition-colors cursor-pointer whitespace-nowrap truncate"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span className="truncate">ทดสอบเสียง GM</span>
-            </button>
+            {canReplayNarration && onReplayNarration ? (
+              <button
+                type="button"
+                onClick={onReplayNarration}
+                aria-label="พากย์เสียง GM ซ้ำในเฟสปัจจุบัน"
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 transition-colors cursor-pointer whitespace-nowrap truncate"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="truncate">
+                  {ttsSnapshot?.isSpeaking ? 'กำลังพากย์...' : 'พากย์ซ้ำ'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onTestVoice}
+                aria-label="ทดสอบเสียง GM"
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 transition-colors cursor-pointer whitespace-nowrap truncate"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="truncate">ทดสอบเสียง GM</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onToggleSound}
+              aria-label={soundEnabled ? 'ปิดเสียง GM' : 'เปิดเสียง GM'}
               className={`w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs border transition-colors cursor-pointer whitespace-nowrap truncate ${
                 soundEnabled
                   ? 'bg-amber-50 border-amber-300 text-amber-950 font-extrabold'

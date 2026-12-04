@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { AVALON_QUEST_MATRIX } from '../../data/avalonRules';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import { tableAudio } from '../../utils/tableAudio';
 
 export function useAvalonGameMaster(
   room?: FirestoreRoom | null,
@@ -10,7 +11,6 @@ export function useAvalonGameMaster(
   currentUid?: string
 ) {
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const prevStatusRef = useRef<string | undefined>(undefined);
   const prevLeaderKeyRef = useRef<string>('');
   const prevQuestResultsLenRef = useRef<number>(0);
@@ -28,39 +28,9 @@ export function useAvalonGameMaster(
     };
   }, []);
 
-  const initAudio = () => {
-    if (!audioCtxRef.current && typeof window !== 'undefined') {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        audioCtxRef.current = new AudioCtx();
-      }
-    }
-  };
-
   const playTone = (freq: number, duration: number, type: OscillatorType = 'sine') => {
     if (!soundEnabled) return;
-    try {
-      initAudio();
-      if (!audioCtxRef.current) return;
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume();
-      }
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      gain.gain.setValueAtTime(0.12, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
-    } catch {
-      // Audio fallback
-    }
+    tableAudio.playTone(freq, duration, type);
   };
 
   const playChime = () => {

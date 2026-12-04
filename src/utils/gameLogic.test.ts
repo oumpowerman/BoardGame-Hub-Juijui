@@ -102,6 +102,8 @@ test('ELO delta and leaderboard update sort players accurately', () => {
         'hues-cues': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         'dying-message': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
       },
     },
     {
@@ -127,6 +129,8 @@ test('ELO delta and leaderboard update sort players accurately', () => {
         'hues-cues': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         'dying-message': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
       },
     },
   ];

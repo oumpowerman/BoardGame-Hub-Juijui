@@ -16,6 +16,7 @@ export function useUndercoverGameMaster({
   soundEnabled,
 }: UseUndercoverGameMasterOptions) {
   const lastPhaseAnnouncedRef = useRef<string>('');
+  const lastSpeakerAnnouncedRef = useRef<string>('');
   const isHost = Boolean(
     currentRoom && currentUid && currentRoom.hostId === currentUid
   );
@@ -35,6 +36,7 @@ export function useUndercoverGameMaster({
     if (!currentRoom || !soundEnabled || !isHost) return;
     if (currentRoom.status === 'lobby') {
       lastPhaseAnnouncedRef.current = '';
+      lastSpeakerAnnouncedRef.current = '';
       return;
     }
 
@@ -97,24 +99,27 @@ export function useUndercoverGameMaster({
 
   // Speaker Turn Callout during Clue Phase (Host only)
   useEffect(() => {
-    if (
-      !currentRoom ||
-      !soundEnabled ||
-      !isHost ||
-      currentRoom.status !== 'undercover_clue' ||
-      !currentRoom.undercoverTurnPlayerId
-    ) {
+    if (!currentRoom || currentRoom.status !== 'undercover_clue') {
+      lastSpeakerAnnouncedRef.current = '';
       return;
     }
+    if (!soundEnabled || !isHost || !currentRoom.undercoverTurnPlayerId) {
+      return;
+    }
+
+    const round = currentRoom.undercoverRoundNumber || 1;
+    const speakerKey = `${currentRoom.id}_r${round}_${currentRoom.undercoverTurnPlayerId}`;
+    if (lastSpeakerAnnouncedRef.current === speakerKey) return;
 
     const speaker = players.find(
       (p) => p.id === currentRoom.undercoverTurnPlayerId
     );
     if (!speaker) return;
 
-    const round = currentRoom.undercoverRoundNumber || 1;
+    lastSpeakerAnnouncedRef.current = speakerKey;
     thaiGameMaster.speakUndercoverSpeakerTurn(round, speaker.name);
   }, [
+    currentRoom?.id,
     currentRoom?.status,
     currentRoom?.undercoverTurnPlayerId,
     currentRoom?.undercoverRoundNumber,

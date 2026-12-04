@@ -1,242 +1,545 @@
-// Synthesized Web Audio API sound effects for in-person tabletop gaming
+// Synthesized Web Audio API sound effects & shared AudioContext manager for in-person tabletop gaming
+
+type NavigatorWithAudioSession = Navigator & {
+  audioSession?: {
+    type: string;
+  };
+};
+
 class TableAudioSynthesizer {
   private ctx: AudioContext | null = null;
+  private isPrimed: boolean = false;
 
-  private getContext(): AudioContext | null {
+  private getAudioContextCtor(): typeof AudioContext | null {
     if (typeof window === 'undefined') return null;
+    return (
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext ||
+      null
+    );
+  }
+
+  public getSharedContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.ctx = null;
+      this.isPrimed = false;
+    }
+
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx = this.getAudioContextCtor();
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
+        try {
+          this.ctx = new AudioCtx();
+        } catch {
+          return null;
+        }
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+
+    if (this.ctx && this.ctx.state !== 'running') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
+  /**
+   * Ensures the shared AudioContext is running before scheduling audio.
+   * Times out safely if the browser has not yet received a user gesture.
+   */
+  public async ensureRunning(timeoutMs: number = 350): Promise<AudioContext | null> {
+    const ctx = this.getSharedContext();
+    if (!ctx) return null;
+    if (ctx.state === 'running') return ctx;
+
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } catch {
+      // Ignore resume error
+    }
+
+    return (ctx.state as AudioContextState) === 'running' ? ctx : null;
+  }
+
   public unlockAudio(): boolean {
-    const ctx = this.getContext();
+    // Enable playback audio session on iOS 17+ Safari so audio still plays cleanly even with Silent switch toggled
+    if (typeof navigator !== 'undefined') {
+      try {
+        const nav = navigator as NavigatorWithAudioSession;
+        if (nav.audioSession && nav.audioSession.type !== 'playback') {
+          nav.audioSession.type = 'playback';
+        }
+      } catch {
+        // Ignore unsupported audioSession error
+      }
+    }
+
+    const ctx = this.getSharedContext();
     if (!ctx) return false;
     try {
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
+      if (ctx.state !== 'running') {
+        void ctx.resume().catch(() => {});
       }
-      const buffer = ctx.createBuffer(1, 1, 22050);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(ctx.destination);
-      source.start(0);
+      if (!this.isPrimed) {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+        this.isPrimed = true;
+      }
     } catch {
       // Ignore silent prime errors
     }
     return ctx.state === 'running';
   }
 
-  // Play dice roll rattle sound
-  playDiceRoll() {
-    const ctx = this.getContext();
+  private withActiveContext(fn: (ctx: AudioContext) => void) {
+    const ctx = this.getSharedContext();
     if (!ctx) return;
 
-    for (let i = 0; i < 4; i++) {
-      setTimeout(() => {
+    if (ctx.state === 'running') {
+      fn(ctx);
+      return;
+    }
+
+    // Resume first so notes aren't scheduled while suspended/interrupted
+    ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === 'running') {
+          fn(ctx);
+        }
+      })
+      .catch(() => {});
+  }
+
+  private scheduleTone(
+    ctx: AudioContext,
+    options: {
+      type: OscillatorType;
+      freqStart: number;
+      freqEnd?: number;
+      delaySec: number;
+      durationSec: number;
+      gainStart: number;
+    }
+  ) {
+    try {
+      const startAt = ctx.currentTime + Math.max(0, options.delaySec);
+      const stopAt = startAt + Math.max(0.02, options.durationSec);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = options.type;
+      osc.frequency.setValueAtTime(options.freqStart, startAt);
+      if (options.freqEnd !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(
+          Math.max(1, options.freqEnd),
+          stopAt
+        );
+      }
+
+      gain.gain.setValueAtTime(Math.max(0.001, options.gainStart), startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, stopAt);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.onended = () => {
         try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(220 + Math.random() * 280, ctx.currentTime);
-          gain.gain.setValueAtTime(0.12, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.08);
-        } catch {}
-      }, i * 60);
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+      };
+
+      osc.start(startAt);
+      osc.stop(stopAt + 0.01);
+    } catch {
+      // Ignore Web Audio scheduling errors
     }
   }
 
-  // Play night hour transition chime (wake up call - bright crystal bell C5 -> G5)
-  playWakeChime(hour: number = 1) {
-    const ctx = this.getContext();
-    if (!ctx) return;
+  // Play custom pure tone (reusable across games like Avalon without creating extra AudioContexts)
+  public playTone(
+    freq: number,
+    durationSec: number,
+    type: OscillatorType = 'sine',
+    delaySec: number = 0,
+    gainStart: number = 0.12
+  ) {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type,
+        freqStart: freq,
+        delaySec,
+        durationSec,
+        gainStart,
+      });
+    });
+  }
 
-    const baseFreq = 523.25 + (hour - 1) * 20; // C5 base with subtle hour pitch
-    const notes = [baseFreq, baseFreq * 1.5]; // Perfect 5th chime (C -> G)
-    notes.forEach((freq, idx) => {
-      setTimeout(() => {
-        try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          gain.gain.setValueAtTime(0.22, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.1);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 1.1);
-        } catch {}
-      }, idx * 160);
+  // Play dice roll rattle sound
+  public playDiceRoll() {
+    this.withActiveContext((ctx) => {
+      for (let i = 0; i < 4; i++) {
+        this.scheduleTone(ctx, {
+          type: 'triangle',
+          freqStart: 220 + Math.random() * 280,
+          delaySec: i * 0.06,
+          durationSec: 0.08,
+          gainStart: 0.12,
+        });
+      }
+    });
+  }
+
+  // Play night hour transition chime (wake up call - bright crystal bell C5 -> G5)
+  public playWakeChime(hour: number = 1) {
+    this.withActiveContext((ctx) => {
+      const baseFreq = 523.25 + (hour - 1) * 20; // C5 base with subtle hour pitch
+      const notes = [baseFreq, baseFreq * 1.5]; // Perfect 5th chime (C -> G)
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sine',
+          freqStart: freq,
+          delaySec: idx * 0.16,
+          durationSec: 1.1,
+          gainStart: 0.22,
+        });
+      });
     });
   }
 
   // Alias for backward compatibility
-  playHourChime(hour: number) {
+  public playHourChime(hour: number) {
     this.playWakeChime(hour);
   }
 
   // Play night hour bedtime chime (gentle descending lullaby gong: G4 -> E4 -> C4)
-  playSleepChime() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    const notes = [392.0, 329.63, 261.63]; // G4 -> E4 -> C4
-    notes.forEach((freq, idx) => {
-      setTimeout(() => {
-        try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'triangle'; // warmer, softer bedtime tone
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          gain.gain.setValueAtTime(0.2, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.4);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 1.4);
-        } catch {}
-      }, idx * 180);
+  public playSleepChime() {
+    this.withActiveContext((ctx) => {
+      const notes = [392.0, 329.63, 261.63]; // G4 -> E4 -> C4
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'triangle',
+          freqStart: freq,
+          delaySec: idx * 0.18,
+          durationSec: 1.4,
+          gainStart: 0.2,
+        });
+      });
     });
   }
 
   // Play morning wake up fanfare
-  playMorningGong() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
-    notes.forEach((freq, idx) => {
-      setTimeout(() => {
-        try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          gain.gain.setValueAtTime(0.15, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.6);
-        } catch {}
-      }, idx * 120);
+  public playMorningGong() {
+    this.withActiveContext((ctx) => {
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sine',
+          freqStart: freq,
+          delaySec: idx * 0.12,
+          durationSec: 0.6,
+          gainStart: 0.15,
+        });
+      });
     });
   }
 
   // Play dramatic vote reveal chord
-  playDramaticReveal(victory: boolean) {
-    const ctx = this.getContext();
-    if (!ctx) return;
+  public playDramaticReveal(victory: boolean) {
+    this.withActiveContext((ctx) => {
+      const chords = victory
+        ? [587.33, 739.99, 880, 1174.66] // D major triumph
+        : [311.13, 370.0, 440.0, 587.33]; // mysterious tense chord
 
-    const chords = victory
-      ? [587.33, 739.99, 880, 1174.66] // D major triumph
-      : [311.13, 370.0, 440.0, 587.33]; // mysterious tense chord
-
-    chords.forEach((freq) => {
-      try {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = victory ? 'triangle' : 'sawtooth';
-        osc.frequency.setValueAtTime(freq, ctx.currentTime);
-        gain.gain.setValueAtTime(0.1, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 1.5);
-      } catch {}
+      chords.forEach((freq) => {
+        this.scheduleTone(ctx, {
+          type: victory ? 'triangle' : 'sawtooth',
+          freqStart: freq,
+          delaySec: 0,
+          durationSec: 1.5,
+          gainStart: 0.1,
+        });
+      });
     });
   }
 
   // Play crisp tactile card flip sound for card inspect and evidence tagging
-  playCardFlip() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    try {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(380, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(180, ctx.currentTime + 0.06);
-      gain.gain.setValueAtTime(0.12, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.06);
-    } catch {}
+  public playCardFlip() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 380,
+        freqEnd: 180,
+        delaySec: 0,
+        durationSec: 0.06,
+        gainStart: 0.12,
+      });
+    });
   }
 
   // Play suspenseful rising heartbeat/drum pulse when drawing a card into the spotlight
-  playSuspensePulse() {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const beats = [0, 140, 380, 520];
-    beats.forEach((delay, idx) => {
-      setTimeout(() => {
-        try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          const freq = idx % 2 === 0 ? 95 : 135;
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          osc.frequency.exponentialRampToValueAtTime(48, ctx.currentTime + 0.14);
-          gain.gain.setValueAtTime(0.24, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.14);
-        } catch {}
-      }, delay);
+  public playSuspensePulse() {
+    this.withActiveContext((ctx) => {
+      const beats = [0, 0.14, 0.38, 0.52];
+      beats.forEach((delaySec, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sine',
+          freqStart: idx % 2 === 0 ? 95 : 135,
+          freqEnd: 48,
+          delaySec,
+          durationSec: 0.14,
+          gainStart: 0.24,
+        });
+      });
     });
   }
 
   // Play magical card reveal fanfare (sparkling arpeggio)
-  playCardRevealFanfare(isRoyal: boolean = false) {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const notes = isRoyal
-      ? [523.25, 659.25, 783.99, 1046.5, 1318.51] // C5 E5 G5 C6 E6
-      : [440, 554.37, 659.25, 880]; // A4 C#5 E5 A5
-    notes.forEach((freq, idx) => {
-      setTimeout(() => {
-        try {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = isRoyal ? 'triangle' : 'sine';
-          osc.frequency.setValueAtTime(freq, ctx.currentTime);
-          gain.gain.setValueAtTime(0.16, ctx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.55);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          osc.stop(ctx.currentTime + 0.55);
-        } catch {}
-      }, idx * 70);
+  public playCardRevealFanfare(isRoyal: boolean = false) {
+    this.withActiveContext((ctx) => {
+      const notes = isRoyal
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.51] // C5 E5 G5 C6 E6
+        : [440, 554.37, 659.25, 880]; // A4 C#5 E5 A5
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: isRoyal ? 'triangle' : 'sine',
+          freqStart: freq,
+          delaySec: idx * 0.07,
+          durationSec: 0.55,
+          gainStart: 0.16,
+        });
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Pickaxe dig / place tunnel tile
+  public playMineDig() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 560,
+        freqEnd: 240,
+        delaySec: 0,
+        durationSec: 0.08,
+        gainStart: 0.16,
+      });
+      this.scheduleTone(ctx, {
+        type: 'sine',
+        freqStart: 190,
+        freqEnd: 85,
+        delaySec: 0.05,
+        durationSec: 0.11,
+        gainStart: 0.18,
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Rockfall cave-in rumble
+  public playRockfall() {
+    this.withActiveContext((ctx) => {
+      const rumbleFreqs = [130, 95, 115, 75, 62];
+      rumbleFreqs.forEach((f, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sawtooth',
+          freqStart: f,
+          freqEnd: Math.max(32, f * 0.45),
+          delaySec: idx * 0.065,
+          durationSec: 0.22,
+          gainStart: 0.14,
+        });
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Tool shatter / sabotage crack
+  public playToolBreak() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 620,
+        freqEnd: 140,
+        delaySec: 0,
+        durationSec: 0.18,
+        gainStart: 0.15,
+      });
+      this.scheduleTone(ctx, {
+        type: 'square',
+        freqStart: 280,
+        freqEnd: 90,
+        delaySec: 0.09,
+        durationSec: 0.22,
+        gainStart: 0.12,
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Tool repair anvil clink
+  public playToolRepair() {
+    this.withActiveContext((ctx) => {
+      [660, 880, 1174.66].forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'triangle',
+          freqStart: freq,
+          delaySec: idx * 0.07,
+          durationSec: 0.24,
+          gainStart: 0.15,
+        });
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Jail cage iron lock clang
+  public playJailLock() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'square',
+        freqStart: 210,
+        freqEnd: 120,
+        delaySec: 0,
+        durationSec: 0.16,
+        gainStart: 0.16,
+      });
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 420,
+        freqEnd: 165,
+        delaySec: 0.12,
+        durationSec: 0.28,
+        gainStart: 0.14,
+      });
+    });
+  }
+
+  // Saboteur 2 SFX: Gold treasure fanfare
+  public playGoldFoundFanfare() {
+    this.withActiveContext((ctx) => {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'triangle',
+          freqStart: freq,
+          delaySec: idx * 0.075,
+          durationSec: 0.55,
+          gainStart: 0.17,
+        });
+      });
+    });
+  }
+
+  // Dead Last SFX: Collusion countdown tick (subtle heist watch tick)
+  public playDeadLastTick(urgent: boolean = false) {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: urgent ? 'triangle' : 'sine',
+        freqStart: urgent ? 880 : 620,
+        freqEnd: urgent ? 440 : 320,
+        delaySec: 0,
+        durationSec: urgent ? 0.075 : 0.045,
+        gainStart: urgent ? 0.16 : 0.08,
+      });
+    });
+  }
+
+  // Dead Last SFX: Dramatic simultaneous vote card slam onto tabletop
+  public playDeadLastRevealSlam() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 145,
+        freqEnd: 46,
+        delaySec: 0,
+        durationSec: 0.24,
+        gainStart: 0.22,
+      });
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 311.13,
+        freqEnd: 293.66,
+        delaySec: 0.04,
+        durationSec: 0.45,
+        gainStart: 0.16,
+      });
+    });
+  }
+
+  // Dead Last SFX: Ambush survival knife-clang & dramatic brass sting
+  public playDeadLastAmbush() {
+    this.withActiveContext((ctx) => {
+      const notes = [293.66, 311.13, 440, 587.33]; // D4 Eb4 A4 D5 noir sting
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sawtooth',
+          freqStart: freq,
+          delaySec: idx * 0.05,
+          durationSec: 0.42,
+          gainStart: 0.14,
+        });
+      });
+    });
+  }
+
+  // Dead Last SFX: Player elimination low brass drop
+  public playDeadLastEliminate() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 220,
+        freqEnd: 82.41,
+        delaySec: 0,
+        durationSec: 0.48,
+        gainStart: 0.16,
+      });
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 146.83,
+        freqEnd: 65.41,
+        delaySec: 0.12,
+        durationSec: 0.55,
+        gainStart: 0.18,
+      });
+    });
+  }
+
+  // Dead Last SFX: Gold bar vault clink & reward arpeggio
+  public playDeadLastGoldClink() {
+    this.withActiveContext((ctx) => {
+      const notes = [880, 1174.66, 1396.91, 1760];
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sine',
+          freqStart: freq,
+          delaySec: idx * 0.065,
+          durationSec: 0.36,
+          gainStart: 0.14,
+        });
+      });
     });
   }
 
   // Trigger silent haptic vibration on mobile devices (e.g. secret wake call)
-  vibrate(pattern: number | number[] = [120, 80, 120]) {
+  public vibrate(pattern: number | number[] = [120, 80, 120]) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       try {
         navigator.vibrate(pattern);
-      } catch {}
+      } catch {
+        // Ignore vibrate errors
+      }
     }
   }
 }
 
 export const tableAudio = new TableAudioSynthesizer();
+

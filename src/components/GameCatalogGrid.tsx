@@ -27,6 +27,8 @@ interface GameCatalogGridProps {
   realAvalonRoomsCount?: number;
   realHuesCuesRoomsCount?: number;
   realDyingMessageRoomsCount?: number;
+  realSaboteurRoomsCount?: number;
+  realDeadLastRoomsCount?: number;
   onEnterCheeseThiefScreen: () => void;
   onEnterInsiderScreen?: () => void;
   onEnterUndercoverScreen?: () => void;
@@ -35,6 +37,8 @@ interface GameCatalogGridProps {
   onEnterHuesCuesScreen?: () => void;
   onEnterDyingMessageScreen?: () => void;
   onEnterDoraemonScreen?: () => void;
+  onEnterSaboteurScreen?: () => void;
+  onEnterDeadLastScreen?: () => void;
   onOpenGameSubForum: (gameSlug: BoardGame['slug']) => void;
   onResetFilter: () => void;
 }
@@ -48,6 +52,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   realAvalonRoomsCount = 0,
   realHuesCuesRoomsCount = 0,
   realDyingMessageRoomsCount = 0,
+  realSaboteurRoomsCount = 0,
+  realDeadLastRoomsCount = 0,
   onEnterCheeseThiefScreen,
   onEnterInsiderScreen,
   onEnterUndercoverScreen,
@@ -56,6 +62,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   onEnterHuesCuesScreen,
   onEnterDyingMessageScreen,
   onEnterDoraemonScreen,
+  onEnterSaboteurScreen,
+  onEnterDeadLastScreen,
   onOpenGameSubForum,
   onResetFilter,
 }) => {
@@ -176,6 +184,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
           const isHuesCues = game.slug === 'hues-cues';
           const isDyingMessage = game.slug === 'dying-message';
           const isDoraemon = game.slug === 'doraemon';
+          const isSaboteur = game.slug === 'saboteur';
+          const isDeadLast = game.slug === 'dead-last';
 
           // Resolve cover image or Google Drive link
           const activeCoverSource = customCovers[game.slug] || game.coverImage;
@@ -206,6 +216,10 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
                   ? 'border-2 border-sky-500 shadow-md ring-2 ring-sky-200/60'
                   : isDoraemon
                   ? 'border-2 border-amber-500 shadow-md ring-2 ring-amber-300/70'
+                  : isSaboteur
+                  ? 'border-2 border-amber-600 shadow-md ring-2 ring-amber-300/70'
+                  : isDeadLast
+                  ? 'border-2 border-zinc-900 shadow-md ring-2 ring-amber-400/70'
                   : 'border border-rose-100/90 shadow-xs hover:shadow-md'
               }`}
             >
@@ -345,6 +359,12 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
                     </div>
                   )}
 
+                  {isDeadLast && (
+                    <div className="absolute top-3 left-4 px-3 py-1 bg-zinc-900/95 text-amber-400 border border-amber-400/60 text-xs font-extrabold rounded-xl shadow-xs">
+                      💰 Dead Last · สมคบคิดชิงทอง + AMBUSH + จอกลาง iPad
+                    </div>
+                  )}
+
                   <div className="absolute bottom-3 left-5 right-5 flex items-end justify-between gap-4 text-white pointer-events-none">
                     <div>
                       <p className="text-xs text-amber-200 font-semibold drop-shadow-xs">
@@ -428,6 +448,22 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
                         <span aria-hidden="true">·</span>
                         <span className="font-bold text-sky-700">
                           โต๊ะสืบคดีขณะนี้: {realDyingMessageRoomsCount} ห้อง
+                        </span>
+                      </>
+                    )}
+                    {isSaboteur && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-amber-800">
+                          โต๊ะขุดเหมืองขณะนี้: {realSaboteurRoomsCount} ห้อง
+                        </span>
+                      </>
+                    )}
+                    {isDeadLast && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-amber-800">
+                          โต๊ะแผนปล้นขณะนี้: {realDeadLastRoomsCount} ห้อง
                         </span>
                       </>
                     )}
@@ -603,6 +639,26 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>เข้าสู่วงไพ่โดเรม่อน (King&apos;s Cup)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : isSaboteur && onEnterSaboteurScreen ? (
+                  <button
+                    type="button"
+                    onClick={onEnterSaboteurScreen}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-amber-600 hover:bg-amber-700 border border-amber-600 rounded-xl shadow-xs hover:scale-[1.01] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer min-h-[42px]"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>เข้าสู่โต๊ะเล่นซาโบทัว 2</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                ) : isDeadLast && onEnterDeadLastScreen ? (
+                  <button
+                    type="button"
+                    onClick={onEnterDeadLastScreen}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-amber-400 bg-zinc-900 hover:bg-zinc-800 border border-amber-500/70 rounded-xl shadow-xs hover:scale-[1.01] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer min-h-[42px]"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>เข้าสู่โต๊ะเล่น Dead Last</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 ) : (

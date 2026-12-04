@@ -122,7 +122,7 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["cheese-thief", "insider", "undercover", "detective-club", "avalon", "hues-cues", "dying-message", "doraemon"],
+          "enum": ["cheese-thief", "insider", "undercover", "detective-club", "avalon", "hues-cues", "dying-message", "doraemon", "saboteur", "dead-last"],
           "description": "Game type selected for this tabletop room"
         },
         "hostId": {
@@ -183,7 +183,17 @@
             "dm_game_over",
             "doraemon_setup",
             "doraemon_playing",
-            "doraemon_game_over"
+            "doraemon_game_over",
+            "saboteur_role_deal",
+            "saboteur_playing",
+            "saboteur_round_end",
+            "saboteur_game_over",
+            "dl_collusion",
+            "dl_vote_reveal",
+            "dl_ambush_revenge",
+            "dl_showdown",
+            "dl_round_end",
+            "dl_game_over"
           ],
           "description": "Current lifecycle phase of the board game"
         },
@@ -237,6 +247,52 @@
           "type": "number",
           "description": "Current night/day investigation round in Dying Message"
         },
+        "sabIpadConnected": {
+          "type": "boolean",
+          "description": "Whether an iPad Central Mine Board is connected to this Saboteur 2 room"
+        },
+        "sabSpeakerMode": {
+          "type": "string",
+          "enum": ["ipad", "host"],
+          "description": "Active GM voice speaker routing for Saboteur 2 when iPad board is connected"
+        },
+        "sabTotalRounds": {
+          "type": "number",
+          "description": "Selected match length in lobby (1 quick round or 3 official rounds)"
+        },
+        "sabEnableBoss": {
+          "type": "boolean",
+          "description": "Whether The Boss special role is enabled in Saboteur 2 lobby"
+        },
+        "sabEnableProfiteer": {
+          "type": "boolean",
+          "description": "Whether The Profiteer special role is enabled in Saboteur 2 lobby"
+        },
+        "sabEnableGeologist": {
+          "type": "boolean",
+          "description": "Whether Geologist special role and crystal tiles are enabled in Saboteur 2 lobby"
+        },
+        "sabRoundNumber": {
+          "type": "number",
+          "description": "Current Saboteur 2 round number"
+        },
+        "dlIpadConnected": {
+          "type": "boolean",
+          "description": "Whether an iPad Central Board is connected to this Dead Last room"
+        },
+        "dlSpeakerMode": {
+          "type": "string",
+          "enum": ["ipad", "host"],
+          "description": "Active GM voice speaker routing for Dead Last when iPad board is connected"
+        },
+        "dlCollusionDurationSeconds": {
+          "type": "number",
+          "description": "Collusion timer duration in seconds (0 for unlimited, 60, 90, or 120)"
+        },
+        "dlRoundNumber": {
+          "type": "number",
+          "description": "Current Dead Last round number"
+        },
         "winnerTeam": {
           "type": "string",
           "enum": [
@@ -252,6 +308,11 @@
             "conspirator",
             "dm_civilians",
             "dm_killer",
+            "sab_blue",
+            "sab_green",
+            "sab_diggers",
+            "sab_saboteurs",
+            "dl_winner",
             "nobody",
             "in_progress",
             "none"

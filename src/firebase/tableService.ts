@@ -22,4 +22,6 @@ export * from './table/avalonService';
 export * from './table/huesCuesService';
 export * from './table/dyingMessageService';
 export * from './table/doraemonService';
+export * from './table/saboteurService';
+export * from './table/deadLastService';
 

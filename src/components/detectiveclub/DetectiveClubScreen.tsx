@@ -137,14 +137,19 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
     runStartGameTransition,
   } = useRoomTransition('detective-club');
 
-  // Custom Hook: Synced Discussion Timer, Chimes, Time-Up Alert, Fanfare
-  const { discussionSecondsLeft, isDiscussionTimeUp } =
-    useDetectiveClubGameMaster({
-      activeRoom,
-      players,
-      currentUid: currentUser.uid,
-      soundEnabled,
-    });
+  // Custom Hook: Synced Discussion Timer, Chimes, Time-Up Alert, Fanfare, Auto-Unlock & Replay
+  const {
+    discussionSecondsLeft,
+    isDiscussionTimeUp,
+    ttsSnapshot,
+    canReplayNarration,
+    replayCurrentNarration,
+  } = useDetectiveClubGameMaster({
+    activeRoom,
+    players,
+    currentUid: currentUser.uid,
+    soundEnabled,
+  });
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -213,6 +218,7 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   // Create Room with Transition
   const handleCreateRoom = async () => {
     if (isLoading) return;
+    thaiGameMaster.unlockFromUserGesture();
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -451,6 +457,7 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
   // Start Game with Transition
   const handleStartGame = async () => {
     if (!activeRoom || !isHost || isLoading) return;
+    thaiGameMaster.unlockFromUserGesture();
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -579,6 +586,7 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
 
   const handleRematch = async () => {
     if (!activeRoom || !isHost) return;
+    thaiGameMaster.unlockFromUserGesture();
     setIsLoading(true);
     setErrorMessage(null);
     try {
@@ -610,6 +618,7 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
 
   const handleRestartMatch = async () => {
     if (!activeRoom || !isHost) return;
+    thaiGameMaster.unlockFromUserGesture();
     setIsLoading(true);
     setErrorMessage(null);
     try {
@@ -727,13 +736,28 @@ export const DetectiveClubScreen: React.FC<DetectiveClubScreenProps> = ({
                 hostName={activeRoom.hostName}
                 isHost={isHost}
                 soundEnabled={soundEnabled}
+                ttsSnapshot={ttsSnapshot}
+                canReplayNarration={canReplayNarration}
                 onToggleSound={() => {
                   const next = !soundEnabled;
+                  if (next) {
+                    thaiGameMaster.unlockFromUserGesture();
+                  }
                   setSoundEnabled(next);
                   thaiGameMaster.setEnabled(next);
                 }}
                 onTestVoice={
                   isHost ? () => thaiGameMaster.testDetectiveVoice() : undefined
+                }
+                onReplayNarration={
+                  isHost
+                    ? () => {
+                        if (!soundEnabled) {
+                          setSoundEnabled(true);
+                        }
+                        replayCurrentNarration();
+                      }
+                    : undefined
                 }
                 onOpenShareModal={() => setIsShareModalOpen(true)}
                 onLeaveRoom={handleLeaveOrCloseRoom}

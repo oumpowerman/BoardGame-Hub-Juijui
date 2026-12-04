@@ -1,0 +1,297 @@
+import {
+  DeadLastShowdownChoice,
+  drawGoldBars,
+} from '../data/deadLastData';
+
+export type DeadLastEliminationReason =
+  | 'majority_target'
+  | 'minority_vote'
+  | 'failed_ambush'
+  | 'ambush_revenge'
+  | 'no_vote';
+
+export interface DeadLastEliminationEntry {
+  playerId: string;
+  reason: DeadLastEliminationReason;
+}
+
+export interface DeadLastAmbusherEntry {
+  ambusherId: string;
+  voterIds: string[];
+}
+
+export interface DeadLastVoteResolution {
+  votes: Record<string, string>;
+  tally: Record<string, number>;
+  topVoteCount: number;
+  targetIds: string[];
+  successfulAmbushers: DeadLastAmbusherEntry[];
+  eliminated: DeadLastEliminationEntry[];
+  survivorsBeforeRevenge: string[];
+  summaryTh: string;
+}
+
+export interface DeadLastShowdownOutcome {
+  finalistAId: string;
+  choiceA: DeadLastShowdownChoice;
+  finalistBId: string;
+  choiceB: DeadLastShowdownChoice;
+  payouts: Record<string, number[]>;
+  consolationPayouts: Record<string, number[]>;
+  remainingCenterPot: number[];
+  remainingDeck: number[];
+  isDoubleSteal: boolean;
+  summaryTh: string;
+}
+
+export interface DeadLastVictoryCheck {
+  status: 'continue' | 'winner' | 'tiebreaker';
+  winnerId?: string;
+  tiedIds?: string[];
+  maxScore: number;
+}
+
+export function getEliminationReasonLabelTh(
+  reason: DeadLastEliminationReason
+): string {
+  switch (reason) {
+    case 'majority_target':
+      return 'ถูกโหวตเสียงข้างมากกำจัด';
+    case 'minority_vote':
+      return 'โหวตเสียงข้างน้อย (ไม่ตรงเป้าหลัก)';
+    case 'failed_ambush':
+      return 'เปิด Ambush พลาด (ไม่มีใครรุมโหวต)';
+    case 'ambush_revenge':
+      return 'ถูกเป้าหมายซุ่ม Ambush สวนกลับ!';
+    case 'no_vote':
+      return 'ไม่ได้ส่งการ์ดโหวตทันเวลา';
+  }
+}
+
+/**
+ * Resolves a Dead Last voting turn strictly according to official Smirk & Dagger rules:
+ * 1. Highest-voted player(s) become the Target(s).
+ * 2. Target who played AMBUSH survives and triggers Ambush Revenge against one of their voters.
+ * 3. Target who did NOT play AMBUSH is eliminated.
+ * 4. Non-target who played AMBUSH is eliminated (paranoia backfire).
+ * 5. Non-target who did NOT vote for a Target is eliminated (minority vote).
+ */
+export function resolveDeadLastVotes(
+  aliveIds: string[],
+  submittedVotes: Record<string, string>,
+  playerNames: Record<string, string>
+): DeadLastVoteResolution {
+  const aliveSet = new Set(aliveIds);
+  const votes: Record<string, string> = {};
+  const tally: Record<string, number> = {};
+
+  for (const pid of aliveIds) {
+    tally[pid] = 0;
+    const raw = submittedVotes[pid];
+    votes[pid] = raw && (raw === 'AMBUSH' || aliveSet.has(raw)) ? raw : 'NONE';
+  }
+
+  for (const pid of aliveIds) {
+    const pick = votes[pid];
+    if (pick !== 'AMBUSH' && pick !== 'NONE' && aliveSet.has(pick)) {
+      tally[pick] = (tally[pick] || 0) + 1;
+    }
+  }
+
+  const topVoteCount = Math.max(0, ...Object.values(tally));
+
+  // Edge case: nobody voted for anyone (all played Ambush or timed out)
+  if (topVoteCount === 0) {
+    const eliminated: DeadLastEliminationEntry[] = aliveIds.map((pid) => ({
+      playerId: pid,
+      reason: votes[pid] === 'AMBUSH' ? 'failed_ambush' : 'no_vote',
+    }));
+    return {
+      votes,
+      tally,
+      topVoteCount: 0,
+      targetIds: [],
+      successfulAmbushers: [],
+      eliminated,
+      survivorsBeforeRevenge: [],
+      summaryTh:
+        'ไม่มีใครโหวตเป้าหมายเลย! ทุกคนเปิด Ambush พลาดหรือหมดเวลา ตกรอบทั้งหมด!',
+    };
+  }
+
+  const targetIds = aliveIds.filter((pid) => tally[pid] === topVoteCount);
+  const targetSet = new Set(targetIds);
+
+  const eliminated: DeadLastEliminationEntry[] = [];
+  const successfulAmbushers: DeadLastAmbusherEntry[] = [];
+  const survivorsBeforeRevenge: string[] = [];
+
+  for (const pid of aliveIds) {
+    const pick = votes[pid];
+    if (targetSet.has(pid)) {
+      if (pick === 'AMBUSH') {
+        const votersForTarget = aliveIds.filter((vId) => votes[vId] === pid);
+        successfulAmbushers.push({
+          ambusherId: pid,
+          voterIds: votersForTarget,
+        });
+        survivorsBeforeRevenge.push(pid);
+      } else {
+        eliminated.push({ playerId: pid, reason: 'majority_target' });
+      }
+    } else if (pick === 'AMBUSH') {
+      eliminated.push({ playerId: pid, reason: 'failed_ambush' });
+    } else if (pick === 'NONE') {
+      eliminated.push({ playerId: pid, reason: 'no_vote' });
+    } else if (!targetSet.has(pick)) {
+      eliminated.push({ playerId: pid, reason: 'minority_vote' });
+    } else {
+      survivorsBeforeRevenge.push(pid);
+    }
+  }
+
+  const targetLabel = targetIds
+    .map((id) => playerNames[id] || 'ผู้เล่น')
+    .join(' และ ');
+
+  let summaryTh = '';
+  if (successfulAmbushers.length > 0) {
+    const ambNames = successfulAmbushers
+      .map((a) => playerNames[a.ambusherId] || 'ผู้เล่น')
+      .join(' และ ');
+    summaryTh = `หักมุม! ${ambNames} รู้ทันเปิด AMBUSH รอดตายสำเร็จ และกำลังเลือกสวนกลับคนที่โหวต!`;
+  } else {
+    const minorityCount = eliminated.filter(
+      (e) => e.reason === 'minority_vote' || e.reason === 'failed_ambush'
+    ).length;
+    summaryTh =
+      minorityCount > 0
+        ? `เสียงข้างมากเล็ง ${targetLabel} (${topVoteCount} โหวต) กำจัดเป้าหมายพร้อมคนโหวตหลุดวงอีก ${minorityCount} คน!`
+        : `เสียงข้างมากพร้อมใจกำจัด ${targetLabel} (${topVoteCount} โหวต)!`;
+  }
+
+  return {
+    votes,
+    tally,
+    topVoteCount,
+    targetIds,
+    successfulAmbushers,
+    eliminated,
+    survivorsBeforeRevenge,
+    summaryTh,
+  };
+}
+
+/**
+ * Resolves the 2-player Final Showdown Prisoner's Dilemma over the Center Gold Pot.
+ */
+export function resolveDeadLastShowdown(
+  finalistAId: string,
+  choiceA: DeadLastShowdownChoice,
+  finalistBId: string,
+  choiceB: DeadLastShowdownChoice,
+  centerPot: number[],
+  allPlayerIds: string[],
+  currentDeck: number[],
+  playerNames: Record<string, string>
+): DeadLastShowdownOutcome {
+  const pot = [...centerPot];
+  let deck = [...currentDeck];
+  const payouts: Record<string, number[]> = {
+    [finalistAId]: [],
+    [finalistBId]: [],
+  };
+  const consolationPayouts: Record<string, number[]> = {};
+  let remainingCenterPot: number[] = [];
+  let isDoubleSteal = false;
+  let summaryTh = '';
+
+  const nameA = playerNames[finalistAId] || 'ผู้เล่น A';
+  const nameB = playerNames[finalistBId] || 'ผู้เล่น B';
+
+  if (choiceA === 'share' && choiceB === 'share') {
+    const eachCount = Math.floor(pot.length / 2);
+    payouts[finalistAId] = pot.slice(0, eachCount);
+    payouts[finalistBId] = pot.slice(eachCount, eachCount * 2);
+    remainingCenterPot = pot.slice(eachCount * 2);
+    summaryTh = `จับมือสงบศึก! ${nameA} และ ${nameB} เลือกแบ่งทองทั้งคู่ รับไปคนละ ${eachCount} แท่ง!`;
+  } else if (choiceA === 'steal' && choiceB === 'share') {
+    payouts[finalistAId] = pot;
+    payouts[finalistBId] = [];
+    summaryTh = `หักหลังเต็มข้อ! ${nameA} เลือกชิงคนเดียว กวาดทองทั้ง ${pot.length} แท่ง ขณะที่ ${nameB} มือเปล่า!`;
+  } else if (choiceA === 'share' && choiceB === 'steal') {
+    payouts[finalistAId] = [];
+    payouts[finalistBId] = pot;
+    summaryTh = `หักหลังเต็มข้อ! ${nameB} เลือกชิงคนเดียว กวาดทองทั้ง ${pot.length} แท่ง ขณะที่ ${nameA} มือเปล่า!`;
+  } else if (choiceA === 'steal' && choiceB === 'steal') {
+    isDoubleSteal = true;
+    remainingCenterPot = pot;
+    const others = allPlayerIds.filter(
+      (id) => id !== finalistAId && id !== finalistBId
+    );
+    for (const oid of others) {
+      const res = drawGoldBars(deck, 1);
+      deck = res.remainingDeck;
+      consolationPayouts[oid] = res.drawn;
+    }
+    summaryTh = `โลภชนกันพังทั้งคู่! ${nameA} และ ${nameB} ชิงทองชนกัน อดทั้งสองคน! ทอง ${pot.length} แท่งค้างกอง และเพื่อนที่ตกรอบรับคนละ 1 แท่ง!`;
+  } else if (choiceA === 'grab' && choiceB === 'grab') {
+    if (pot.length >= 2) {
+      payouts[finalistAId] = [pot[0]];
+      payouts[finalistBId] = [pot[1]];
+      remainingCenterPot = pot.slice(2);
+    } else if (pot.length === 1) {
+      payouts[finalistAId] = [pot[0]];
+      remainingCenterPot = [];
+    }
+    summaryTh = `ชิ่งคู่! ${nameA} และ ${nameB} ต่างคว้าทองคนละ 1 แท่งหนี ทองที่เหลืออีก ${remainingCenterPot.length} แท่งค้างไว้รอบหน้า!`;
+  } else if (choiceA === 'grab') {
+    // A grabbed 1, B gets all remaining (whether B chose share or steal)
+    payouts[finalistAId] = pot.slice(0, 1);
+    payouts[finalistBId] = pot.slice(1);
+    summaryTh = `${nameA} คว้าทอง 1 แท่งหนีเอาตัวรอด ส่วน ${nameB} กวาดทองที่เหลือทั้งหมด ${payouts[finalistBId].length} แท่ง!`;
+  } else {
+    // B grabbed 1, A gets all remaining
+    payouts[finalistBId] = pot.slice(0, 1);
+    payouts[finalistAId] = pot.slice(1);
+    summaryTh = `${nameB} คว้าทอง 1 แท่งหนีเอาตัวรอด ส่วน ${nameA} กวาดทองที่เหลือทั้งหมด ${payouts[finalistAId].length} แท่ง!`;
+  }
+
+  return {
+    finalistAId,
+    choiceA,
+    finalistBId,
+    choiceB,
+    payouts,
+    consolationPayouts,
+    remainingCenterPot,
+    remainingDeck: deck,
+    isDoubleSteal,
+    summaryTh,
+  };
+}
+
+/**
+ * Checks whether someone has reached or exceeded targetScore (25 for 4-9p, 24 for 10-12p).
+ */
+export function evaluateDeadLastVictory(
+  scores: Record<string, number>,
+  targetScore: number
+): DeadLastVictoryCheck {
+  const entries = Object.entries(scores);
+  if (entries.length === 0) {
+    return { status: 'continue', maxScore: 0 };
+  }
+  const maxScore = Math.max(...entries.map(([, s]) => s));
+  if (maxScore < targetScore) {
+    return { status: 'continue', maxScore };
+  }
+  const topIds = entries
+    .filter(([, s]) => s === maxScore)
+    .map(([id]) => id);
+
+  if (topIds.length === 1) {
+    return { status: 'winner', winnerId: topIds[0], maxScore };
+  }
+  return { status: 'tiebreaker', tiedIds: topIds, maxScore };
+}

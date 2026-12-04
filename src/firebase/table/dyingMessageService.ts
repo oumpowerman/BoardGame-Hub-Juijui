@@ -3,6 +3,7 @@ import {
   doc,
   getDocs,
   getDoc,
+  runTransaction,
   setDoc,
   updateDoc,
   writeBatch,
@@ -335,12 +336,13 @@ export async function selectDyingMessageVictim(
     const roomSnap = await getDoc(roomRef);
     if (!roomSnap.exists()) return;
     const room = roomSnap.data() as FirestoreRoom;
+    if (room.status !== 'dm_night_kill') return;
 
     const playersSnap = await getDocs(collection(db, 'rooms', roomId, 'players'));
     const allPlayers = playersSnap.docs.map((d) => d.data() as FirestorePlayer);
     const victim = allPlayers.find((p) => p.id === victimId);
     const killerId = room.dmKillerId;
-    if (!victim || !killerId) return;
+    if (!victim || !killerId || victim.dmIsAlive === false) return;
 
     const category = room.dmCategory || 'all';
     const usedIds = (room.dmEvidenceRounds || []).flatMap((r) => r.cardIds);
@@ -410,11 +412,6 @@ async function checkAndFinalizeNightEvidence(roomId: string): Promise<void> {
       fakeCardIds,
     };
 
-    const existingRounds = (room.dmEvidenceRounds || []).filter(
-      (r) => r.roundNumber !== roundNum
-    );
-    const updatedRounds = [...existingRounds, newEvidenceRound];
-
     // Check if Detective is alive and hasn't inspected this round
     const detective = allPlayers.find(
       (p) => p.id === room.dmDetectiveId && p.dmIsAlive !== false
@@ -424,10 +421,27 @@ async function checkAndFinalizeNightEvidence(roomId: string): Promise<void> {
         ? 'dm_special_roles'
         : 'dm_day_discussion';
 
-    await updateDoc(roomRef, {
-      dmEvidenceRounds: updatedRounds,
-      status: nextPhase,
-      updatedAt: new Date().toISOString(),
+    await runTransaction(db, async (tx) => {
+      const latestRoomSnap = await tx.get(roomRef);
+      if (!latestRoomSnap.exists()) return;
+      const latestRoom = latestRoomSnap.data() as FirestoreRoom;
+      if (latestRoom.status !== 'dm_victim_clue') return;
+      if (
+        (latestRoom.dmEvidenceRounds || []).some(
+          (r) => r.roundNumber === roundNum
+        )
+      ) {
+        return;
+      }
+
+      const freshExistingRounds = (latestRoom.dmEvidenceRounds || []).filter(
+        (r) => r.roundNumber !== roundNum
+      );
+      tx.update(roomRef, {
+        dmEvidenceRounds: [...freshExistingRounds, newEvidenceRound],
+        status: nextPhase,
+        updatedAt: new Date().toISOString(),
+      });
     });
   }
 }
@@ -475,6 +489,7 @@ export async function submitDetectiveInspection(
     const roomSnap = await getDoc(roomRef);
     if (!roomSnap.exists()) return;
     const room = roomSnap.data() as FirestoreRoom;
+    if (room.status !== 'dm_special_roles') return;
 
     const targetSnap = await getDoc(
       doc(db, 'rooms', roomId, 'players', targetPlayerId)
@@ -499,29 +514,38 @@ export async function submitDetectiveInspection(
 }
 
 // DM-7. Forensic Doctor Daylight Skill: Eliminate 1 Fake Card on the Central Board
-export async function useForensicDoctorSkill(roomId: string): Promise<void> {
+export async function useForensicDoctorSkill(
+  roomId: string
+): Promise<string | null> {
   const roomRef = doc(db, 'rooms', roomId);
   try {
     const roomSnap = await getDoc(roomRef);
-    if (!roomSnap.exists()) return;
+    if (!roomSnap.exists()) return null;
     const room = roomSnap.data() as FirestoreRoom;
-    if (room.dmDoctorSkillUsed) return;
+    if (room.status !== 'dm_day_discussion' || room.dmDoctorSkillUsed) {
+      return null;
+    }
 
     const rounds = [...(room.dmEvidenceRounds || [])];
-    if (rounds.length === 0) return;
+    if (rounds.length === 0) return null;
 
-    const latestIdx = rounds.length - 1;
-    const latest = rounds[latestIdx];
-    const availableFake = latest.fakeCardIds.filter(
-      (id) => id !== latest.eliminatedFakeCardId
+    const currentRoundNum = room.dmRoundNumber || 1;
+    let targetIdx = rounds.findIndex((r) => r.roundNumber === currentRoundNum);
+    if (targetIdx === -1) {
+      targetIdx = rounds.length - 1;
+    }
+
+    const targetRound = rounds[targetIdx];
+    const availableFake = targetRound.fakeCardIds.filter(
+      (id) => id !== targetRound.eliminatedFakeCardId
     );
-    if (availableFake.length === 0) return;
+    if (availableFake.length === 0) return null;
 
     const pickedFake =
       availableFake[Math.floor(Math.random() * availableFake.length)];
 
-    rounds[latestIdx] = {
-      ...latest,
+    rounds[targetIdx] = {
+      ...targetRound,
       eliminatedFakeCardId: pickedFake,
     };
 
@@ -530,25 +554,40 @@ export async function useForensicDoctorSkill(roomId: string): Promise<void> {
       dmDoctorSkillUsed: true,
       updatedAt: new Date().toISOString(),
     });
+
+    return pickedFake;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
+    return null;
   }
 }
 
 // DM-8. Transition from Day Discussion to Showdown Voting
 export async function startDyingMessageVoting(roomId: string): Promise<void> {
+  const roomRef = doc(db, 'rooms', roomId);
   try {
+    const claimed = await runTransaction(db, async (tx) => {
+      const roomSnap = await tx.get(roomRef);
+      if (!roomSnap.exists()) return false;
+      const room = roomSnap.data() as FirestoreRoom;
+      if (room.status !== 'dm_day_discussion') return false;
+      tx.update(roomRef, {
+        status: 'dm_voting',
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
+    });
+
+    if (!claimed) return;
+
     const playersSnap = await getDocs(collection(db, 'rooms', roomId, 'players'));
+    const batch = writeBatch(db);
     for (const d of playersSnap.docs) {
-      await updateDoc(doc(db, 'rooms', roomId, 'players', d.id), {
+      batch.update(doc(db, 'rooms', roomId, 'players', d.id), {
         voteTargetId: '',
       });
     }
-
-    await updateDoc(doc(db, 'rooms', roomId), {
-      status: 'dm_voting',
-      updatedAt: new Date().toISOString(),
-    });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }
@@ -602,84 +641,69 @@ export async function resolveDyingMessageVoteOnBoard(
 ): Promise<void> {
   const roomRef = doc(db, 'rooms', roomId);
   try {
-    const roomSnap = await getDoc(roomRef);
-    if (!roomSnap.exists()) return;
-    const room = roomSnap.data() as FirestoreRoom;
-
     const playersSnap = await getDocs(collection(db, 'rooms', roomId, 'players'));
     const allPlayers = playersSnap.docs.map((d) => d.data() as FirestorePlayer);
     const accused = allPlayers.find((p) => p.id === accusedPlayerId);
     if (!accused) return;
 
-    // Eliminate the accused player
-    await updateDoc(doc(db, 'rooms', roomId, 'players', accused.id), {
-      dmIsAlive: false,
-    });
+    const outcome = await runTransaction(db, async (tx) => {
+      const roomSnap = await tx.get(roomRef);
+      if (!roomSnap.exists()) return null;
+      const room = roomSnap.data() as FirestoreRoom;
+      if (room.status !== 'dm_voting') return null;
 
-    const isKillerCaught = accused.id === room.dmKillerId;
-    const remainingAliveNonEvil = allPlayers.filter(
-      (p) =>
-        p.id !== accused.id &&
-        p.dmIsAlive !== false &&
-        p.id !== room.dmKillerId &&
-        p.id !== room.dmAccompliceId
-    );
+      const isKillerCaught = accused.id === room.dmKillerId;
+      const remainingAliveNonEvil = allPlayers.filter(
+        (p) =>
+          p.id !== accused.id &&
+          p.dmIsAlive !== false &&
+          p.id !== room.dmKillerId &&
+          p.id !== room.dmAccompliceId
+      );
 
-    const currentScores: Record<string, number> = { ...(room.dmScores || {}) };
+      const currentScores: Record<string, number> = { ...(room.dmScores || {}) };
 
-    if (isKillerCaught) {
-      // Civilians & Special Good Roles Win!
-      for (const p of allPlayers) {
-        const isGood = p.role !== 'dm_killer' && p.role !== 'dm_accomplice';
-        if (isGood) {
-          currentScores[p.id] = (currentScores[p.id] || 0) + 3;
+      if (isKillerCaught) {
+        for (const p of allPlayers) {
+          const isGood = p.role !== 'dm_killer' && p.role !== 'dm_accomplice';
+          if (isGood) {
+            currentScores[p.id] = (currentScores[p.id] || 0) + 3;
+          }
         }
+        tx.update(roomRef, {
+          status: 'dm_game_over',
+          winnerTeam: 'dm_civilians',
+          accusedPlayerId: accused.id,
+          dmLastEliminatedId: accused.id,
+          dmLastEliminatedName: accused.name,
+          dmLastEliminatedRole: accused.role || 'dm_civilian',
+          dmScores: currentScores,
+          updatedAt: new Date().toISOString(),
+        });
+        return 'dm_civilians' as const;
       }
 
-      await updateDoc(roomRef, {
-        status: 'dm_game_over',
-        winnerTeam: 'dm_civilians',
-        accusedPlayerId: accused.id,
-        dmLastEliminatedId: accused.id,
-        dmLastEliminatedName: accused.name,
-        dmLastEliminatedRole: accused.role || 'dm_civilian',
-        dmScores: currentScores,
-        updatedAt: new Date().toISOString(),
-      });
-
-      await recordGameEloUpdates(
-        allPlayers,
-        'เบาะแสมรณะ (Dying Message)',
-        (p) => p.role !== 'dm_killer' && p.role !== 'dm_accomplice'
-      );
-    } else if (remainingAliveNonEvil.length <= 1 || (room.dmRoundNumber || 1) >= 3) {
-      // Killer & Accomplice Win!
-      for (const p of allPlayers) {
-        const isEvil = p.role === 'dm_killer' || p.role === 'dm_accomplice';
-        if (isEvil) {
-          currentScores[p.id] = (currentScores[p.id] || 0) + 4;
+      if (remainingAliveNonEvil.length <= 1 || (room.dmRoundNumber || 1) >= 3) {
+        for (const p of allPlayers) {
+          const isEvil = p.role === 'dm_killer' || p.role === 'dm_accomplice';
+          if (isEvil) {
+            currentScores[p.id] = (currentScores[p.id] || 0) + 4;
+          }
         }
+        tx.update(roomRef, {
+          status: 'dm_game_over',
+          winnerTeam: 'dm_killer',
+          accusedPlayerId: accused.id,
+          dmLastEliminatedId: accused.id,
+          dmLastEliminatedName: accused.name,
+          dmLastEliminatedRole: accused.role || 'dm_civilian',
+          dmScores: currentScores,
+          updatedAt: new Date().toISOString(),
+        });
+        return 'dm_killer' as const;
       }
 
-      await updateDoc(roomRef, {
-        status: 'dm_game_over',
-        winnerTeam: 'dm_killer',
-        accusedPlayerId: accused.id,
-        dmLastEliminatedId: accused.id,
-        dmLastEliminatedName: accused.name,
-        dmLastEliminatedRole: accused.role || 'dm_civilian',
-        dmScores: currentScores,
-        updatedAt: new Date().toISOString(),
-      });
-
-      await recordGameEloUpdates(
-        allPlayers,
-        'เบาะแสมรณะ (Dying Message)',
-        (p) => p.role === 'dm_killer' || p.role === 'dm_accomplice'
-      );
-    } else {
-      // Innocent was voted out, game continues to Round Verdict before next Night Clue!
-      await updateDoc(roomRef, {
+      tx.update(roomRef, {
         status: 'dm_round_verdict',
         accusedPlayerId: accused.id,
         dmLastEliminatedId: accused.id,
@@ -687,6 +711,28 @@ export async function resolveDyingMessageVoteOnBoard(
         dmLastEliminatedRole: accused.role || 'dm_civilian',
         updatedAt: new Date().toISOString(),
       });
+      return 'continue' as const;
+    });
+
+    if (!outcome) return;
+
+    // Eliminate the accused player after winning the transaction claim
+    await updateDoc(doc(db, 'rooms', roomId, 'players', accused.id), {
+      dmIsAlive: false,
+    });
+
+    if (outcome === 'dm_civilians') {
+      await recordGameEloUpdates(
+        allPlayers,
+        'เบาะแสมรณะ (Dying Message)',
+        (p) => p.role !== 'dm_killer' && p.role !== 'dm_accomplice'
+      );
+    } else if (outcome === 'dm_killer') {
+      await recordGameEloUpdates(
+        allPlayers,
+        'เบาะแสมรณะ (Dying Message)',
+        (p) => p.role === 'dm_killer' || p.role === 'dm_accomplice'
+      );
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -702,6 +748,7 @@ export async function continueToNextDyingMessageNight(
     const roomSnap = await getDoc(roomRef);
     if (!roomSnap.exists()) return;
     const room = roomSnap.data() as FirestoreRoom;
+    if (room.status !== 'dm_round_verdict') return;
 
     const nextRound = (room.dmRoundNumber || 1) + 1;
     const newVictimId = room.dmLastEliminatedId || room.dmVictimId || '';
@@ -714,26 +761,35 @@ export async function continueToNextDyingMessageNight(
     const victimHand = drawn12.slice(0, 6).map((c: DyingMessageEvidenceCard) => c.id);
     const killerHand = drawn12.slice(6, 12).map((c: DyingMessageEvidenceCard) => c.id);
 
-    if (newVictimId) {
-      await updateDoc(doc(db, 'rooms', roomId, 'players', newVictimId), {
-        dmCandidateCards: victimHand,
-        dmSelectedCardIds: [],
-      });
-    }
-    if (killerId) {
-      await updateDoc(doc(db, 'rooms', roomId, 'players', killerId), {
-        dmCandidateCards: killerHand,
-        dmSelectedCardIds: [],
-      });
-    }
+    const claimed = await runTransaction(db, async (tx) => {
+      const latestSnap = await tx.get(roomRef);
+      if (!latestSnap.exists()) return false;
+      const latest = latestSnap.data() as FirestoreRoom;
+      if (latest.status !== 'dm_round_verdict') return false;
 
-    await updateDoc(roomRef, {
-      dmRoundNumber: nextRound,
-      dmVictimId: newVictimId,
-      dmVictimName: newVictimName,
-      status: 'dm_victim_clue',
-      updatedAt: new Date().toISOString(),
+      if (newVictimId) {
+        tx.update(doc(db, 'rooms', roomId, 'players', newVictimId), {
+          dmCandidateCards: victimHand,
+          dmSelectedCardIds: [],
+        });
+      }
+      if (killerId) {
+        tx.update(doc(db, 'rooms', roomId, 'players', killerId), {
+          dmCandidateCards: killerHand,
+          dmSelectedCardIds: [],
+        });
+      }
+      tx.update(roomRef, {
+        dmRoundNumber: nextRound,
+        dmVictimId: newVictimId,
+        dmVictimName: newVictimName,
+        status: 'dm_victim_clue',
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
     });
+
+    if (!claimed) return;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }

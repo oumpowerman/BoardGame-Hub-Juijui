@@ -29,6 +29,8 @@ import { AvalonScreen } from './components/avalon/AvalonScreen';
 import { HuesCuesScreen } from './components/huescues/HuesCuesScreen';
 import { DyingMessageScreen } from './components/dyingmessage/DyingMessageScreen';
 import { DoraemonScreen } from './components/doraemon/DoraemonScreen';
+import { SaboteurScreen } from './components/saboteur/SaboteurScreen';
+import { DeadLastScreen } from './components/deadlast/DeadLastScreen';
 import {
   GameSceneTransition,
   TransitionGameVariant,
@@ -116,7 +118,9 @@ export default function App() {
         const isIpadBoardScan =
           (urlParams?.get('game') === 'hues-cues' ||
             urlParams?.get('game') === 'cheese-thief' ||
-            urlParams?.get('game') === 'dying-message') &&
+            urlParams?.get('game') === 'dying-message' ||
+            urlParams?.get('game') === 'saboteur' ||
+            urlParams?.get('game') === 'dead-last') &&
           urlParams?.get('mode') === 'board' &&
           Boolean(urlParams?.get('room'));
 
@@ -313,6 +317,18 @@ export default function App() {
             winRate: entry.winRate,
           },
           doraemon: {
+            elo: entry.overallElo,
+            matches: 0,
+            wins: 0,
+            winRate: 0,
+          },
+          saboteur: {
+            elo: entry.overallElo,
+            matches: 0,
+            wins: 0,
+            winRate: 0,
+          },
+          'dead-last': {
             elo: entry.overallElo,
             matches: 0,
             wins: 0,
@@ -605,6 +621,52 @@ export default function App() {
     }, 620);
   };
 
+  // Enter Saboteur 2 Screen with Golden Mine Transition
+  const handleEnterSaboteurScreen = (roomCode?: string) => {
+    if (transitionTimerRef.current) {
+      window.clearTimeout(transitionTimerRef.current);
+    }
+    setInitialRoomCode(roomCode || '');
+    setSceneTransition({
+      isVisible: true,
+      direction: 'enter',
+      gameVariant: 'saboteur',
+      roomCode,
+    });
+
+    window.setTimeout(() => {
+      setActiveSection('saboteur-screen');
+      window.scrollTo(0, 0);
+    }, 260);
+
+    transitionTimerRef.current = window.setTimeout(() => {
+      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
+    }, 620);
+  };
+
+  // Enter Dead Last Screen with Heist Gold Noir Transition
+  const handleEnterDeadLastScreen = (roomCode?: string) => {
+    if (transitionTimerRef.current) {
+      window.clearTimeout(transitionTimerRef.current);
+    }
+    setInitialRoomCode(roomCode || '');
+    setSceneTransition({
+      isVisible: true,
+      direction: 'enter',
+      gameVariant: 'dead-last',
+      roomCode,
+    });
+
+    window.setTimeout(() => {
+      setActiveSection('dead-last-screen');
+      window.scrollTo(0, 0);
+    }, 260);
+
+    transitionTimerRef.current = window.setTimeout(() => {
+      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
+    }, 620);
+  };
+
   // Check URL query parameters (?room=... or ?code=...) to auto-join friends
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -630,6 +692,10 @@ export default function App() {
           handleEnterDyingMessageScreen(targetRoom);
         } else if (gameParam === 'doraemon') {
           handleEnterDoraemonScreen(targetRoom);
+        } else if (gameParam === 'saboteur') {
+          handleEnterSaboteurScreen(targetRoom);
+        } else if (gameParam === 'dead-last') {
+          handleEnterDeadLastScreen(targetRoom);
         } else {
           handleEnterCheeseThiefScreen(targetRoom);
         }
@@ -683,6 +749,10 @@ export default function App() {
       handleEnterDyingMessageScreen(targetCode);
     } else if (matchedRoom.gameId === 'doraemon') {
       handleEnterDoraemonScreen(targetCode);
+    } else if (matchedRoom.gameId === 'saboteur') {
+      handleEnterSaboteurScreen(targetCode);
+    } else if (matchedRoom.gameId === 'dead-last') {
+      handleEnterDeadLastScreen(targetCode);
     } else {
       handleEnterCheeseThiefScreen(targetCode);
     }
@@ -768,6 +838,12 @@ export default function App() {
   const realDyingMessageRooms = firestoreRooms.filter(
     (r) => r.gameId === 'dying-message'
   );
+  const realSaboteurRooms = firestoreRooms.filter(
+    (r) => r.gameId === 'saboteur'
+  );
+  const realDeadLastRooms = firestoreRooms.filter(
+    (r) => r.gameId === 'dead-last'
+  );
 
   const currentUserEntry: PlayerRankingEntry =
     leaderboard.find((e) => e.id === currentUser.uid) || {
@@ -793,6 +869,8 @@ export default function App() {
         'hues-cues': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         'dying-message': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
       },
     };
 
@@ -979,6 +1057,30 @@ export default function App() {
           onBackToCatalog={() => handleExitGameToSection('catalog', 'doraemon')}
           onActiveRoomChange={setActiveCheeseRoom}
         />
+      ) : activeSection === 'saboteur-screen' ? (
+        <SaboteurScreen
+          currentUser={currentUser}
+          friends={friends}
+          pendingFriendRequestsCount={incomingFriendRequests.length}
+          roomInvites={roomInvites}
+          rooms={firestoreRooms}
+          initialRoomCode={initialRoomCode}
+          onBackToCatalog={() => handleExitGameToSection('catalog', 'saboteur')}
+          onOpenFriendModal={() => setIsFriendModalOpen(true)}
+          onActiveRoomChange={setActiveCheeseRoom}
+        />
+      ) : activeSection === 'dead-last-screen' ? (
+        <DeadLastScreen
+          currentUser={currentUser}
+          friends={friends}
+          pendingFriendRequestsCount={incomingFriendRequests.length}
+          roomInvites={roomInvites}
+          rooms={firestoreRooms}
+          initialRoomCode={initialRoomCode}
+          onBackToCatalog={() => handleExitGameToSection('catalog', 'dead-last')}
+          onOpenFriendModal={() => setIsFriendModalOpen(true)}
+          onActiveRoomChange={setActiveCheeseRoom}
+        />
       ) : (
         <>
           {/* Top Bar */}
@@ -1001,6 +1103,10 @@ export default function App() {
             handleEnterDyingMessageScreen();
           } else if (sec === 'doraemon-screen') {
             handleEnterDoraemonScreen();
+          } else if (sec === 'saboteur-screen') {
+            handleEnterSaboteurScreen();
+          } else if (sec === 'dead-last-screen') {
+            handleEnterDeadLastScreen();
           } else {
             setActiveSection(sec);
           }
@@ -1013,6 +1119,8 @@ export default function App() {
         onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
         onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
         onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
+        onEnterSaboteurScreen={() => handleEnterSaboteurScreen()}
+        onEnterDeadLastScreen={() => handleEnterDeadLastScreen()}
         onOpenFriendModal={() => setIsFriendModalOpen(true)}
         onSignOut={handleSignOut}
         currentUser={currentUser}
@@ -1025,6 +1133,8 @@ export default function App() {
         liveAvalonRoomsCount={realAvalonRooms.length}
         liveHuesCuesRoomsCount={realHuesCuesRooms.length}
         liveDyingMessageRoomsCount={realDyingMessageRooms.length}
+        liveSaboteurRoomsCount={realSaboteurRooms.length}
+        liveDeadLastRoomsCount={realDeadLastRooms.length}
       />
 
       {/* Live Notification Toast */}
@@ -1060,6 +1170,8 @@ export default function App() {
                 realAvalonRoomsCount={realAvalonRooms.length}
                 realHuesCuesRoomsCount={realHuesCuesRooms.length}
                 realDyingMessageRoomsCount={realDyingMessageRooms.length}
+                realSaboteurRoomsCount={realSaboteurRooms.length}
+                realDeadLastRoomsCount={realDeadLastRooms.length}
                 onEnterCheeseThiefScreen={() => handleEnterCheeseThiefScreen()}
                 onEnterInsiderScreen={() => handleEnterInsiderScreen()}
                 onEnterUndercoverScreen={() => handleEnterUndercoverScreen()}
@@ -1068,6 +1180,8 @@ export default function App() {
                 onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
                 onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
                 onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
+                onEnterSaboteurScreen={() => handleEnterSaboteurScreen()}
+                onEnterDeadLastScreen={() => handleEnterDeadLastScreen()}
                 onOpenGameSubForum={handleOpenGameSubForum}
                 onResetFilter={() => {}}
               />
@@ -1110,6 +1224,10 @@ export default function App() {
                     handleEnterDyingMessageScreen();
                   } else if (gameSlug === 'doraemon') {
                     handleEnterDoraemonScreen();
+                  } else if (gameSlug === 'saboteur') {
+                    handleEnterSaboteurScreen();
+                  } else if (gameSlug === 'dead-last') {
+                    handleEnterDeadLastScreen();
                   } else {
                     handleEnterCheeseThiefScreen();
                   }
