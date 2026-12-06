@@ -15,17 +15,13 @@ import {
   Play,
 } from 'lucide-react';
 
-export type TransitionGameVariant =
-  | 'cheese-thief'
-  | 'insider'
-  | 'undercover'
-  | 'detective-club'
-  | 'avalon'
-  | 'hues-cues'
-  | 'dying-message'
-  | 'doraemon'
-  | 'saboteur'
-  | 'dead-last';
+import {
+  GAME_REGISTRY_BY_SLUG,
+  GameTransitionPalette,
+  PlayableGameSlug,
+} from '../../config/gameRegistry';
+
+export type TransitionGameVariant = PlayableGameSlug;
 
 export type SceneTransitionMode =
   | 'enter'
@@ -47,208 +43,6 @@ export interface GameSceneTransitionProps {
   onDismissError?: () => void;
 }
 
-interface PastelPalette {
-  backdrop: string;
-  cardBorder: string;
-  cardShadow: string;
-  emblemBg: string;
-  emblemBorder: string;
-  badgeBg: string;
-  badgeBorder: string;
-  badgeText: string;
-  accentIconText: string;
-  progressTrack: string;
-  progressFill: string;
-  buttonBg: string;
-  buttonText: string;
-  emoji: string;
-  gameNameTh: string;
-  tagLabel: string;
-}
-
-const PASTEL_PALETTES: Record<TransitionGameVariant, PastelPalette> = {
-  'cheese-thief': {
-    backdrop: 'bg-gradient-to-br from-amber-100/95 via-[#FFFDF7]/95 to-orange-100/95',
-    cardBorder: 'border-amber-300',
-    cardShadow: 'shadow-amber-200/70',
-    emblemBg: 'bg-gradient-to-tr from-amber-300 via-amber-200 to-yellow-100',
-    emblemBorder: 'border-amber-400',
-    badgeBg: 'bg-amber-100/90',
-    badgeBorder: 'border-amber-300',
-    badgeText: 'text-amber-900',
-    accentIconText: 'text-amber-700',
-    progressTrack: 'bg-amber-100/90 border-amber-200',
-    progressFill: 'bg-gradient-to-r from-amber-400 via-orange-300 to-amber-500',
-    buttonBg: 'bg-amber-400 hover:bg-amber-300',
-    buttonText: 'text-amber-950',
-    emoji: '🧀',
-    gameNameTh: 'หนูขโมยชีส (Cheese Thief)',
-    tagLabel: 'CHEESE THIEF TABLETOP',
-  },
-  insider: {
-    backdrop: 'bg-gradient-to-br from-rose-100/95 via-[#FFFDF9]/95 to-pink-100/95',
-    cardBorder: 'border-rose-300',
-    cardShadow: 'shadow-rose-200/70',
-    emblemBg: 'bg-gradient-to-tr from-rose-300 via-pink-200 to-amber-100',
-    emblemBorder: 'border-rose-400',
-    badgeBg: 'bg-rose-100/90',
-    badgeBorder: 'border-rose-300',
-    badgeText: 'text-rose-900',
-    accentIconText: 'text-rose-700',
-    progressTrack: 'bg-rose-100/90 border-rose-200',
-    progressFill: 'bg-gradient-to-r from-rose-400 via-pink-400 to-amber-400',
-    buttonBg: 'bg-rose-500 hover:bg-rose-600',
-    buttonText: 'text-white',
-    emoji: '🕵️',
-    gameNameTh: 'จอมบงการคำใบ้ (Insider)',
-    tagLabel: 'INSIDER · SECRET WORD DEDUCTION',
-  },
-  undercover: {
-    backdrop: 'bg-gradient-to-br from-violet-100/95 via-[#FDFBFF]/95 to-indigo-100/95',
-    cardBorder: 'border-violet-300',
-    cardShadow: 'shadow-violet-200/70',
-    emblemBg: 'bg-gradient-to-tr from-violet-300 via-purple-200 to-indigo-100',
-    emblemBorder: 'border-violet-400',
-    badgeBg: 'bg-violet-100/90',
-    badgeBorder: 'border-violet-300',
-    badgeText: 'text-violet-900',
-    accentIconText: 'text-violet-700',
-    progressTrack: 'bg-violet-100/90 border-violet-200',
-    progressFill: 'bg-gradient-to-r from-violet-400 via-purple-400 to-indigo-400',
-    buttonBg: 'bg-violet-500 hover:bg-violet-600',
-    buttonText: 'text-white',
-    emoji: '🕶️',
-    gameNameTh: 'สายลับสลับคำ (Undercover)',
-    tagLabel: 'UNDERCOVER · WORD SPY PARTY',
-  },
-  'detective-club': {
-    backdrop: 'bg-gradient-to-br from-amber-100/95 via-[#FCFBF7]/95 to-stone-200/95',
-    cardBorder: 'border-amber-400',
-    cardShadow: 'shadow-amber-300/60',
-    emblemBg: 'bg-gradient-to-tr from-amber-400 via-yellow-200 to-stone-100',
-    emblemBorder: 'border-amber-500',
-    badgeBg: 'bg-amber-100/90',
-    badgeBorder: 'border-amber-300',
-    badgeText: 'text-amber-950',
-    accentIconText: 'text-amber-800',
-    progressTrack: 'bg-amber-100/90 border-amber-300',
-    progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-stone-600',
-    buttonBg: 'bg-amber-400 hover:bg-amber-300',
-    buttonText: 'text-amber-950 font-black',
-    emoji: '🔍',
-    gameNameTh: 'สมาคมนักสืบ (Detective Club)',
-    tagLabel: 'DETECTIVE CLUB · MYSTERY COMPANION',
-  },
-  avalon: {
-    backdrop: 'bg-gradient-to-br from-emerald-100/95 via-[#F7FCF9]/95 to-slate-200/95',
-    cardBorder: 'border-emerald-400',
-    cardShadow: 'shadow-emerald-300/60',
-    emblemBg: 'bg-gradient-to-tr from-emerald-400 via-amber-200 to-slate-100',
-    emblemBorder: 'border-emerald-500',
-    badgeBg: 'bg-emerald-100/90',
-    badgeBorder: 'border-emerald-300',
-    badgeText: 'text-emerald-950',
-    accentIconText: 'text-emerald-800',
-    progressTrack: 'bg-emerald-100/90 border-emerald-300',
-    progressFill: 'bg-gradient-to-r from-emerald-500 via-amber-400 to-slate-700',
-    buttonBg: 'bg-emerald-600 hover:bg-emerald-700',
-    buttonText: 'text-white font-black',
-    emoji: '⚔️',
-    gameNameTh: 'Avalon: ศึกอัศวินโต๊ะกลม',
-    tagLabel: 'THE RESISTANCE: AVALON · KNIGHTS COMPANION',
-  },
-  'hues-cues': {
-    backdrop: 'bg-gradient-to-br from-pink-100/95 via-[#FFFDFB]/95 to-amber-100/95',
-    cardBorder: 'border-pink-400',
-    cardShadow: 'shadow-pink-300/60',
-    emblemBg: 'bg-gradient-to-tr from-pink-300 via-amber-200 to-yellow-100',
-    emblemBorder: 'border-pink-500',
-    badgeBg: 'bg-pink-100/90',
-    badgeBorder: 'border-pink-300',
-    badgeText: 'text-pink-950',
-    accentIconText: 'text-pink-800',
-    progressTrack: 'bg-pink-100/90 border-pink-300',
-    progressFill: 'bg-gradient-to-r from-pink-500 via-amber-400 to-yellow-400',
-    buttonBg: 'bg-pink-600 hover:bg-pink-700',
-    buttonText: 'text-white font-black',
-    emoji: '🎨',
-    gameNameTh: 'ทายสีจากคำใบ้ (Hues and Cues)',
-    tagLabel: 'HUES AND CUES · COLOR CLUE PARTY',
-  },
-  'dying-message': {
-    backdrop: 'bg-gradient-to-br from-sky-100/95 via-[#FFFDF9]/95 to-rose-100/95',
-    cardBorder: 'border-sky-300',
-    cardShadow: 'shadow-sky-200/70',
-    emblemBg: 'bg-gradient-to-tr from-sky-300 via-amber-100 to-rose-200',
-    emblemBorder: 'border-sky-400',
-    badgeBg: 'bg-sky-100/90',
-    badgeBorder: 'border-sky-300',
-    badgeText: 'text-sky-950',
-    accentIconText: 'text-sky-700',
-    progressTrack: 'bg-sky-100/90 border-sky-200',
-    progressFill: 'bg-gradient-to-r from-sky-400 via-amber-400 to-rose-400',
-    buttonBg: 'bg-rose-500 hover:bg-rose-600',
-    buttonText: 'text-white font-black',
-    emoji: '🔎',
-    gameNameTh: 'เบาะแสมรณะ (Dying Message)',
-    tagLabel: 'DYING MESSAGE · TABLETOP EVIDENCE DEDUCTION',
-  },
-  doraemon: {
-    backdrop: 'bg-gradient-to-br from-amber-100/95 via-[#FFFDF7]/95 to-rose-100/95',
-    cardBorder: 'border-amber-400',
-    cardShadow: 'shadow-amber-200/70',
-    emblemBg: 'bg-gradient-to-tr from-amber-300 via-rose-200 to-yellow-100',
-    emblemBorder: 'border-amber-500',
-    badgeBg: 'bg-amber-100/90',
-    badgeBorder: 'border-amber-300',
-    badgeText: 'text-amber-950',
-    accentIconText: 'text-amber-700',
-    progressTrack: 'bg-amber-100/90 border-amber-300',
-    progressFill: 'bg-gradient-to-r from-amber-400 via-rose-400 to-amber-500',
-    buttonBg: 'bg-amber-500 hover:bg-amber-600',
-    buttonText: 'text-white font-black',
-    emoji: '👑',
-    gameNameTh: 'ไพ่โดเรม่อน (King\'s Cup)',
-    tagLabel: 'DORAEMON · THAI PARTY CARD GAME',
-  },
-  saboteur: {
-    backdrop: 'bg-gradient-to-br from-amber-100/95 via-stone-100/95 to-yellow-100/95',
-    cardBorder: 'border-amber-500',
-    cardShadow: 'shadow-amber-300/60',
-    emblemBg: 'bg-gradient-to-tr from-amber-400 via-yellow-200 to-stone-200',
-    emblemBorder: 'border-amber-600',
-    badgeBg: 'bg-amber-100/95',
-    badgeBorder: 'border-amber-400',
-    badgeText: 'text-amber-950',
-    accentIconText: 'text-amber-800',
-    progressTrack: 'bg-amber-100/90 border-amber-300',
-    progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500',
-    buttonBg: 'bg-amber-600 hover:bg-amber-700',
-    buttonText: 'text-white font-black',
-    emoji: '⛏️',
-    gameNameTh: 'ซาโบทัว 2 (Saboteur 2)',
-    tagLabel: 'SABOTEUR 2 · GOLD MINE EXPANSION',
-  },
-  'dead-last': {
-    backdrop: 'bg-gradient-to-br from-amber-100/95 via-zinc-100/95 to-rose-100/95',
-    cardBorder: 'border-amber-500',
-    cardShadow: 'shadow-amber-300/60',
-    emblemBg: 'bg-gradient-to-tr from-amber-400 via-yellow-200 to-rose-200',
-    emblemBorder: 'border-amber-600',
-    badgeBg: 'bg-amber-100/95',
-    badgeBorder: 'border-amber-400',
-    badgeText: 'text-amber-950',
-    accentIconText: 'text-amber-800',
-    progressTrack: 'bg-amber-100/90 border-amber-300',
-    progressFill: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-rose-500',
-    buttonBg: 'bg-amber-600 hover:bg-amber-700',
-    buttonText: 'text-white font-black',
-    emoji: '💰',
-    gameNameTh: 'Dead Last (แผนปล้นหักหลัง)',
-    tagLabel: 'DEAD LAST · SOCIAL COLLUSION & AMBUSH HEIST',
-  },
-};
-
 /**
  * Unified Light Pastel Scene & Room Action Transition Curtain
  * Always rendered via React.createPortal at document.body
@@ -267,7 +61,9 @@ export const GameSceneTransition: React.FC<GameSceneTransitionProps> = ({
   const activeMode: SceneTransitionMode = mode || direction;
   const isError = activeMode === 'join_error';
   const isSuccess = activeMode === 'join_success';
-  const palette = PASTEL_PALETTES[gameVariant] || PASTEL_PALETTES['cheese-thief'];
+  const palette: GameTransitionPalette =
+    GAME_REGISTRY_BY_SLUG[gameVariant]?.transitionPalette ||
+    GAME_REGISTRY_BY_SLUG['cheese-thief'].transitionPalette;
 
   // Dynamic Title & Subtitle based on mode
   const getCopy = (): { badge: string; title: string; subtitle: string } => {

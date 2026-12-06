@@ -369,8 +369,8 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
   );
 
   return (
-    <div className="bg-white border border-rose-100 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="w-full min-w-0 overflow-hidden bg-white border border-rose-100 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <div className="min-w-0">
           <span className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
             <Users className="w-4 h-4 text-rose-500 shrink-0" />
@@ -387,37 +387,40 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
 
         <div className="flex items-center gap-2 shrink-0">
           {friends.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsAllModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>ดูทั้งหมด ({friends.length})</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setIsAllModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>ดูทั้งหมด ({friends.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenFriendModal}
+                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>จัดการเพื่อน</span>
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={onOpenFriendModal}
-            className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer whitespace-nowrap"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>+ เพิ่มเพื่อน</span>
-          </button>
         </div>
       </div>
 
       {friends.length === 0 ? (
-        <div className="p-4 bg-rose-50/40 border border-dashed border-rose-200 rounded-2xl text-center space-y-2">
+        <div className="p-4 bg-rose-50/40 border border-dashed border-rose-200 rounded-2xl text-center space-y-2.5">
           <p className="text-xs text-slate-600">
-            แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อดึงมานั่งโต๊ะเดียวกันได้ทันที
+            แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อชวนเข้าโต๊ะเกมได้ทันที
           </p>
           <button
             type="button"
             onClick={onOpenFriendModal}
-            className={`px-3.5 py-2 ${addFriendBtnClass} text-xs font-bold rounded-xl cursor-pointer`}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 ${addFriendBtnClass} text-xs font-bold rounded-xl cursor-pointer`}
           >
-            ค้นหาและแอดเพื่อนด้วยชื่อ / UID
+            <UserPlus className="w-3.5 h-3.5 shrink-0" />
+            <span>เพิ่มเพื่อน</span>
           </button>
         </div>
       ) : (
@@ -552,8 +555,8 @@ export const CompactLobbyFriendPullBar: React.FC<
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {friends.length > 0 && (
+        {friends.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsAllModalOpen(true)}
@@ -566,31 +569,32 @@ export const CompactLobbyFriendPullBar: React.FC<
                   : `ค้นหา (${friends.length})`}
               </span>
             </button>
-          )}
-          {onOpenFriendModal && (
-            <button
-              type="button"
-              onClick={onOpenFriendModal}
-              className={`text-[11px] font-bold ${style.linkText} hover:underline cursor-pointer whitespace-nowrap`}
-            >
-              จัดการเพื่อน →
-            </button>
-          )}
-        </div>
+            {onOpenFriendModal && (
+              <button
+                type="button"
+                onClick={onOpenFriendModal}
+                className={`text-[11px] font-bold ${style.linkText} hover:underline cursor-pointer whitespace-nowrap`}
+              >
+                จัดการเพื่อน
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {friends.length === 0 ? (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-white/90 rounded-xl border border-slate-200/70 text-xs text-slate-600">
-          <span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 bg-white/90 rounded-xl border border-slate-200/70 text-xs text-slate-600">
+          <span className="leading-snug">
             แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อชวนมานั่งโต๊ะเดียวกันได้ทันที
           </span>
           {onOpenFriendModal && (
             <button
               type="button"
               onClick={onOpenFriendModal}
-              className={`px-3 py-1.5 ${style.pullBtn} font-bold rounded-lg cursor-pointer shrink-0`}
+              className={`min-h-[40px] px-3.5 py-2 ${style.pullBtn} font-bold rounded-xl cursor-pointer shrink-0 inline-flex items-center justify-center gap-1.5`}
             >
-              + ไปหน้าเพิ่มเพื่อน
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>เพิ่มเพื่อน</span>
             </button>
           )}
         </div>

@@ -265,53 +265,42 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-950 block">
           STEP 1 · ตั้งโต๊ะเตรียมอุปกรณ์
         </span>
-        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-slate-950 select-all py-0.5">
+        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-slate-950 select-all py-0.5 tabular-nums">
           #{currentRoom.roomCode}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-lg mx-auto w-full pt-1">
+        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
           {onOpenShareModal && (
             <button
               type="button"
               onClick={onOpenShareModal}
-              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-400 hover:bg-amber-500 text-amber-950 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-400 hover:bg-amber-500 text-amber-950 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap"
             >
               <QrCode className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">QR ชวนเพื่อน</span>
+              <span>QR ชวนเพื่อน</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={handleCopyCode}
-            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white/90 hover:bg-white text-slate-800 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white/90 hover:bg-white text-slate-800 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap"
           >
             {copiedLink ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span className="text-emerald-700 truncate">คัดลอกแล้ว!</span>
+                <span className="text-emerald-700">คัดลอกแล้ว!</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                <span className="truncate">คัดลอก #{currentRoom.roomCode}</span>
+                <span>คัดลอก #{currentRoom.roomCode}</span>
               </>
             )}
           </button>
-
-          {onOpenFriendModal && (
-            <button
-              type="button"
-              onClick={onOpenFriendModal}
-              className="col-span-2 sm:col-span-1 w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
-            >
-              <UserPlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">+ แอดเพื่อน</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* 2. PRIMARY OPEN: Compact Friends Invite Bar (Icon-only +) */}
+      {/* 2. PRIMARY OPEN: Compact Friends Invite Bar (Single Add/Manage Entry Point) */}
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
@@ -322,19 +311,12 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
         title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
       />
 
-      {/* Same-Room 1-Click Add Friends Strip */}
-      <SameRoomQuickFriendBar
-        players={players}
-        currentUid={currentUid}
-        friends={friends}
-      />
-
       {/* 3. COLLAPSED BY DEFAULT: iPad Central Board QR, Special Modes & Steps */}
       <div className="space-y-2">
         {/* Collapsed Drawer A: Optional iPad QR Board */}
         <CollapsibleLobbyDrawer
           theme="indigo"
-          title="จอ iPad โต๊ะชีสกลางวง (QR)"
+          title="จอ iPad โต๊ะชีสกลางวง"
           summaryText="วางแท็บเล็ตกลางโต๊ะเป็นจานชีส · แตะเพื่อดู QR และลิงก์"
           icon={
             <span className="w-7 h-7 rounded-xl bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center justify-center">
@@ -412,7 +394,7 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
         <CollapsibleLobbyDrawer
           theme="amber"
           title="โหมดพิเศษ & ตั้งค่ากติกา"
-          summaryText={`${ruleInfo.badge} · เวลา ${currentDuration}s · Fall Mouse: ${
+          summaryText={`${ruleInfo.badge} · Fall Mouse: ${
             fallMouseEnabled ? 'เปิด' : 'ปิด'
           }`}
           icon={

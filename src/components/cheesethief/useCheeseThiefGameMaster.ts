@@ -4,9 +4,78 @@ import {
   FirestoreRoom,
   FirestorePlayer,
   advanceNightHour,
+  resolveUnifiedSpeakerState,
 } from '../../firebase/tableService';
 import { tableAudio } from '../../utils/tableAudio';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import {
+  PhaseAudioInstruction,
+  TabletopAudioOrchestratorState,
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
+
+export const CHEESE_THIEF_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: (room) =>
+    resolveUnifiedSpeakerState(room, {
+      ipadConnectedKey: 'ctIpadConnected',
+    }),
+
+  persistSpeakerMode: async () => {
+    // Cheese Thief automatically routes GM speech to iPad when connected, otherwise Host
+  },
+
+  resolvePhaseAudio: (
+    room: FirestoreRoom,
+    players: FirestorePlayer[]
+  ): PhaseAudioInstruction | null => {
+    const round = room.ctRoundNumber || 1;
+    const phaseKey = `${room.id}_${room.status}_r${round}`;
+
+    if (room.status === 'follower_phase' && players.length >= 6) {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        narration: {
+          kind: 'clip',
+          clipId: 'ct_follower_select',
+        },
+      };
+    }
+
+    if (room.status === 'voting') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'ct_morning_wake',
+        },
+      };
+    }
+
+    return null;
+  },
+
+  resolveReplayText: (room: FirestoreRoom) => {
+    if (room.status === 'night_phases') {
+      return `ขณะนี้เวลาตี ${room.nightHour || 1} ครับ หนูที่มีแต้มตรงกับชั่วโมงนี้ลืมตาตรวจสอบชีสและเพื่อนร่วมชั่วโมงได้ครับ`;
+    }
+    if (room.status === 'follower_phase') {
+      return 'ช่วงหนูขโมยชีสเลือกลูกสมุน ทุกคนหลับตาไว้ก่อนนะครับ';
+    }
+    if (room.status === 'voting') {
+      return 'เช้าแล้วครับ ทุกคนลืมตาขึ้นได้ เริ่มพูดคุยจับผิดและโหวตหาตัวหนูขโมยชีสกันเลยครับ';
+    }
+    return 'ยินดีต้อนรับสู่โต๊ะหนูขโมยชีส ระบบเสียงพากย์พร้อมใช้งานครับ';
+  },
+
+  testVoice: {
+    clipId: 'ct_test_voice',
+    playSfx: () => tableAudio.playMorningGong(),
+  },
+};
 
 export interface UseCheeseThiefGameMasterOptions {
   activeRoom: FirestoreRoom | null;
@@ -16,8 +85,13 @@ export interface UseCheeseThiefGameMasterOptions {
 }
 
 export interface UseCheeseThiefGameMasterReturn {
+  audio: TabletopAudioOrchestratorState;
   isHostVoiceEnabled: boolean;
-  setIsHostVoiceEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsHostVoiceEnabled: (enabled: boolean) => void;
+  isSfxEnabled: boolean;
+  setIsSfxEnabled: (enabled: boolean) => void;
+  testGmVoice: () => void;
+  replayCurrentAnnouncement: () => void;
   hourSecondsLeft: number;
   debateSecondsLeft: number;
   nightDuration: number;
@@ -25,8 +99,8 @@ export interface UseCheeseThiefGameMasterReturn {
 }
 
 /**
- * Custom Hook isolating Thai Game Master Speech Synthesizer (TTS),
- * Customizable night hour timer (5-20s), pause/resume support, 90-second debate countdown, and fanfare audio.
+ * Custom Hook isolating Cheese Thief Audio Orchestration (GM Voice + SFX),
+ * customizable night hour timer (5-20s), pause/resume support, 90-second debate countdown, and fanfare audio.
  */
 export function useCheeseThiefGameMaster({
   activeRoom,
@@ -34,13 +108,19 @@ export function useCheeseThiefGameMaster({
   currentUid,
   isIpadBoardView = false,
 }: UseCheeseThiefGameMasterOptions): UseCheeseThiefGameMasterReturn {
-  const [isHostVoiceEnabled, setIsHostVoiceEnabled] = useState<boolean>(true);
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView,
+    audioPack: CHEESE_THIEF_AUDIO_PACK,
+  });
+
   const nightDuration = activeRoom?.cheeseNightDuration || 10;
   const isNightPaused = Boolean(activeRoom?.cheeseNightPaused);
   const [hourSecondsLeft, setHourSecondsLeft] = useState<number>(nightDuration);
   const [debateSecondsLeft, setDebateSecondsLeft] = useState<number>(90);
 
-  // Track room+round+hour keys to prevent audio overlap or cancel from Firestore snapshot re-renders
   const openingSpokenKeyRef = useRef<string>('');
   const wakeSpokenKeyRef = useRef<string>('');
   const timersRef = useRef<{
@@ -49,10 +129,8 @@ export function useCheeseThiefGameMaster({
     failoverTimer?: number;
   }>({});
 
-  // Stop ongoing narration and clear active timers on unmount
   useEffect(() => {
     return () => {
-      thaiGameMaster.cancel();
       if (timersRef.current.openingTimer) {
         window.clearTimeout(timersRef.current.openingTimer);
       }
@@ -87,25 +165,20 @@ export function useCheeseThiefGameMaster({
     }
 
     const isHost = activeRoom.hostId === currentUid;
-    const hasIpadBoard = Boolean(activeRoom.ctIpadConnected);
-    // If an iPad is connected to the room, the iPad Central Board is the sole TTS speaker.
-    // If no iPad is connected, the room Host phone serves as the TTS speaker.
-    const isSpeakerDevice = hasIpadBoard ? Boolean(isIpadBoardView) : isHost;
+    const isSpeakerDevice = audio.isDesignatedSpeaker;
     const currentHour = activeRoom.nightHour;
     const duration = activeRoom.cheeseNightDuration || 10;
     const paused = Boolean(activeRoom.cheeseNightPaused);
     const roundNumber = activeRoom.ctRoundNumber || 1;
     const hourKey = `${activeRoom.id}_r${roundNumber}_h${currentHour}`;
 
-    // On phone clients, chime only triggers if it is that specific player's wake hour
     const myPlayer = players.find((p) => p.id === currentUid);
     const isMyWakeHour = Boolean(
       myPlayer &&
-        ((myPlayer.diceHour === currentHour) ||
-         (myPlayer.secondaryDiceHour === currentHour))
+        (myPlayer.diceHour === currentHour ||
+          myPlayer.secondaryDiceHour === currentHour)
     );
 
-    // Clean up previous interval before starting new hour
     if (timersRef.current.interval) {
       window.clearInterval(timersRef.current.interval);
       timersRef.current.interval = undefined;
@@ -115,18 +188,15 @@ export function useCheeseThiefGameMaster({
       timersRef.current.failoverTimer = undefined;
     }
 
-    // Function to run the 1-second countdown interval for the current hour
     const startHourCountdown = () => {
       setHourSecondsLeft(duration);
 
       const interval = window.setInterval(() => {
         setHourSecondsLeft((prev) => {
-          // If host paused the night phase, freeze countdown without decrementing
           if (activeRoom.cheeseNightPaused) {
             return prev;
           }
 
-          // At sleep trigger window (e.g. 3-4s remaining), command to close eyes
           const sleepTriggerSec = Math.max(
             2,
             Math.min(4, Math.floor(duration / 2))
@@ -136,10 +206,9 @@ export function useCheeseThiefGameMaster({
             currentHour >= 1 &&
             currentHour <= 6
           ) {
-            if (isSpeakerDevice && isHostVoiceEnabled) {
+            if (isSpeakerDevice && audio.isVoiceEnabled) {
               thaiGameMaster.speakHourSleep(currentHour);
-            } else if (!isSpeakerDevice && isMyWakeHour) {
-              // Bedtime chime cue strictly on waking player's phone
+            } else if (!isSpeakerDevice && isMyWakeHour && audio.isSfxEnabled) {
               tableAudio.playSleepChime();
             }
           }
@@ -153,8 +222,6 @@ export function useCheeseThiefGameMaster({
             if ((isHost || isIpadBoardView) && isTabVisible) {
               advanceNightHour(activeRoom.id, currentHour + 1);
             } else if (isTabVisible) {
-              // Failover Timekeeper: if primary Host screen is locked or disconnected,
-              // backup human player device automatically advances the hour after 2.2s
               timersRef.current.failoverTimer = window.setTimeout(() => {
                 advanceNightHour(activeRoom.id, currentHour + 1);
               }, 2200);
@@ -169,43 +236,43 @@ export function useCheeseThiefGameMaster({
     };
 
     if (currentHour === 1) {
-      // ----------------------------------------------------------------------
-      // HOUR 1: NIGHT OPENING BUFFER (4.5s)
-      // 1. Host / iPad speaks: "ทุกคนหลับตา และเอามือวางบนโต๊ะ... คืนนี้ชีสจะถูกขโมยหรือไม่"
-      // 2. Client devices wait silently during opening buffer
-      // 3. At 4.5s: Host / iPad speaks "หนูตีหนึ่ง ลืมตา...", wake chime rings, and countdown begins
-      // ----------------------------------------------------------------------
       if (openingSpokenKeyRef.current !== hourKey) {
         openingSpokenKeyRef.current = hourKey;
         setHourSecondsLeft(duration);
 
-        if (isSpeakerDevice && isHostVoiceEnabled && !paused) {
+        if (isSpeakerDevice && audio.isVoiceEnabled && !paused) {
           thaiGameMaster.speakNightBegins();
         }
 
-        // Schedule 1:00 AM wake call and chime at 4500ms
         if (timersRef.current.openingTimer) {
           window.clearTimeout(timersRef.current.openingTimer);
         }
         timersRef.current.openingTimer = window.setTimeout(() => {
           wakeSpokenKeyRef.current = hourKey;
-          if (isSpeakerDevice && isHostVoiceEnabled && !paused) {
+          if (isSpeakerDevice && audio.isVoiceEnabled && !paused) {
             thaiGameMaster.speakHourWake(1);
-          } else if (!isSpeakerDevice && !paused && isMyWakeHour) {
+          } else if (
+            !isSpeakerDevice &&
+            !paused &&
+            isMyWakeHour &&
+            audio.isSfxEnabled
+          ) {
             tableAudio.playWakeChime(1);
           }
           startHourCountdown();
         }, 4500);
       }
     } else if (currentHour >= 2 && currentHour <= 6) {
-      // ----------------------------------------------------------------------
-      // HOURS 2 to 6: Wake call & countdown begin immediately at 0s
-      // ----------------------------------------------------------------------
       if (wakeSpokenKeyRef.current !== hourKey) {
         wakeSpokenKeyRef.current = hourKey;
-        if (isSpeakerDevice && isHostVoiceEnabled && !paused) {
+        if (isSpeakerDevice && audio.isVoiceEnabled && !paused) {
           thaiGameMaster.speakHourWake(currentHour);
-        } else if (!isSpeakerDevice && !paused && isMyWakeHour) {
+        } else if (
+          !isSpeakerDevice &&
+          !paused &&
+          isMyWakeHour &&
+          audio.isSfxEnabled
+        ) {
           tableAudio.playWakeChime(currentHour);
         }
       }
@@ -213,7 +280,6 @@ export function useCheeseThiefGameMaster({
     }
 
     return () => {
-      // Clear interval when effect cleans up
       if (timersRef.current.interval) {
         window.clearInterval(timersRef.current.interval);
         timersRef.current.interval = undefined;
@@ -231,53 +297,26 @@ export function useCheeseThiefGameMaster({
     activeRoom?.cheeseNightPaused,
     activeRoom?.ctRoundNumber,
     activeRoom?.ctIpadConnected,
+    activeRoom?.ipadConnected,
     activeRoom?.hostId,
     currentUid,
-    isHostVoiceEnabled,
+    audio.isDesignatedSpeaker,
+    audio.isVoiceEnabled,
+    audio.isSfxEnabled,
     isIpadBoardView,
     players,
   ]);
 
-  // Follower Phase Speech Announcement (iPad Board if connected, otherwise Host Device)
+  // Non-speaker morning gong chime when entering voting phase
   useEffect(() => {
-    if (!activeRoom || activeRoom.status !== 'follower_phase') return;
-    const isHost = activeRoom.hostId === currentUid;
-    const hasIpadBoard = Boolean(activeRoom.ctIpadConnected);
-    const isSpeaker = hasIpadBoard ? Boolean(isIpadBoardView) : isHost;
-    if (isSpeaker && isHostVoiceEnabled && players.length >= 6) {
-      thaiGameMaster.speakFollowerThiefSelect();
+    if (
+      activeRoom?.status === 'voting' &&
+      !audio.isDesignatedSpeaker &&
+      audio.isSfxEnabled
+    ) {
+      tableAudio.playMorningGong();
     }
-  }, [
-    activeRoom?.status,
-    activeRoom?.id,
-    activeRoom?.hostId,
-    activeRoom?.ctIpadConnected,
-    currentUid,
-    isHostVoiceEnabled,
-    isIpadBoardView,
-    players.length,
-  ]);
-
-  // Morning Gong & TTS when entering voting phase
-  useEffect(() => {
-    if (activeRoom?.status === 'voting') {
-      const isHost = activeRoom.hostId === currentUid;
-      const hasIpadBoard = Boolean(activeRoom.ctIpadConnected);
-      const isSpeaker = hasIpadBoard ? Boolean(isIpadBoardView) : isHost;
-      if (isSpeaker && isHostVoiceEnabled) {
-        thaiGameMaster.speakMorningWake();
-      } else {
-        tableAudio.playMorningGong();
-      }
-    }
-  }, [
-    activeRoom?.status,
-    activeRoom?.hostId,
-    activeRoom?.ctIpadConnected,
-    currentUid,
-    isHostVoiceEnabled,
-    isIpadBoardView,
-  ]);
+  }, [activeRoom?.status, audio.isDesignatedSpeaker, audio.isSfxEnabled]);
 
   // Morning Debate Countdown
   useEffect(() => {
@@ -303,18 +342,31 @@ export function useCheeseThiefGameMaster({
           !myPlayer?.isFollower) ||
         (activeRoom.winnerTeam === 'thief' &&
           (myPlayer?.role === 'cheese_thief' || myPlayer?.isFollower === true));
-      tableAudio.playDramaticReveal(Boolean(isWinner));
+      if (audio.isSfxEnabled) {
+        tableAudio.playDramaticReveal(Boolean(isWinner));
+      }
       confetti({
         particleCount: 90,
         spread: 65,
         origin: { y: 0.6 },
       });
     }
-  }, [activeRoom?.status, activeRoom?.winnerTeam, players, currentUid]);
+  }, [
+    activeRoom?.status,
+    activeRoom?.winnerTeam,
+    players,
+    currentUid,
+    audio.isSfxEnabled,
+  ]);
 
   return {
-    isHostVoiceEnabled,
-    setIsHostVoiceEnabled,
+    audio,
+    isHostVoiceEnabled: audio.isVoiceEnabled,
+    setIsHostVoiceEnabled: audio.setIsVoiceEnabled,
+    isSfxEnabled: audio.isSfxEnabled,
+    setIsSfxEnabled: audio.setIsSfxEnabled,
+    testGmVoice: audio.testGmVoice,
+    replayCurrentAnnouncement: audio.replayCurrentAnnouncement,
     hourSecondsLeft,
     debateSecondsLeft,
     nightDuration,

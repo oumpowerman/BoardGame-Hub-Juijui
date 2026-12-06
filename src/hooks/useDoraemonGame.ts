@@ -22,6 +22,54 @@ import {
 } from '../data/doraemonRules';
 import { tableAudio } from '../utils/tableAudio';
 import { useRoomTransition } from './useRoomTransition';
+import {
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from './useTabletopAudioOrchestrator';
+
+export const DORAEMON_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: () => ({
+    isIpadConnected: false,
+    speakerMode: 'host',
+  }),
+  persistSpeakerMode: async () => {},
+  resolvePhaseAudio: (room) => {
+    if (room.status !== 'doraemon_playing') return null;
+    const firstPlayerName = room.doraemonPlayers?.[0]?.name || 'ผู้เล่นคนแรก';
+    return {
+      phaseKey: `${room.id}_doraemon_playing_${room.doraemonTotalDrawnCount === 0 ? 'fresh' : 'active'}`,
+      priority: 'CRITICAL_PHASE',
+      playSfx: () => tableAudio.playDiceRoll(),
+      narration:
+        (room.doraemonTotalDrawnCount ?? 0) === 0
+          ? {
+              kind: 'text',
+              text: `เริ่มวงไพ่โดเรม่อนแล้วครับ! คิวแรกขอเชิญคุณ ${firstPlayerName} แตะกองไพ่เพื่อจั่วได้เลย`,
+            }
+          : undefined,
+    };
+  },
+  resolveReplayText: (room) => {
+    const currentCard = room.doraemonCurrentCardId
+      ? getDoraemonCardById(room.doraemonCurrentCardId)
+      : null;
+    if (currentCard) {
+      const ruleText =
+        room.doraemonCustomRules?.[currentCard.rank] ||
+        currentCard.defaultRuleTh;
+      return `ไพ่ใบล่าสุดคือ ${currentCard.rank} ${currentCard.titleTh} กติกาคือ ${ruleText}`;
+    }
+    const playersList = room.doraemonPlayers || [];
+    const idx = room.doraemonTurnIndex ?? 0;
+    const currentPlayer =
+      playersList[idx % (playersList.length || 1)]?.name || 'ผู้เล่นคนแรก';
+    return `ขณะนี้ถึงตาของคุณ ${currentPlayer} แตะกองไพ่เพื่อจั่วใบต่อไปได้เลยครับ`;
+  },
+  testVoice: {
+    clipId: 'gm_test',
+    playSfx: () => tableAudio.playCardFlip(),
+  },
+};
 
 export interface UseDoraemonGameProps {
   currentUser: UserProfile | null;
@@ -35,8 +83,25 @@ export function useDoraemonGame({
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [roomId, setRoomId] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom,
+    players: [],
+    currentUid: activeRoom?.hostId || currentUser?.uid || 'single_device_host',
+    isIpadBoardView: false,
+    audioPack: DORAEMON_AUDIO_PACK,
+  });
+
+  const {
+    isVoiceEnabled,
+    setIsVoiceEnabled,
+    isSfxEnabled,
+    setIsSfxEnabled,
+    replayCurrentAnnouncement,
+    dispatchNarration,
+    dispatchSfx,
+  } = audio;
 
   // Setup form states
   const [setupPlayers, setSetupPlayers] = useState<
@@ -200,7 +265,7 @@ export function useDoraemonGame({
         Math.floor(Math.random() * KING_COMMAND_PRESETS.length)
       ];
     setInitialKingCommand(randomPreset);
-    if (isSoundEnabled) tableAudio.playCardFlip();
+    dispatchSfx(() => tableAudio.playCardFlip());
   };
 
   // Start Game with Curtain Scene Transition
@@ -216,7 +281,6 @@ export function useDoraemonGame({
           );
           setRoomId(newId);
           await startDoraemonGame(newId);
-          if (isSoundEnabled) tableAudio.playDiceRoll();
           return;
         }
         const players: DoraemonPlayerEntry[] = setupPlayers.map((p, idx) => ({
@@ -228,7 +292,6 @@ export function useDoraemonGame({
         }));
         await updateDoraemonRoster(activeRoom.id, players, initialKingCommand);
         await startDoraemonGame(activeRoom.id);
-        if (isSoundEnabled) tableAudio.playDiceRoll();
       });
     } catch (err) {
       console.error('Failed to start game:', err);
@@ -251,10 +314,10 @@ export function useDoraemonGame({
     if (!activeRoom || isLoading || revealStage.isOpen) return;
     if ((activeRoom.doraemonDeck?.length || 0) === 0) return;
 
-    if (isSoundEnabled) {
+    dispatchSfx(() => {
       tableAudio.playCardFlip();
       tableAudio.playSuspensePulse();
-    }
+    });
     tableAudio.vibrate([90, 60, 140]);
 
     const currentKingCmd =
@@ -278,7 +341,7 @@ export function useDoraemonGame({
     if (!activeRoom || revealStage.isFlipping) return;
 
     setRevealStage((prev) => ({ ...prev, isFlipping: true }));
-    if (isSoundEnabled) tableAudio.playCardFlip();
+    dispatchSfx(() => tableAudio.playCardFlip());
     tableAudio.vibrate([140, 70, 180]);
 
     try {
@@ -286,13 +349,35 @@ export function useDoraemonGame({
       if (result) {
         const isRoyal =
           result.rank === 'K' || result.rank === 'Q' || result.rank === 'J';
-        if (isSoundEnabled) {
+        dispatchSfx(() => {
           if (result.rank === 'K') {
             tableAudio.playDramaticReveal(true);
           } else {
             tableAudio.playCardRevealFanfare(isRoyal);
           }
+        });
+
+        const drawnCard = getDoraemonCardById(result.cardId);
+        if (drawnCard) {
+          const ruleText =
+            customRulesState[drawnCard.rank] || drawnCard.defaultRuleTh;
+          const narrationText =
+            drawnCard.rank === 'K'
+              ? `คิงลงแล้วครับ! คุณ ${
+                  revealStage.drawerName || currentTurnPlayer?.name || 'ผู้เล่น'
+                } ได้ไพ่คิง คำสั่งคิงรอบนี้คือ ${
+                  revealStage.activeKingCommandSnapshot || ruleText
+                }`
+              : `คุณ ${
+                  revealStage.drawerName || currentTurnPlayer?.name || 'ผู้เล่น'
+                } จั่วได้ไพ่ ${drawnCard.rank} ${drawnCard.titleTh} ${ruleText}`;
+          dispatchNarration(
+            { kind: 'text', text: narrationText },
+            `doraemon_card_${activeRoom.id}_${result.cardId}_${Date.now()}`,
+            'CRITICAL_PHASE'
+          );
         }
+
         setRevealStage((prev) => ({
           ...prev,
           stage: 'revealed',
@@ -325,20 +410,20 @@ export function useDoraemonGame({
         console.error('Failed to update King command:', err);
       }
     }
-    if (isSoundEnabled) tableAudio.playCardFlip();
+    dispatchSfx(() => tableAudio.playCardFlip());
     setRevealStage((prev) => ({ ...prev, isOpen: false }));
   };
 
   // Close reveal modal without passing turn (e.g. from Inspect mode)
   const handleCloseRevealModal = () => {
-    if (isSoundEnabled) tableAudio.playCardFlip();
+    dispatchSfx(() => tableAudio.playCardFlip());
     setRevealStage((prev) => ({ ...prev, isOpen: false }));
   };
 
   // Open Current Card in Grand Showcase Again (Inspect Mode)
   const handleInspectCurrentCard = () => {
     if (!activeRoom?.doraemonCurrentCardId) return;
-    if (isSoundEnabled) tableAudio.playCardFlip();
+    dispatchSfx(() => tableAudio.playCardFlip());
     const lastDrawer =
       activeRoom.doraemonDrawHistory?.[0]?.playerName || 'ผู้เล่น';
     const currentKingCmd =
@@ -366,7 +451,7 @@ export function useDoraemonGame({
         kingModalData.newCommandInput.trim()
       );
       setKingModalData((prev) => ({ ...prev, isOpen: false }));
-      if (isSoundEnabled) tableAudio.playCardFlip();
+      dispatchSfx(() => tableAudio.playCardFlip());
     } catch (err) {
       console.error('Failed to submit King command:', err);
     }
@@ -378,7 +463,7 @@ export function useDoraemonGame({
     try {
       await updateDoraemonCustomRules(activeRoom.id, customRulesState);
       setIsRulesModalOpen(false);
-      if (isSoundEnabled) tableAudio.playCardFlip();
+      dispatchSfx(() => tableAudio.playCardFlip());
     } catch (err) {
       console.error('Failed to update custom rules:', err);
     }
@@ -391,7 +476,7 @@ export function useDoraemonGame({
     try {
       await runStartGameTransition(activeRoom.roomCode, async () => {
         await resetDoraemonGame(activeRoom.id);
-        if (isSoundEnabled) tableAudio.playDiceRoll();
+        dispatchSfx(() => tableAudio.playDiceRoll());
       });
     } catch (err) {
       console.error('Failed to reset game:', err);
@@ -434,8 +519,12 @@ export function useDoraemonGame({
     activeRoom,
     roomId,
     isLoading,
-    isSoundEnabled,
-    setIsSoundEnabled,
+    audio,
+    isVoiceEnabled,
+    setIsVoiceEnabled,
+    isSfxEnabled,
+    setIsSfxEnabled,
+    replayCurrentAnnouncement,
     isFullscreen,
     containerRef,
     transitionProps,

@@ -68,73 +68,26 @@ service cloud.firestore {
              data.toUid.size() <= 128;
     }
 
-    // Validation for Room documents
+    // Validation for Room documents (Enterprise Dual-Read Envelope + Extensible Pattern Guards)
     function isValidRoom(data) {
       return data.roomCode is string &&
              data.roomCode.size() == 4 &&
              data.roomCode.matches('^[0-9A-Z]{4}$') &&
-             data.gameId in ['cheese-thief', 'insider', 'undercover', 'detective-club', 'avalon', 'hues-cues', 'dying-message', 'doraemon', 'saboteur', 'dead-last'] &&
+             data.gameId is string &&
+             data.gameId.size() >= 2 &&
+             data.gameId.size() <= 48 &&
+             data.gameId.matches('^[a-z][a-z0-9_\\-]*$') &&
              data.hostId is string &&
+             data.hostId.size() > 0 &&
              data.hostId.size() <= 128 &&
-             data.status in [
-               'lobby',
-               'role_deal',
-               'dice_roll',
-               'night_phases',
-               'follower_phase',
-               'voting',
-               'word_reveal',
-               'question_phase',
-               'discussion_guesser_vote',
-               'general_vote',
-               'game_over',
-               'undercover_deal',
-               'undercover_clue',
-               'undercover_vote',
-               'undercover_mrwhite_guess',
-               'undercover_game_over',
-               'dc_word_entry',
-               'dc_card_rounds',
-               'dc_discussion',
-               'dc_voting',
-               'dc_scoring',
-               'dc_match_over',
-               'avalon_role_reveal',
-               'avalon_team_selection',
-               'avalon_team_vote',
-               'avalon_quest_vote',
-               'avalon_quest_result',
-               'avalon_assassination',
-               'avalon_scoring',
-               'avalon_game_over',
-               'hc_clue_1',
-               'hc_guess_1',
-               'hc_clue_2',
-               'hc_guess_2',
-               'hc_scoring',
-               'hc_game_over',
-               'dm_role_deal',
-               'dm_night_kill',
-               'dm_victim_clue',
-               'dm_special_roles',
-               'dm_day_discussion',
-               'dm_voting',
-               'dm_round_verdict',
-               'dm_game_over',
-               'doraemon_setup',
-               'doraemon_playing',
-               'doraemon_game_over',
-               'saboteur_role_deal',
-               'saboteur_playing',
-               'saboteur_round_end',
-               'saboteur_game_over',
-               'dl_collusion',
-               'dl_vote_reveal',
-               'dl_ambush_revenge',
-               'dl_showdown',
-               'dl_round_end',
-               'dl_game_over'
-             ] &&
+             data.status is string &&
+             data.status.size() >= 2 &&
+             data.status.size() <= 48 &&
+             data.status.matches('^[a-z][a-z0-9_]*$') &&
+             (!('ipadConnected' in data) || data.ipadConnected is bool) &&
+             (!('ipadLastSeen' in data) || (data.ipadLastSeen is string && data.ipadLastSeen.size() <= 64)) &&
+             (!('speakerMode' in data) || data.speakerMode in ['ipad', 'host']) &&
+             (!('gameState' in data) || data.gameState is map) &&
              (!('dmSpeakerMode' in data) || data.dmSpeakerMode in ['ipad', 'host']) &&
              (!('sabSpeakerMode' in data) || data.sabSpeakerMode in ['ipad', 'host']) &&
              (!('dlSpeakerMode' in data) || data.dlSpeakerMode in ['ipad', 'host']) &&

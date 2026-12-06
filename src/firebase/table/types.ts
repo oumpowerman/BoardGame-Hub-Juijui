@@ -1,4 +1,5 @@
 import { InsiderWordCategoryId } from '../../data/insiderWords';
+import { PlayableGameSlug } from '../../config/gameSlugs';
 
 export type GamePhase =
   | 'lobby'
@@ -29,6 +30,7 @@ export type GamePhase =
   | 'avalon_role_reveal'
   | 'avalon_team_selection'
   | 'avalon_team_vote'
+  | 'avalon_team_vote_result'
   | 'avalon_quest_vote'
   | 'avalon_quest_result'
   | 'avalon_assassination'
@@ -65,7 +67,17 @@ export type GamePhase =
   | 'dl_ambush_revenge'
   | 'dl_showdown'
   | 'dl_round_end'
-  | 'dl_game_over';
+  | 'dl_game_over'
+  // One Night Ultimate Werewolf phases
+  | 'ww_deal_roles'
+  | 'ww_night'
+  | 'ww_discussion'
+  | 'ww_voting'
+  | 'ww_finished'
+  // Ayutthaya: Golden Trade phases
+  | 'ayu_setup'
+  | 'ayu_playing'
+  | 'ayu_finished';
 
 export type PlayerRoleCard =
   | 'cheese_thief'
@@ -135,6 +147,20 @@ export interface AvalonQuestResult {
   passed: boolean;
 }
 
+export interface AvalonTeamVoteRecord {
+  id: string;
+  questIndex: number;
+  attemptNumber: number;
+  leaderId: string;
+  leaderName: string;
+  proposedTeamIds: string[];
+  votes: Record<string, 'approve' | 'reject'>;
+  approves: number;
+  rejects: number;
+  approved: boolean;
+  timestamp: string;
+}
+
 export interface HuesCuesGuessEntry {
   uid: string;
   playerName: string;
@@ -165,17 +191,7 @@ export interface FirestoreRoom {
   id: string;
   roomCode: string;
   roomName?: string;
-  gameId:
-    | 'cheese-thief'
-    | 'insider'
-    | 'undercover'
-    | 'detective-club'
-    | 'avalon'
-    | 'hues-cues'
-    | 'dying-message'
-    | 'doraemon'
-    | 'saboteur'
-    | 'dead-last';
+  gameId: PlayableGameSlug;
   hostId: string;
   hostName: string;
   status: GamePhase;
@@ -275,6 +291,16 @@ export interface FirestoreRoom {
   avalonEvilWinsCount?: number;
   avalonAssassinationTargetId?: string;
   avalonAssassinationSuccess?: boolean;
+  avalonRoleReadyIds?: string[];
+  avalonVoteHistory?: AvalonTeamVoteRecord[];
+  avalonPendingNextStatus?:
+    | 'avalon_quest_vote'
+    | 'avalon_team_selection'
+    | 'avalon_scoring'
+    | '';
+  avalonPendingNextLeaderId?: string;
+  avalonWinReason?: string;
+  avalonEloRecorded?: boolean;
   // Hues and Cues Specific Fields
   hcIpadConnected?: boolean;
   hcIpadLastSeen?: string;
@@ -333,6 +359,11 @@ export interface FirestoreRoom {
     | 'sab_diggers'
     | 'sab_saboteurs'
     | 'dl_winner'
+    | 'ww_village'
+    | 'ww_werewolf'
+    | 'ww_tanner'
+    | 'ww_tanner_village'
+    | 'ayu_winner'
     | 'nobody'
     | 'in_progress'
     | 'none';
@@ -502,6 +533,11 @@ export interface FirestoreRoom {
   } | null;
   doraemonCustomRules?: Record<string, string>;
   doraemonTotalDrawnCount?: number;
+  // Standard Enterprise Room Envelope Fields (Dual-Read Compatible)
+  ipadConnected?: boolean;
+  ipadLastSeen?: string;
+  speakerMode?: 'ipad' | 'host';
+  gameState?: Record<string, unknown>;
   playerCount?: number;
   maxPlayers?: number;
   createdAt: string;
@@ -568,6 +604,8 @@ export interface FirestorePlayer {
   dlGoldCards?: number[];
   dlScore?: number;
   dlLastRoundGain?: number;
+  // Standard Enterprise Player State Envelope (for future games)
+  playerState?: Record<string, unknown>;
   joinedAt: string;
 }
 

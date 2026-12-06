@@ -152,8 +152,11 @@ test('ELO delta and leaderboard update sort players accurately', () => {
 
 test('Catalog and Sub-forum filtering work by category, game slug, and search query', () => {
   const bluffGames = filterBoardGames(BOARD_GAMES, 'bluffing', '');
-  assert.equal(bluffGames.length, 1);
-  assert.equal(bluffGames[0].slug, 'cheese-thief');
+  assert.ok(bluffGames.some((g) => g.slug === 'cheese-thief'));
+
+  const strategyGames = filterBoardGames(BOARD_GAMES, 'strategy', 'อโยธยา');
+  assert.equal(strategyGames.length, 1);
+  assert.equal(strategyGames[0].slug, 'catan-frontier');
 
   const deductionGames = filterBoardGames(BOARD_GAMES, 'social-deduction', '');
   assert.ok(deductionGames.some((g) => g.slug === 'insider'));

@@ -7,14 +7,13 @@ import {
   Clock,
   Crown,
   Eye,
-  Radio,
+  Loader2,
   RotateCcw,
   ShieldAlert,
   Skull,
   Sparkles,
   Trophy,
   Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
@@ -24,13 +23,17 @@ import {
   getDeadLastColorMeta,
 } from '../../data/deadLastData';
 import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 interface DeadLastIpadBoardViewProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   remainingSeconds: number | null;
+  isBusy?: boolean;
   isVoiceEnabled: boolean;
   setIsVoiceEnabled: (v: boolean) => void;
+  isSfxEnabled: boolean;
+  setIsSfxEnabled: (v: boolean) => void;
   ttsSnapshot: TtsStatusSnapshot;
   activeSpeakerMode: 'ipad' | 'host';
   isDesignatedSpeaker: boolean;
@@ -54,8 +57,11 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
   room,
   players,
   remainingSeconds,
+  isBusy = false,
   isVoiceEnabled,
   setIsVoiceEnabled,
+  isSfxEnabled,
+  setIsSfxEnabled,
   ttsSnapshot,
   activeSpeakerMode,
   isDesignatedSpeaker,
@@ -75,6 +81,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
   const lastVote = room.dlLastVoteResult;
   const showdown = room.dlShowdownResult;
   const roundSummary = room.dlRoundSummary;
+  const isTiebreakerRound = Boolean(room.dlIsTiebreakerShowdown);
 
   const livingPlayers = players.filter((p) => aliveSet.has(p.id));
   const lockedVoteCount = livingPlayers.filter((p) =>
@@ -120,43 +127,17 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleSpeakerMode}
-            className="h-9 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            title="สลับลำโพงเสียง GM"
-          >
-            <Radio className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden md:inline">
-              {activeSpeakerMode === 'ipad' ? 'เสียงที่ iPad' : 'เสียงที่โฮสต์'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onReplayGm}
-            className="h-9 w-9 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 flex items-center justify-center cursor-pointer"
-            aria-label="ฟังเสียง GM ซ้ำ"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
-            className={`h-9 w-9 rounded-xl border flex items-center justify-center cursor-pointer ${
-              isVoiceEnabled
-                ? 'bg-emerald-950/70 border-emerald-600/60 text-emerald-300'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-400'
-            }`}
-            aria-label={isVoiceEnabled ? 'ปิดเสียง GM' : 'เปิดเสียง GM'}
-          >
-            {isVoiceEnabled ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
-          </button>
+          <TabletopAudioControlBar
+            tone="dark"
+            isVoiceEnabled={isVoiceEnabled}
+            onToggleVoice={() => setIsVoiceEnabled(!isVoiceEnabled)}
+            isSfxEnabled={isSfxEnabled}
+            onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
+            onReplayGm={onReplayGm}
+            showSpeakerToggle
+            activeSpeakerMode={activeSpeakerMode}
+            onToggleSpeakerMode={onToggleSpeakerMode}
+          />
 
           <button
             type="button"
@@ -201,13 +182,19 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               <div className="min-w-0 space-y-1">
                 <div className="text-xs font-black uppercase tracking-wider text-amber-400">
                   {room.status === 'dl_collusion' &&
-                    `ช่วงสมคบคิด · เทิร์นโหวตที่ ${room.dlVoteTurnNumber || 1}`}
+                    (isTiebreakerRound
+                      ? `TIE-BREAKER ROUND · เทิร์นโหวตที่ ${
+                          room.dlVoteTurnNumber || 1
+                        }`
+                      : `ช่วงสมคบคิด · เทิร์นโหวตที่ ${
+                          room.dlVoteTurnNumber || 1
+                        }`)}
                   {room.status === 'dl_ambush_revenge' &&
                     'ซุ่มโจมตีสำเร็จ! เลือกสวนกลับ'}
                   {room.status === 'dl_vote_reveal' &&
                     'เปิดการ์ดโหวตพร้อมกัน!'}
                   {room.status === 'dl_showdown' &&
-                    (room.dlIsTiebreakerShowdown
+                    (isTiebreakerRound
                       ? 'TIE-BREAKER FINAL SHOWDOWN'
                       : 'FINAL SHOWDOWN · วัดใจ 2 คนสุดท้าย')}
                   {room.status === 'dl_round_end' &&
@@ -260,7 +247,9 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
             <div className="rounded-3xl bg-gradient-to-br from-amber-950/40 via-[#181312] to-[#110e10] border border-amber-500/40 p-4 flex items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="text-xs font-black text-amber-400">
-                  กองทองคำกลางโต๊ะ (คว่ำหน้า)
+                  {centerPotCount > 4
+                    ? 'กองทองคำทบสะสม (คว่ำหน้า)'
+                    : 'กองทองคำกลางโต๊ะ (คว่ำหน้า)'}
                 </div>
                 <div className="text-2xl font-black text-white tabular-nums">
                   {centerPotCount} แท่งทองคำ
@@ -275,11 +264,11 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               </div>
 
               <div className="flex items-center -space-x-2 shrink-0">
-                {Array.from({ length: Math.min(centerPotCount, 6) }).map(
+                {Array.from({ length: Math.min(centerPotCount, 8) }).map(
                   (_, i) => (
                     <div
                       key={i}
-                      className="w-10 h-14 rounded-xl bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 border-2 border-amber-200/80 shadow-lg flex items-center justify-center text-zinc-950 font-black text-sm"
+                      className="w-9 h-14 rounded-xl bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 border-2 border-amber-200/80 shadow-lg flex items-center justify-center text-zinc-950 font-black text-sm"
                     >
                       ?
                     </div>
@@ -556,44 +545,69 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               {room.status === 'dl_collusion' && onForceRevealVotes && (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={onForceRevealVotes}
-                  className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Eye className="w-4 h-4" />
-                  เปิดการ์ดโหวตทันที
+                  {isBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                  {isBusy ? 'กำลังเปิดการ์ด...' : 'เปิดการ์ดโหวตทันที'}
                 </button>
               )}
 
               {room.status === 'dl_vote_reveal' && onProceedAfterReveal && (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={onProceedAfterReveal}
-                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
-                  ดำเนินการต่อ
-                  <ArrowRight className="w-4 h-4" />
+                  {isBusy ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      กำลังดำเนินการ...
+                    </>
+                  ) : (
+                    <>
+                      ดำเนินการต่อ
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
                 </button>
               )}
 
               {room.status === 'dl_round_end' && onAdvanceNextRound && (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={onAdvanceNextRound}
-                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  รอบถัดไป / ตรวจผลแชมป์
+                  {isBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                  {isBusy ? 'กำลังประมวลผล...' : 'รอบถัดไป / ตรวจผลแชมป์'}
                 </button>
               )}
 
               {room.status === 'dl_game_over' && onResetToLobby && (
                 <button
                   type="button"
+                  disabled={isBusy}
                   onClick={onResetToLobby}
-                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  กลับล็อบบี้เล่นใหม่
+                  {isBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4" />
+                  )}
+                  {isBusy ? 'กำลังรีเซ็ต...' : 'กลับล็อบบี้เล่นใหม่'}
                 </button>
               )}
             </div>

@@ -1,9 +1,12 @@
 import React from 'react';
+import { Volume2 } from 'lucide-react';
 import { GameSceneTransition } from '../transitions/GameSceneTransition';
 import { UserProfile } from '../../firebase/userService';
 import { FirestoreRoom } from '../../firebase/table/types';
 import { CardRank } from '../../data/doraemonRules';
 import { useDoraemonGame } from '../../hooks/useDoraemonGame';
+import { getPluginBySlug } from '../../config/gameRegistry';
+import { resolveShellThemeTokens } from '../common/TabletopShellThemes';
 import { DoraemonSetupView } from './DoraemonSetupView';
 import { DoraemonTopBar } from './DoraemonTopBar';
 import { DoraemonPinnedBadges } from './DoraemonPinnedBadges';
@@ -32,8 +35,12 @@ export const DoraemonScreen: React.FC<DoraemonScreenProps> = ({
   const {
     activeRoom,
     isLoading,
-    isSoundEnabled,
-    setIsSoundEnabled,
+    audio,
+    isVoiceEnabled,
+    setIsVoiceEnabled,
+    isSfxEnabled,
+    setIsSfxEnabled,
+    replayCurrentAnnouncement,
     isFullscreen,
     containerRef,
     transitionProps,
@@ -85,6 +92,11 @@ export const DoraemonScreen: React.FC<DoraemonScreenProps> = ({
     onActiveRoomChange,
   });
 
+  const theme = resolveShellThemeTokens(
+    'doraemon',
+    getPluginBySlug('doraemon')?.shellTheme
+  );
+
   // =========================================================================
   // VIEW 1: SETUP SCREEN (ใส่ชื่อทุกคน, ปรับลำดับคิว, ตั้งคำสั่ง K แรก)
   // =========================================================================
@@ -92,13 +104,15 @@ export const DoraemonScreen: React.FC<DoraemonScreenProps> = ({
     return (
       <div
         ref={containerRef}
-        className="min-h-screen bg-gradient-to-b from-amber-50 via-rose-50/40 to-sky-50 text-slate-900 p-4 sm:p-6"
+        className={`min-h-screen ${theme.rootBg} text-slate-900 p-4 sm:p-6`}
       >
         <GameSceneTransition {...transitionProps} />
         <DoraemonSetupView
           onBackToCatalog={onBackToCatalog}
-          isSoundEnabled={isSoundEnabled}
-          onToggleSound={() => setIsSoundEnabled(!isSoundEnabled)}
+          isVoiceEnabled={isVoiceEnabled}
+          onToggleVoice={() => setIsVoiceEnabled(!isVoiceEnabled)}
+          isSfxEnabled={isSfxEnabled}
+          onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
           initialKingCommand={initialKingCommand}
@@ -144,8 +158,11 @@ export const DoraemonScreen: React.FC<DoraemonScreenProps> = ({
               backToDoraemonSetup(activeRoom.id)
             )
           }
-          isSoundEnabled={isSoundEnabled}
-          onToggleSound={() => setIsSoundEnabled(!isSoundEnabled)}
+          isVoiceEnabled={isVoiceEnabled}
+          onToggleVoice={() => setIsVoiceEnabled(!isVoiceEnabled)}
+          isSfxEnabled={isSfxEnabled}
+          onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
+          onReplayGm={replayCurrentAnnouncement}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
           onHideHeader={() => setIsHeaderVisible(false)}
@@ -162,6 +179,22 @@ export const DoraemonScreen: React.FC<DoraemonScreenProps> = ({
           </button>
         </div>
       )}
+
+      {/* Audio Auto-Unlock Banner */}
+      {audio.isDesignatedSpeaker &&
+        audio.isVoiceEnabled &&
+        audio.ttsSnapshot.status === 'needs_unlock' && (
+          <div className="max-w-4xl mx-auto w-full pb-2">
+            <button
+              type="button"
+              onClick={audio.replayCurrentAnnouncement}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-100 border-2 border-amber-400 text-amber-950 text-xs font-black flex items-center justify-center gap-2 shadow-sm hover:bg-amber-200 cursor-pointer animate-pulse"
+            >
+              <Volume2 className="w-4 h-4 shrink-0 text-amber-700" />
+              <span>แตะ 1 ครั้งเพื่อปลดล็อกเสียงพากย์ GM บนเบราว์เซอร์นี้</span>
+            </button>
+          </div>
+        )}
 
       {/* Main Playing Area */}
       <div className="max-w-4xl mx-auto w-full my-auto space-y-4">

@@ -77,11 +77,11 @@ export const CollapsibleLobbyDrawer: React.FC<CollapsibleLobbyDrawerProps> = ({
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {icon && <span className="shrink-0">{icon}</span>}
           <div className="min-w-0 flex-1">
-            <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+            <div className="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">
               {title}
             </div>
             {summaryText && !isOpen && (
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
                 {summaryText}
               </div>
             )}

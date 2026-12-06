@@ -122,11 +122,13 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["cheese-thief", "insider", "undercover", "detective-club", "avalon", "hues-cues", "dying-message", "doraemon", "saboteur", "dead-last"],
-          "description": "Game type selected for this tabletop room"
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9_\\-]*$",
+          "description": "Registered game plugin slug for this tabletop room"
         },
         "hostId": {
           "type": "string",
+          "maxLength": 128,
           "description": "UID of the table host"
         },
         "hostName": {
@@ -136,66 +138,28 @@
         },
         "status": {
           "type": "string",
-          "enum": [
-            "lobby",
-            "role_deal",
-            "dice_roll",
-            "night_phases",
-            "follower_phase",
-            "voting",
-            "word_reveal",
-            "question_phase",
-            "discussion_guesser_vote",
-            "general_vote",
-            "game_over",
-            "undercover_deal",
-            "undercover_clue",
-            "undercover_vote",
-            "undercover_mrwhite_guess",
-            "undercover_game_over",
-            "dc_word_entry",
-            "dc_card_rounds",
-            "dc_discussion",
-            "dc_voting",
-            "dc_scoring",
-            "dc_match_over",
-            "avalon_role_reveal",
-            "avalon_team_selection",
-            "avalon_team_vote",
-            "avalon_quest_vote",
-            "avalon_quest_result",
-            "avalon_assassination",
-            "avalon_scoring",
-            "avalon_game_over",
-            "hc_clue_1",
-            "hc_guess_1",
-            "hc_clue_2",
-            "hc_guess_2",
-            "hc_scoring",
-            "hc_game_over",
-            "dm_role_deal",
-            "dm_night_kill",
-            "dm_victim_clue",
-            "dm_special_roles",
-            "dm_day_discussion",
-            "dm_voting",
-            "dm_round_verdict",
-            "dm_game_over",
-            "doraemon_setup",
-            "doraemon_playing",
-            "doraemon_game_over",
-            "saboteur_role_deal",
-            "saboteur_playing",
-            "saboteur_round_end",
-            "saboteur_game_over",
-            "dl_collusion",
-            "dl_vote_reveal",
-            "dl_ambush_revenge",
-            "dl_showdown",
-            "dl_round_end",
-            "dl_game_over"
-          ],
+          "maxLength": 48,
+          "pattern": "^[a-z][a-z0-9_]*$",
           "description": "Current lifecycle phase of the board game"
+        },
+        "ipadConnected": {
+          "type": "boolean",
+          "description": "Standard envelope flag indicating an iPad central board is paired"
+        },
+        "ipadLastSeen": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64,
+          "description": "Timestamp of last iPad central board heartbeat"
+        },
+        "speakerMode": {
+          "type": "string",
+          "enum": ["ipad", "host"],
+          "description": "Standard envelope GM voice speaker routing mode"
+        },
+        "gameState": {
+          "type": "object",
+          "description": "Namespaced game-specific state payload envelope for future games"
         },
         "nightHour": {
           "type": "number",
@@ -313,6 +277,11 @@
             "sab_diggers",
             "sab_saboteurs",
             "dl_winner",
+            "ww_village",
+            "ww_werewolf",
+            "ww_tanner",
+            "ww_tanner_village",
+            "ayu_winner",
             "nobody",
             "in_progress",
             "none"

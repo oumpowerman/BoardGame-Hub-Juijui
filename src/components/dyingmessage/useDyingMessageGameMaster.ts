@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import {
   FirestoreRoom,
   FirestorePlayer,
@@ -10,12 +10,14 @@ import {
   castDyingMessageVote,
   updateDyingMessageSpeakerMode,
   isAutoControlledSeat,
+  resolveUnifiedSpeakerState,
 } from '../../firebase/tableService';
-import {
-  thaiGameMaster,
-  TtsStatusSnapshot,
-} from '../../utils/thaiGameMasterTTS';
+import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
 import { tableAudio } from '../../utils/tableAudio';
+import {
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
 
 interface UseDyingMessageGameMasterProps {
   activeRoom: FirestoreRoom | null;
@@ -201,35 +203,87 @@ function playPhaseChime(chime: ChimeType, round: number) {
   }
 }
 
+export const DYING_MESSAGE_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: (room) =>
+    resolveUnifiedSpeakerState(room, {
+      ipadConnectedKey: 'dmIpadConnected',
+      speakerModeKey: 'dmSpeakerMode',
+    }),
+  persistSpeakerMode: async (roomId, nextMode) => {
+    await updateDyingMessageSpeakerMode(roomId, nextMode);
+  },
+  resolvePhaseAudio: (room) => {
+    const info = getDyingMessagePhaseNarration(room);
+    if (!info.script) return null;
+
+    const round = room.dmRoundNumber || 1;
+    const currentRoundEvidence = room.dmEvidenceRounds?.find(
+      (r) => r.roundNumber === round
+    );
+    const doctorEliminatedThisRound = Boolean(
+      currentRoundEvidence?.eliminatedFakeCardId
+    );
+    const phaseKey = `${room.id}_${room.status}_r${round}_${doctorEliminatedThisRound}`;
+
+    return {
+      phaseKey,
+      priority: 'CRITICAL_PHASE',
+      playSfx: () => playPhaseChime(info.chime, round),
+      narration: info.clipId
+        ? {
+            kind: 'clip',
+            clipId: info.clipId,
+            dynamicText: info.dynamicCallout,
+            dynamicPosition: info.calloutPosition ?? 'after',
+          }
+        : {
+            kind: 'text',
+            text: info.script,
+            rate: 0.95,
+          },
+    };
+  },
+  resolveReplayText: (room) => {
+    const info = getDyingMessagePhaseNarration(room);
+    return info.script || 'กำลังเข้าสู่คดีเบาะแสมรณะครับ';
+  },
+  testVoice: {
+    clipId: 'dm_test',
+    playSfx: () => tableAudio.playWakeChime(3),
+  },
+};
+
 export function useDyingMessageGameMaster({
   activeRoom,
   players,
   currentUid,
   isIpadBoardView,
 }: UseDyingMessageGameMasterProps) {
-  const [isVoiceEnabled, setIsVoiceEnabled] = useState<boolean>(true);
   const [debateSecondsLeft, setDebateSecondsLeft] = useState<number>(180);
-  const [ttsSnapshot, setTtsSnapshot] = useState<TtsStatusSnapshot>(() =>
-    thaiGameMaster.getStatusSnapshot()
-  );
-  const lastAnnouncedKeyRef = useRef<string>('');
+
+  const orchestrator = useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView,
+    audioPack: DYING_MESSAGE_AUDIO_PACK,
+  });
+
+  const {
+    isVoiceEnabled,
+    setIsVoiceEnabled,
+    isSfxEnabled,
+    setIsSfxEnabled,
+    ttsSnapshot,
+    activeSpeakerMode,
+    isDesignatedSpeaker,
+    shouldSpeakOnThisDevice,
+    testGmVoice,
+    toggleSpeakerMode,
+    dispatchSfx,
+  } = orchestrator;
 
   const isHost = activeRoom?.hostId === currentUid;
-  const activeSpeakerMode: 'ipad' | 'host' = activeRoom?.dmIpadConnected
-    ? activeRoom.dmSpeakerMode === 'host'
-      ? 'host'
-      : 'ipad'
-    : 'host';
-
-  const isDesignatedSpeaker = activeRoom
-    ? activeRoom.dmIpadConnected
-      ? activeSpeakerMode === 'host'
-        ? isHost
-        : isIpadBoardView
-      : isHost
-    : false;
-
-  const shouldSpeakOnThisDevice = isVoiceEnabled && isDesignatedSpeaker;
 
   const {
     phaseTitle: currentPhaseTitle,
@@ -239,32 +293,6 @@ export function useDyingMessageGameMaster({
     dynamicCallout: currentDynamicCallout,
     calloutPosition: currentCalloutPosition,
   } = getDyingMessagePhaseNarration(activeRoom);
-
-  // 0. Subscribe to global TTS status & passively unlock audio on first user gesture
-  useEffect(() => {
-    const unsub = thaiGameMaster.subscribeStatus(setTtsSnapshot);
-    return () => unsub();
-  }, []);
-
-  useEffect(() => {
-    if (!activeRoom || typeof window === 'undefined') return;
-    const handleFirstGesture = () => {
-      thaiGameMaster.unlockFromUserGesture();
-    };
-    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
-    window.addEventListener('keydown', handleFirstGesture, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('keydown', handleFirstGesture);
-    };
-  }, [activeRoom?.id]);
-
-  // Cancel any lingering speech when leaving Dying Message
-  useEffect(() => {
-    return () => {
-      thaiGameMaster.cancel();
-    };
-  }, []);
 
   // 1. Debate Countdown Timer during dm_day_discussion + failover auto-transition
   useEffect(() => {
@@ -311,64 +339,7 @@ export function useDyingMessageGameMaster({
     isIpadBoardView,
   ]);
 
-  // 2. Thai Game Master TTS Narration & Sound Effects
-  useEffect(() => {
-    if (!activeRoom) {
-      lastAnnouncedKeyRef.current = '';
-      return;
-    }
-
-    if (activeRoom.status === 'lobby') {
-      lastAnnouncedKeyRef.current = '';
-      return;
-    }
-
-    // Check speaker permission BEFORE marking phaseKey as announced
-    if (!shouldSpeakOnThisDevice || !currentGmScript) return;
-
-    const round = activeRoom.dmRoundNumber || 1;
-    const currentRoundEvidence = activeRoom.dmEvidenceRounds?.find(
-      (r) => r.roundNumber === round
-    );
-    const doctorEliminatedThisRound = Boolean(
-      currentRoundEvidence?.eliminatedFakeCardId
-    );
-    const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}_${doctorEliminatedThisRound}`;
-
-    if (lastAnnouncedKeyRef.current === phaseKey) return;
-    lastAnnouncedKeyRef.current = phaseKey;
-
-    playPhaseChime(currentPhaseChime, round);
-    if (currentPhaseClipId) {
-      thaiGameMaster.speakDyingMessagePhase(
-        currentPhaseClipId,
-        phaseKey,
-        currentDynamicCallout,
-        true,
-        currentCalloutPosition
-      );
-    } else {
-      thaiGameMaster.speak(currentGmScript, phaseKey, 0.95, 1.0, true);
-    }
-  }, [
-    activeRoom?.id,
-    activeRoom?.status,
-    activeRoom?.dmRoundNumber,
-    activeRoom?.dmDoctorSkillUsed,
-    activeRoom?.dmEvidenceRounds,
-    activeRoom?.dmVictimName,
-    activeRoom?.winnerTeam,
-    activeRoom?.dmKillerName,
-    activeRoom?.dmLastEliminatedName,
-    shouldSpeakOnThisDevice,
-    currentGmScript,
-    currentPhaseChime,
-    currentPhaseClipId,
-    currentDynamicCallout,
-    currentCalloutPosition,
-  ]);
-
-  // 3. Automated Bot AI Controller (Runs on Host/iPad immediately, or any active client as fallback)
+  // 2. Automated Bot AI Controller (Runs on Host/iPad immediately, or any active client as fallback)
   useEffect(() => {
     if (!activeRoom) return;
     const isPrimaryController =
@@ -381,7 +352,7 @@ export function useDyingMessageGameMaster({
     const victim = players.find((p) => p.id === activeRoom.dmVictimId);
     const detective = players.find((p) => p.id === activeRoom.dmDetectiveId);
 
-    // 3A. Bot Killer selects Victim in dm_night_kill
+    // 2A. Bot Killer selects Victim in dm_night_kill
     if (
       activeRoom.status === 'dm_night_kill' &&
       killer &&
@@ -416,7 +387,7 @@ export function useDyingMessageGameMaster({
       }
     }
 
-    // 3B. Bot Victim or Bot Killer selects Evidence Cards in dm_victim_clue
+    // 2B. Bot Victim or Bot Killer selects Evidence Cards in dm_victim_clue
     if (activeRoom.status === 'dm_victim_clue') {
       const timers: number[] = [];
 
@@ -456,7 +427,7 @@ export function useDyingMessageGameMaster({
       return () => timers.forEach((t) => window.clearTimeout(t));
     }
 
-    // 3C. Bot Detective inspects a suspect in dm_special_roles
+    // 2C. Bot Detective inspects a suspect in dm_special_roles
     if (
       activeRoom.status === 'dm_special_roles' &&
       detective &&
@@ -474,7 +445,7 @@ export function useDyingMessageGameMaster({
       }
     }
 
-    // 3D. Bot Players cast votes in dm_voting
+    // 2D. Bot Players cast votes in dm_voting
     if (activeRoom.status === 'dm_voting') {
       const alivePlayers = players.filter((p) => p.dmIsAlive !== false);
       const aliveHumans = alivePlayers.filter(
@@ -521,15 +492,14 @@ export function useDyingMessageGameMaster({
     if (!isVoiceEnabled) {
       setIsVoiceEnabled(true);
     }
-    thaiGameMaster.setEnabled(true);
 
     if (!activeRoom || activeRoom.status === 'lobby') {
-      thaiGameMaster.testDyingMessageVoice();
+      testGmVoice();
       return;
     }
 
     const round = activeRoom.dmRoundNumber || 1;
-    playPhaseChime(currentPhaseChime, round);
+    dispatchSfx(() => playPhaseChime(currentPhaseChime, round));
     const replayKey = `replay_${activeRoom.id}_${activeRoom.status}_${Date.now()}`;
     if (currentPhaseClipId) {
       thaiGameMaster.speakClip(
@@ -545,6 +515,9 @@ export function useDyingMessageGameMaster({
   }, [
     activeRoom,
     isVoiceEnabled,
+    setIsVoiceEnabled,
+    testGmVoice,
+    dispatchSfx,
     currentPhaseChime,
     currentPhaseClipId,
     currentDynamicCallout,
@@ -556,25 +529,12 @@ export function useDyingMessageGameMaster({
     unlockAndReplay();
   }, [unlockAndReplay]);
 
-  const testGmVoice = useCallback(() => {
-    if (!isVoiceEnabled) {
-      setIsVoiceEnabled(true);
-    }
-    thaiGameMaster.setEnabled(true);
-    thaiGameMaster.testDyingMessageVoice();
-  }, [isVoiceEnabled]);
-
-  const toggleSpeakerMode = useCallback(async () => {
-    if (!activeRoom) return;
-    thaiGameMaster.unlockFromUserGesture();
-    const nextMode: 'ipad' | 'host' =
-      activeSpeakerMode === 'host' ? 'ipad' : 'host';
-    await updateDyingMessageSpeakerMode(activeRoom.id, nextMode);
-  }, [activeRoom, activeSpeakerMode]);
-
   return {
+    audio: orchestrator,
     isVoiceEnabled,
     setIsVoiceEnabled,
+    isSfxEnabled,
+    setIsSfxEnabled,
     debateSecondsLeft,
     ttsSnapshot,
     activeSpeakerMode,

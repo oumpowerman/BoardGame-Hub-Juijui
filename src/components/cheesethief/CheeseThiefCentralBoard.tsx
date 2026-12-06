@@ -3,14 +3,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Tablet,
   Smartphone,
-  Volume2,
-  VolumeX,
   Trophy,
   Clock,
   Play,
   Pause,
   FastForward,
-  CheckCircle2,
   Sparkles,
   QrCode,
   Users,
@@ -23,17 +20,21 @@ import {
   HOUR_THAI_NAMES,
   getCheeseThiefRoleDetails,
 } from '../inperson/phases/phaseUtils';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 export interface CheeseThiefCentralBoardProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   currentUid: string;
   isHostVoiceEnabled: boolean;
+  isSfxEnabled: boolean;
   hourSecondsLeft: number;
   debateSecondsLeft: number;
   isLoading: boolean;
   onToggleVoice: () => void;
+  onToggleSfx: () => void;
   onTestVoice: () => void;
+  onReplayGm?: () => void;
   onSwitchToPhoneView: () => void;
   onOpenScoreModal: () => void;
   onOpenShareModal: () => void;
@@ -50,11 +51,14 @@ export const CheeseThiefCentralBoard: React.FC<CheeseThiefCentralBoardProps> = (
   players,
   currentUid,
   isHostVoiceEnabled,
+  isSfxEnabled,
   hourSecondsLeft,
   debateSecondsLeft,
   isLoading,
   onToggleVoice,
+  onToggleSfx,
   onTestVoice,
+  onReplayGm,
   onSwitchToPhoneView,
   onOpenScoreModal,
   onOpenShareModal,
@@ -121,27 +125,21 @@ export const CheeseThiefCentralBoard: React.FC<CheeseThiefCentralBoardProps> = (
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleVoice}
-            className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
-              isHostVoiceEnabled
-                ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
-                : 'bg-white/5 border-white/15 text-slate-300 hover:bg-white/10'
-            }`}
-          >
-            {isHostVoiceEnabled ? (
-              <Volume2 className="w-4 h-4 text-emerald-400" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-slate-400" />
-            )}
-            <span>{isHostVoiceEnabled ? 'เสียงพากย์ GM: เปิด' : 'เสียงพากย์ GM: ปิด'}</span>
-          </button>
+          <TabletopAudioControlBar
+            isVoiceEnabled={isHostVoiceEnabled}
+            onToggleVoice={onToggleVoice}
+            isSfxEnabled={isSfxEnabled}
+            onToggleSfx={onToggleSfx}
+            onReplayGm={onReplayGm}
+            tone="dark"
+            size="md"
+            showLabels="always"
+          />
 
           <button
             type="button"
             onClick={onTestVoice}
-            className="px-3 py-2 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 border border-white/15 text-amber-200 cursor-pointer transition-colors"
+            className="h-9 px-3 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/15 border border-white/15 text-amber-200 cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             🔊 ทดสอบเสียง
           </button>

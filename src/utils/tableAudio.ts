@@ -6,9 +6,40 @@ type NavigatorWithAudioSession = Navigator & {
   };
 };
 
+const SFX_STORAGE_KEY = 'boardgame_tabletop_sfx_enabled';
+
 class TableAudioSynthesizer {
   private ctx: AudioContext | null = null;
   private isPrimed: boolean = false;
+  private sfxEnabled: boolean = true;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem(SFX_STORAGE_KEY);
+        if (saved === 'false') {
+          this.sfxEnabled = false;
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+  }
+
+  public isSfxEnabled(): boolean {
+    return this.sfxEnabled;
+  }
+
+  public setSfxEnabled(enabled: boolean): void {
+    this.sfxEnabled = enabled;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(SFX_STORAGE_KEY, String(enabled));
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+  }
 
   private getAudioContextCtor(): typeof AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -102,6 +133,7 @@ class TableAudioSynthesizer {
   }
 
   private withActiveContext(fn: (ctx: AudioContext) => void) {
+    if (!this.sfxEnabled) return;
     const ctx = this.getSharedContext();
     if (!ctx) return;
 
@@ -114,7 +146,7 @@ class TableAudioSynthesizer {
     ctx
       .resume()
       .then(() => {
-        if (ctx.state === 'running') {
+        if (this.sfxEnabled && ctx.state === 'running') {
           fn(ctx);
         }
       })

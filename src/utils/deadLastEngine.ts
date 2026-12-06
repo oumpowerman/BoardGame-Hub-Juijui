@@ -193,7 +193,8 @@ export function resolveDeadLastShowdown(
   centerPot: number[],
   allPlayerIds: string[],
   currentDeck: number[],
-  playerNames: Record<string, string>
+  playerNames: Record<string, string>,
+  isTiebreaker = false
 ): DeadLastShowdownOutcome {
   const pot = [...centerPot];
   let deck = [...currentDeck];
@@ -226,15 +227,19 @@ export function resolveDeadLastShowdown(
   } else if (choiceA === 'steal' && choiceB === 'steal') {
     isDoubleSteal = true;
     remainingCenterPot = pot;
-    const others = allPlayerIds.filter(
-      (id) => id !== finalistAId && id !== finalistBId
-    );
-    for (const oid of others) {
-      const res = drawGoldBars(deck, 1);
-      deck = res.remainingDeck;
-      consolationPayouts[oid] = res.drawn;
+    if (isTiebreaker) {
+      summaryTh = `โลภชนกันในรอบไทเบรกเกอร์! ${nameA} และ ${nameB} ชิงทองชนกัน อดทั้งคู่! ทอง ${pot.length} แท่งค้างกอง (ไม่มีทองปลอบใจสำหรับคนนอกรอบตัดสิน)`;
+    } else {
+      const others = allPlayerIds.filter(
+        (id) => id !== finalistAId && id !== finalistBId
+      );
+      for (const oid of others) {
+        const res = drawGoldBars(deck, 1);
+        deck = res.remainingDeck;
+        consolationPayouts[oid] = res.drawn;
+      }
+      summaryTh = `โลภชนกันพังทั้งคู่! ${nameA} และ ${nameB} ชิงทองชนกัน อดทั้งสองคน! ทอง ${pot.length} แท่งค้างกอง และเพื่อนที่ตกรอบรับคนละ 1 แท่ง!`;
     }
-    summaryTh = `โลภชนกันพังทั้งคู่! ${nameA} และ ${nameB} ชิงทองชนกัน อดทั้งสองคน! ทอง ${pot.length} แท่งค้างกอง และเพื่อนที่ตกรอบรับคนละ 1 แท่ง!`;
   } else if (choiceA === 'grab' && choiceB === 'grab') {
     if (pot.length >= 2) {
       payouts[finalistAId] = [pot[0]];

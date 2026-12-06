@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   FirestoreRoom,
@@ -8,6 +8,100 @@ import {
 } from '../../firebase/tableService';
 import { tableAudio } from '../../utils/tableAudio';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import {
+  PhaseAudioInstruction,
+  TabletopAudioOrchestratorState,
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
+
+export const INSIDER_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: () => ({
+    isIpadConnected: false,
+    speakerMode: 'host',
+  }),
+
+  persistSpeakerMode: async () => {
+    // Insider uses Host phone as single central GM speaker
+  },
+
+  resolvePhaseAudio: (room: FirestoreRoom): PhaseAudioInstruction | null => {
+    const phaseKey = `${room.id}_${room.status}_${room.secretWord || ''}`;
+
+    if (room.status === 'question_phase') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'in_quiz_start',
+        },
+      };
+    }
+
+    if (room.status === 'discussion_guesser_vote') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'in_word_guessed',
+          dynamicText: room.guesserPlayerName || 'ผู้เล่น',
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    if (room.status === 'general_vote') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'in_general_vote',
+        },
+      };
+    }
+
+    if (room.status === 'game_over' && room.winnerTeam === 'nobody') {
+      return {
+        phaseKey: `${phaseKey}_timeout`,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDramaticReveal(false),
+        narration: {
+          kind: 'clip',
+          clipId: 'in_timeout_loss',
+        },
+      };
+    }
+
+    return null;
+  },
+
+  resolveReplayText: (room: FirestoreRoom) => {
+    if (room.status === 'word_reveal') {
+      return 'ช่วงตรวจสอบคำลับ ให้ทุกคนหลับตารอสัญญาณจากผู้คุมเกมครับ';
+    }
+    if (room.status === 'question_phase') {
+      return 'เริ่มช่วงถามตอบทายคำลับ ถามคำถามใช่หรือไม่ใช่กับผู้คุมคำใบ้ได้เลยครับ';
+    }
+    if (room.status === 'discussion_guesser_vote') {
+      return 'ทายคำลับสำเร็จแล้วครับ เริ่มพูดคุยจับผิดและโหวตหาตัวจอมบงการกันได้เลยครับ';
+    }
+    if (room.status === 'general_vote') {
+      return 'เข้าสู่รอบโหวตใหญ่ ชี้ตัวผู้ต้องสงสัยว่าเป็นจอมบงการพร้อมกันครับ';
+    }
+    return 'ยินดีต้อนรับสู่โต๊ะจอมบงการคำใบ้ ระบบเสียงพากย์พร้อมใช้งานครับ';
+  },
+
+  testVoice: {
+    clipId: 'in_test_voice',
+    playSfx: () => tableAudio.playMorningGong(),
+  },
+};
 
 export interface UseInsiderGameMasterOptions {
   activeRoom: FirestoreRoom | null;
@@ -16,8 +110,13 @@ export interface UseInsiderGameMasterOptions {
 }
 
 export interface UseInsiderGameMasterReturn {
+  audio: TabletopAudioOrchestratorState;
   isHostVoiceEnabled: boolean;
-  setIsHostVoiceEnabled: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsHostVoiceEnabled: (enabled: boolean) => void;
+  isSfxEnabled: boolean;
+  setIsSfxEnabled: (enabled: boolean) => void;
+  testGmVoice: () => void;
+  replayCurrentAnnouncement: () => void;
   insiderRevealCountdown: number | null;
   setInsiderRevealCountdown: React.Dispatch<React.SetStateAction<number | null>>;
   insiderRevealStage: 'idle' | 'master_closing' | 'insider_peeking';
@@ -26,7 +125,7 @@ export interface UseInsiderGameMasterReturn {
 }
 
 /**
- * Custom Hook isolating Thai Game Master Speech Synthesizer (TTS),
+ * Custom Hook isolating Insider Audio Orchestration (GM Voice + SFX),
  * 2-Stage Insider peek countdown (3s Master + 8s Insider), sand-timer quiz countdown,
  * discussion timer, and victory audio fanfare.
  */
@@ -35,21 +134,26 @@ export function useInsiderGameMaster({
   players,
   currentUid,
 }: UseInsiderGameMasterOptions): UseInsiderGameMasterReturn {
-  const [isHostVoiceEnabled, setIsHostVoiceEnabled] = useState<boolean>(true);
-  const [insiderRevealCountdown, setInsiderRevealCountdown] = useState<number | null>(null);
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView: false,
+    audioPack: INSIDER_AUDIO_PACK,
+  });
+
+  const [insiderRevealCountdown, setInsiderRevealCountdown] = useState<
+    number | null
+  >(null);
   const [insiderRevealStage, setInsiderRevealStage] = useState<
     'idle' | 'master_closing' | 'insider_peeking'
   >('idle');
   const [quizSecondsLeft, setQuizSecondsLeft] = useState<number>(180);
-  const [discussionSecondsLeft, setDiscussionSecondsLeft] = useState<number>(120);
-  const timerSequenceActiveRef = useState<{ activeKey: string }>({ activeKey: '' })[0];
-
-  // Stop ongoing narration on unmount
-  useEffect(() => {
-    return () => {
-      thaiGameMaster.cancel();
-    };
-  }, []);
+  const [discussionSecondsLeft, setDiscussionSecondsLeft] =
+    useState<number>(120);
+  const timerSequenceActiveRef = useRef<{ activeKey: string }>({
+    activeKey: '',
+  });
 
   // STEP 3: Night Secret Word Reveal + 2-Stage Smooth Sequence
   // Stage 1: Master Close Eyes (3s) -> Stage 2: Insider Peek Word (8s) (Total 11s)
@@ -57,42 +161,40 @@ export function useInsiderGameMaster({
     if (!activeRoom || activeRoom.status !== 'word_reveal') {
       setInsiderRevealCountdown(null);
       setInsiderRevealStage('idle');
-      timerSequenceActiveRef.activeKey = '';
+      timerSequenceActiveRef.current.activeKey = '';
       return;
     }
 
     const isHost = activeRoom.hostId === currentUid;
 
-    // Stage 0: Master is checking and confirming the word
     if (!activeRoom.insiderEyesOpen) {
       setInsiderRevealCountdown(null);
       setInsiderRevealStage('idle');
-      timerSequenceActiveRef.activeKey = '';
-      if (isHost && isHostVoiceEnabled) {
+      timerSequenceActiveRef.current.activeKey = '';
+      if (isHost && audio.isVoiceEnabled) {
         thaiGameMaster.speakInsiderMasterWordCheck();
-      } else {
+      } else if (audio.isSfxEnabled) {
         tableAudio.playHourChime(1);
       }
       return;
     }
 
-    // Guard: Prevent re-initializing the 11-second sequence on every Firestore snapshot
     const sequenceKey = `${activeRoom.id}_${activeRoom.secretWord}_revealed`;
-    if (timerSequenceActiveRef.activeKey === sequenceKey) {
+    if (timerSequenceActiveRef.current.activeKey === sequenceKey) {
       return;
     }
-    timerSequenceActiveRef.activeKey = sequenceKey;
+    timerSequenceActiveRef.current.activeKey = sequenceKey;
 
-    // STAGE 1: Master Closes Eyes (3 Seconds)
     setInsiderRevealStage('master_closing');
     setInsiderRevealCountdown(3);
-    if (isHost && isHostVoiceEnabled) {
+    if (isHost && audio.isVoiceEnabled) {
       thaiGameMaster.speakInsiderMasterCloseEyes();
-    } else {
+    } else if (audio.isSfxEnabled) {
       tableAudio.playSleepChime();
     }
 
     let remainingInStage1 = 3;
+    let stage2Interval: number | null = null;
     const stage1Interval = window.setInterval(() => {
       remainingInStage1 -= 1;
       setInsiderRevealCountdown(remainingInStage1);
@@ -100,31 +202,28 @@ export function useInsiderGameMaster({
       if (remainingInStage1 <= 0) {
         window.clearInterval(stage1Interval);
 
-        // STAGE 2: Insider Wakes Up & Peeks (8 Seconds)
         setInsiderRevealStage('insider_peeking');
         setInsiderRevealCountdown(8);
-        if (isHost && isHostVoiceEnabled) {
+        if (isHost && audio.isVoiceEnabled) {
           thaiGameMaster.speakInsiderWakeToPeekWord();
-        } else {
+        } else if (audio.isSfxEnabled) {
           tableAudio.playHourChime(4);
         }
 
         let remainingInStage2 = 8;
-        const stage2Interval = window.setInterval(() => {
+        stage2Interval = window.setInterval(() => {
           remainingInStage2 -= 1;
           setInsiderRevealCountdown(remainingInStage2);
 
-          // Alert 2 seconds before closing
-          if (remainingInStage2 === 2 && isHost && isHostVoiceEnabled) {
+          if (remainingInStage2 === 2 && isHost && audio.isVoiceEnabled) {
             thaiGameMaster.speakInsiderCloseEyes();
           }
 
           if (remainingInStage2 <= 0) {
-            window.clearInterval(stage2Interval);
+            if (stage2Interval) window.clearInterval(stage2Interval);
             setInsiderRevealCountdown(null);
             setInsiderRevealStage('idle');
 
-            // Safe transition to Quiz Phase by Host or fallback after 2.2s if Host screen locked
             const isPrimaryActive =
               isHost &&
               typeof document !== 'undefined' &&
@@ -143,6 +242,7 @@ export function useInsiderGameMaster({
 
     return () => {
       window.clearInterval(stage1Interval);
+      if (stage2Interval) window.clearInterval(stage2Interval);
     };
   }, [
     activeRoom?.id,
@@ -151,7 +251,8 @@ export function useInsiderGameMaster({
     activeRoom?.hostId,
     activeRoom?.secretWord,
     currentUid,
-    isHostVoiceEnabled,
+    audio.isVoiceEnabled,
+    audio.isSfxEnabled,
   ]);
 
   // STEP 4: Question / Quiz Phase Sand Timer Countdown
@@ -164,9 +265,7 @@ export function useInsiderGameMaster({
     setQuizSecondsLeft(duration);
 
     const isHost = activeRoom.hostId === currentUid;
-    if (isHost && isHostVoiceEnabled) {
-      thaiGameMaster.speakInsiderQuizStart();
-    } else {
+    if (!isHost && audio.isSfxEnabled) {
       tableAudio.playMorningGong();
     }
 
@@ -198,7 +297,7 @@ export function useInsiderGameMaster({
     activeRoom?.quizDurationSeconds,
     activeRoom?.hostId,
     currentUid,
-    isHostVoiceEnabled,
+    audio.isSfxEnabled,
   ]);
 
   // Master Quick Signal Audio Chime
@@ -206,13 +305,14 @@ export function useInsiderGameMaster({
     if (
       activeRoom?.status === 'question_phase' &&
       activeRoom.masterSignalCount &&
-      activeRoom.masterSignalCount > 0
+      activeRoom.masterSignalCount > 0 &&
+      audio.isSfxEnabled
     ) {
       tableAudio.playHourChime(2);
     }
-  }, [activeRoom?.masterSignalCount, activeRoom?.status]);
+  }, [activeRoom?.masterSignalCount, activeRoom?.status, audio.isSfxEnabled]);
 
-  // STEP 5A: Flipped Sand Timer Discussion & Guesser Judgment Vote
+  // STEP 5A: Flipped Sand Timer Discussion Countdown
   useEffect(() => {
     if (!activeRoom || activeRoom.status !== 'discussion_guesser_vote') {
       return;
@@ -222,11 +322,7 @@ export function useInsiderGameMaster({
     setDiscussionSecondsLeft(discussDuration);
 
     const isHost = activeRoom.hostId === currentUid;
-    if (isHost && isHostVoiceEnabled) {
-      thaiGameMaster.speakInsiderWordGuessed(
-        activeRoom.guesserPlayerName || 'ผู้เล่น'
-      );
-    } else {
+    if (!isHost && audio.isSfxEnabled) {
       tableAudio.playMorningGong();
     }
 
@@ -239,33 +335,29 @@ export function useInsiderGameMaster({
     activeRoom?.id,
     activeRoom?.status,
     activeRoom?.elapsedQuizSeconds,
-    activeRoom?.guesserPlayerName,
     activeRoom?.hostId,
     currentUid,
-    isHostVoiceEnabled,
+    audio.isSfxEnabled,
   ]);
 
-  // STEP 5B: General Vote Announcement
+  // Non-host gong on general vote
   useEffect(() => {
-    if (activeRoom?.status === 'general_vote') {
-      const isHost = activeRoom.hostId === currentUid;
-      if (isHost && isHostVoiceEnabled) {
-        thaiGameMaster.speakInsiderGeneralVote();
-      } else {
-        tableAudio.playMorningGong();
-      }
+    if (
+      activeRoom?.status === 'general_vote' &&
+      activeRoom.hostId !== currentUid &&
+      audio.isSfxEnabled
+    ) {
+      tableAudio.playMorningGong();
     }
-  }, [activeRoom?.status, activeRoom?.hostId, currentUid, isHostVoiceEnabled]);
+  }, [activeRoom?.status, activeRoom?.hostId, currentUid, audio.isSfxEnabled]);
 
   // STEP 6: Game Over Audio & Fanfare
   useEffect(() => {
     if (activeRoom?.status === 'game_over') {
-      const isHost = activeRoom.hostId === currentUid;
       if (activeRoom.winnerTeam === 'nobody') {
-        if (isHost && isHostVoiceEnabled) {
-          thaiGameMaster.speakInsiderTimeoutLoss();
+        if (audio.isSfxEnabled) {
+          tableAudio.playDramaticReveal(false);
         }
-        tableAudio.playDramaticReveal(false);
         return;
       }
 
@@ -277,7 +369,9 @@ export function useInsiderGameMaster({
           (myPlayer?.role === 'insider_common' ||
             myPlayer?.role === 'insider_master'));
 
-      tableAudio.playDramaticReveal(Boolean(isWinner));
+      if (audio.isSfxEnabled) {
+        tableAudio.playDramaticReveal(Boolean(isWinner));
+      }
       confetti({
         particleCount: 90,
         spread: 65,
@@ -287,15 +381,19 @@ export function useInsiderGameMaster({
   }, [
     activeRoom?.status,
     activeRoom?.winnerTeam,
-    activeRoom?.hostId,
     players,
     currentUid,
-    isHostVoiceEnabled,
+    audio.isSfxEnabled,
   ]);
 
   return {
-    isHostVoiceEnabled,
-    setIsHostVoiceEnabled,
+    audio,
+    isHostVoiceEnabled: audio.isVoiceEnabled,
+    setIsHostVoiceEnabled: audio.setIsVoiceEnabled,
+    isSfxEnabled: audio.isSfxEnabled,
+    setIsSfxEnabled: audio.setIsSfxEnabled,
+    testGmVoice: audio.testGmVoice,
+    replayCurrentAnnouncement: audio.replayCurrentAnnouncement,
     insiderRevealCountdown,
     setInsiderRevealCountdown,
     insiderRevealStage,

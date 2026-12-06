@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import {
   FirestorePlayer,
   FirestoreRoom,
@@ -7,18 +7,21 @@ import {
   isAutoControlledSeat,
   playSaboteurActionCard,
   playSaboteurPathTile,
+  resolveUnifiedSpeakerState,
   updateSaboteurSpeakerMode,
 } from '../../firebase/tableService';
-import {
-  TtsStatusSnapshot,
-  thaiGameMaster,
-} from '../../utils/thaiGameMasterTTS';
 import { tableAudio } from '../../utils/tableAudio';
 import { getSabCardDef } from '../../data/saboteurCards';
 import {
   SabBoardMap,
   getValidPlacementsForCard,
 } from '../../utils/saboteurEngine';
+import {
+  EventAudioInstruction,
+  PhaseAudioInstruction,
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
 
 interface UseSaboteurGameMasterProps {
   activeRoom: FirestoreRoom | null;
@@ -71,179 +74,169 @@ function playEventSfx(
   }
 }
 
+export const SABOTEUR_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: (room) =>
+    resolveUnifiedSpeakerState(room, {
+      ipadConnectedKey: 'sabIpadConnected',
+      speakerModeKey: 'sabSpeakerMode',
+    }),
+
+  persistSpeakerMode: async (roomId, nextMode) => {
+    await updateSaboteurSpeakerMode(roomId, nextMode);
+  },
+
+  resolvePhaseAudio: (
+    room: FirestoreRoom,
+    players: FirestorePlayer[]
+  ): PhaseAudioInstruction | null => {
+    if (room.status === 'lobby') return null;
+
+    const round = room.sabRoundNumber || 1;
+    const phaseKey = `${room.id}_${room.status}_r${round}`;
+
+    if (room.status === 'saboteur_role_deal') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDiceRoll(),
+        narration: {
+          kind: 'clip',
+          clipId: 'sab_role_deal',
+          dynamicText: `รอบที่ ${round}`,
+          dynamicPosition: 'before',
+        },
+      };
+    }
+
+    if (room.status === 'saboteur_playing') {
+      const firstPlayer = players.find(
+        (p) => p.id === room.sabCurrentPlayerId
+      );
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'sab_playing_start',
+          dynamicText: firstPlayer
+            ? `เริ่มเทิร์นแรกที่คุณ ${firstPlayer.name}`
+            : undefined,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    if (room.status === 'saboteur_round_end') {
+      const faction = room.sabRoundSummary?.winnerFaction;
+      if (faction === 'saboteur') {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playDramaticReveal(false),
+          narration: {
+            kind: 'clip',
+            clipId: 'sab_round_saboteurs_win',
+          },
+        };
+      }
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playGoldFoundFanfare(),
+        narration: {
+          kind: 'clip',
+          clipId: 'sab_goal_gold',
+          dynamicText: room.sabRoundSummary?.winnerSummaryTh,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    if (room.status === 'saboteur_game_over') {
+      const scores = room.sabGoldScores || {};
+      const sorted = [...players].sort(
+        (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
+      );
+      const champ = sorted[0];
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playGoldFoundFanfare(),
+        narration: {
+          kind: 'clip',
+          clipId: 'sab_game_over',
+          dynamicText: champ
+            ? `ผู้ชนะคือคุณ ${champ.name} ด้วยทองคำ ${scores[champ.id] ?? 0} ก้อน!`
+            : undefined,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    return null;
+  },
+
+  resolveEventAudio: (room: FirestoreRoom): EventAudioInstruction | null => {
+    const evt = room.sabLastEvent;
+    if (!evt) return null;
+
+    let narration: EventAudioInstruction['narration'];
+    if (room.status === 'saboteur_playing') {
+      if (evt.type === 'goal_stone') {
+        narration = { kind: 'clip', clipId: 'sab_goal_stone' };
+      } else if (evt.type === 'rockfall') {
+        narration = { kind: 'clip', clipId: 'sab_rockfall' };
+      } else if (evt.type === 'break_tool') {
+        narration = { kind: 'clip', clipId: 'sab_sabotage' };
+      } else if (evt.type === 'jail') {
+        narration = { kind: 'clip', clipId: 'sab_jail' };
+      }
+    }
+
+    return {
+      eventId: evt.id,
+      actorId: evt.actorId,
+      playSfxOnActorDevice: true,
+      priority: 'GAME_EVENT',
+      playSfx: () => playEventSfx(evt.type),
+      narration,
+    };
+  },
+
+  resolveReplayText: (room: FirestoreRoom, players: FirestorePlayer[]) => {
+    const evtSummary = room.sabLastEvent?.summaryTh;
+    const currentTurnPlayer = players.find(
+      (p) => p.id === room.sabCurrentPlayerId
+    );
+    return room.status === 'saboteur_playing' && currentTurnPlayer
+      ? `${evtSummary ? `${evtSummary} — ` : ''}ขณะนี้ถึงเทิร์นของคุณ ${currentTurnPlayer.name}`
+      : evtSummary || 'เกมซาโบทัวสองกำลังดำเนินอยู่';
+  },
+
+  testVoice: {
+    clipId: 'sab_test',
+    playSfx: () => tableAudio.playMineDig(),
+  },
+};
+
 export function useSaboteurGameMaster({
   activeRoom,
   players,
   currentUid,
   isIpadBoardView,
 }: UseSaboteurGameMasterProps) {
-  const [isVoiceEnabled, setIsVoiceEnabled] = useState<boolean>(true);
-  const [ttsSnapshot, setTtsSnapshot] = useState<TtsStatusSnapshot>(() =>
-    thaiGameMaster.getStatusSnapshot()
-  );
-
-  const lastPhaseKeyRef = useRef<string>('');
-  const lastEventIdRef = useRef<string>('');
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView,
+    audioPack: SABOTEUR_AUDIO_PACK,
+  });
 
   const isHost = activeRoom?.hostId === currentUid;
-  const activeSpeakerMode: 'ipad' | 'host' = activeRoom?.sabIpadConnected
-    ? activeRoom.sabSpeakerMode === 'host'
-      ? 'host'
-      : 'ipad'
-    : 'host';
 
-  const isDesignatedSpeaker = activeRoom
-    ? activeRoom.sabIpadConnected
-      ? activeSpeakerMode === 'host'
-        ? isHost
-        : isIpadBoardView
-      : isHost
-    : false;
-
-  const shouldSpeakOnThisDevice = isVoiceEnabled && isDesignatedSpeaker;
-
-  // Subscribe to TTS status
-  useEffect(() => {
-    const unsub = thaiGameMaster.subscribeStatus(setTtsSnapshot);
-    return () => unsub();
-  }, []);
-
-  // Passive unlock on first pointer/keyboard gesture
-  useEffect(() => {
-    if (!activeRoom || typeof window === 'undefined') return;
-    const unlock = () => {
-      thaiGameMaster.unlockFromUserGesture();
-    };
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
-  }, [activeRoom?.id]);
-
-  // Cancel lingering speech on unmount
-  useEffect(() => {
-    return () => {
-      thaiGameMaster.cancel();
-    };
-  }, []);
-
-  // 1. Phase-level Thai GM Narration
-  useEffect(() => {
-    if (!activeRoom || activeRoom.status === 'lobby') {
-      lastPhaseKeyRef.current = '';
-      lastEventIdRef.current = '';
-      return;
-    }
-    if (!shouldSpeakOnThisDevice) return;
-
-    const round = activeRoom.sabRoundNumber || 1;
-    const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}`;
-    if (lastPhaseKeyRef.current === phaseKey) return;
-    lastPhaseKeyRef.current = phaseKey;
-
-    if (activeRoom.status === 'saboteur_role_deal') {
-      tableAudio.playDiceRoll();
-      thaiGameMaster.speakClip(
-        'sab_role_deal',
-        phaseKey,
-        `รอบที่ ${round}`,
-        true,
-        'before'
-      );
-    } else if (activeRoom.status === 'saboteur_playing') {
-      tableAudio.playMorningGong();
-      const firstPlayer = players.find(
-        (p) => p.id === activeRoom.sabCurrentPlayerId
-      );
-      thaiGameMaster.speakClip(
-        'sab_playing_start',
-        phaseKey,
-        firstPlayer ? `เริ่มเทิร์นแรกที่คุณ ${firstPlayer.name}` : undefined,
-        true,
-        'after'
-      );
-    } else if (activeRoom.status === 'saboteur_round_end') {
-      const faction = activeRoom.sabRoundSummary?.winnerFaction;
-      if (faction === 'saboteur') {
-        tableAudio.playDramaticReveal(false);
-        thaiGameMaster.speakClip('sab_round_saboteurs_win', phaseKey, undefined, true);
-      } else {
-        tableAudio.playGoldFoundFanfare();
-        thaiGameMaster.speakClip(
-          'sab_goal_gold',
-          phaseKey,
-          activeRoom.sabRoundSummary?.winnerSummaryTh,
-          true,
-          'after'
-        );
-      }
-    } else if (activeRoom.status === 'saboteur_game_over') {
-      tableAudio.playGoldFoundFanfare();
-      const scores = activeRoom.sabGoldScores || {};
-      const sorted = [...players].sort(
-        (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
-      );
-      const champ = sorted[0];
-      thaiGameMaster.speakClip(
-        'sab_game_over',
-        phaseKey,
-        champ
-          ? `ผู้ชนะคือคุณ ${champ.name} ด้วยทองคำ ${scores[champ.id] ?? 0} ก้อน!`
-          : undefined,
-        true,
-        'after'
-      );
-    }
-  }, [
-    activeRoom?.id,
-    activeRoom?.status,
-    activeRoom?.sabRoundNumber,
-    activeRoom?.sabCurrentPlayerId,
-    activeRoom?.sabRoundSummary?.winnerFaction,
-    activeRoom?.sabRoundSummary?.winnerSummaryTh,
-    activeRoom?.sabGoldScores,
-    players,
-    shouldSpeakOnThisDevice,
-  ]);
-
-  // 2. Event-level SFX + Dramatic GM Callouts during saboteur_playing
-  useEffect(() => {
-    if (!activeRoom || !activeRoom.sabLastEvent) return;
-    const evt = activeRoom.sabLastEvent;
-    if (lastEventIdRef.current === evt.id) return;
-    lastEventIdRef.current = evt.id;
-
-    // Play tactile mining SFX on the designated speaker (or on the acting player's phone)
-    if (isDesignatedSpeaker || evt.actorId === currentUid) {
-      playEventSfx(evt.type);
-    }
-
-    if (!shouldSpeakOnThisDevice || activeRoom.status !== 'saboteur_playing') {
-      return;
-    }
-
-    // Dramatic events get GM voice callouts (non-interrupting queue so rapid turns stay smooth)
-    if (evt.type === 'goal_stone') {
-      thaiGameMaster.speakClip('sab_goal_stone', evt.id, undefined, false);
-    } else if (evt.type === 'rockfall') {
-      thaiGameMaster.speakClip('sab_rockfall', evt.id, undefined, false);
-    } else if (evt.type === 'break_tool') {
-      thaiGameMaster.speakClip('sab_sabotage', evt.id, undefined, false);
-    } else if (evt.type === 'jail') {
-      thaiGameMaster.speakClip('sab_jail', evt.id, undefined, false);
-    }
-  }, [
-    activeRoom?.id,
-    activeRoom?.status,
-    activeRoom?.sabLastEvent,
-    currentUid,
-    isDesignatedSpeaker,
-    shouldSpeakOnThisDevice,
-  ]);
-
-  // 3. Automated Practice Bot AI Controller (Runs on Host / iPad with smooth 850ms thinking delay)
+  // Automated Practice Bot AI Controller (Runs on Host / iPad with smooth 850ms thinking delay)
   useEffect(() => {
     if (!activeRoom) return;
     const isPrimaryController =
@@ -252,7 +245,7 @@ export function useSaboteurGameMaster({
       document.visibilityState === 'visible';
     const failoverOffsetMs = isPrimaryController ? 0 : 2200;
 
-    // 3A. Bot Turn during saboteur_playing
+    // Bot Turn during saboteur_playing
     if (activeRoom.status === 'saboteur_playing') {
       const currentBot = players.find(
         (p) => p.id === activeRoom.sabCurrentPlayerId
@@ -275,13 +268,20 @@ export function useSaboteurGameMaster({
           // 1. If jailed and has free_jail card -> free self!
           if (currentBot.sabJailed) {
             const freeCard = hand.find(
-              (cid) => getSabCardDef(cid)?.kind === 'action' &&
-                (getSabCardDef(cid) as { actionType?: string })?.actionType === 'free_jail'
+              (cid) =>
+                getSabCardDef(cid)?.kind === 'action' &&
+                (getSabCardDef(cid) as { actionType?: string })?.actionType ===
+                  'free_jail'
             );
             if (freeCard) {
-              await playSaboteurActionCard(activeRoom.id, currentBot.id, freeCard, {
-                targetPlayerId: currentBot.id,
-              });
+              await playSaboteurActionCard(
+                activeRoom.id,
+                currentBot.id,
+                freeCard,
+                {
+                  targetPlayerId: currentBot.id,
+                }
+              );
               return;
             }
           }
@@ -303,13 +303,17 @@ export function useSaboteurGameMaster({
                 def?.kind === 'action'
                   ? def.tools?.find((t) => broken.includes(t))
                   : undefined;
-              await playSaboteurActionCard(activeRoom.id, currentBot.id, fixCard, {
-                targetPlayerId: currentBot.id,
-                toolToFix: tool,
-              });
+              await playSaboteurActionCard(
+                activeRoom.id,
+                currentBot.id,
+                fixCard,
+                {
+                  targetPlayerId: currentBot.id,
+                  toolToFix: tool,
+                }
+              );
               return;
             }
-            // Or discard 2 cards to repair if hand >= 2
             if (hand.length >= 2) {
               await discardSaboteurCards(
                 activeRoom.id,
@@ -342,10 +346,8 @@ export function useSaboteurGameMaster({
                 for (const spot of spots) {
                   let score = 0;
                   if (isSaboteur) {
-                    // Saboteurs prefer dead-ends near the front or digging backward
                     score = (def.isDeadEnd ? 50 : 0) + (8 - spot.x) * 2;
                   } else {
-                    // Diggers prefer open paths pushing right toward x=8
                     if (def.isDeadEnd) {
                       score = -40;
                     } else {
@@ -394,27 +396,47 @@ export function useSaboteurGameMaster({
                 (p) => !(p.sabBrokenTools || []).includes(tool)
               );
               if (victim) {
-                await playSaboteurActionCard(activeRoom.id, currentBot.id, cid, {
-                  targetPlayerId: victim.id,
-                });
+                await playSaboteurActionCard(
+                  activeRoom.id,
+                  currentBot.id,
+                  cid,
+                  {
+                    targetPlayerId: victim.id,
+                  }
+                );
                 return;
               }
             } else if (def.actionType === 'jail') {
               const victim = others.find((p) => !p.sabJailed);
               if (victim) {
-                await playSaboteurActionCard(activeRoom.id, currentBot.id, cid, {
-                  targetPlayerId: victim.id,
-                });
+                await playSaboteurActionCard(
+                  activeRoom.id,
+                  currentBot.id,
+                  cid,
+                  {
+                    targetPlayerId: victim.id,
+                  }
+                );
                 return;
               }
             } else if (def.actionType === 'theft' && !currentBot.sabHasTheft) {
-              await playSaboteurActionCard(activeRoom.id, currentBot.id, cid, {});
+              await playSaboteurActionCard(
+                activeRoom.id,
+                currentBot.id,
+                cid,
+                {}
+              );
               return;
             } else if (def.actionType === 'map') {
               const slotIdx = Math.floor(Math.random() * 3);
-              await playSaboteurActionCard(activeRoom.id, currentBot.id, cid, {
-                goalSlotIndex: slotIdx,
-              });
+              await playSaboteurActionCard(
+                activeRoom.id,
+                currentBot.id,
+                cid,
+                {
+                  goalSlotIndex: slotIdx,
+                }
+              );
               return;
             }
           }
@@ -429,7 +451,7 @@ export function useSaboteurGameMaster({
       return () => window.clearTimeout(timer);
     }
 
-    // 3B. Bot Theft Resolution during saboteur_round_end
+    // Bot Theft Resolution during saboteur_round_end
     if (
       activeRoom.status === 'saboteur_round_end' &&
       (activeRoom.sabPendingTheftIds?.length || 0) > 0
@@ -466,53 +488,5 @@ export function useSaboteurGameMaster({
     currentUid,
   ]);
 
-  const testGmVoice = useCallback(() => {
-    thaiGameMaster.unlockFromUserGesture();
-    if (!isVoiceEnabled) setIsVoiceEnabled(true);
-    thaiGameMaster.setEnabled(true);
-    tableAudio.playMineDig();
-    thaiGameMaster.speakClip('sab_test', `sab_test_${Date.now()}`, undefined, true);
-  }, [isVoiceEnabled]);
-
-  const replayCurrentAnnouncement = useCallback(() => {
-    thaiGameMaster.unlockFromUserGesture();
-    if (!isVoiceEnabled) setIsVoiceEnabled(true);
-    thaiGameMaster.setEnabled(true);
-
-    if (!activeRoom || activeRoom.status === 'lobby') {
-      testGmVoice();
-      return;
-    }
-
-    const evtSummary = activeRoom.sabLastEvent?.summaryTh;
-    const currentTurnPlayer = players.find(
-      (p) => p.id === activeRoom.sabCurrentPlayerId
-    );
-    const replayText =
-      activeRoom.status === 'saboteur_playing' && currentTurnPlayer
-        ? `${evtSummary ? `${evtSummary} — ` : ''}ขณะนี้ถึงเทิร์นของคุณ ${currentTurnPlayer.name}`
-        : evtSummary || 'เกมซาโบทัวสองกำลังดำเนินอยู่';
-
-    thaiGameMaster.speak(replayText, `sab_replay_${Date.now()}`, 0.95, 1.0, true);
-  }, [activeRoom, isVoiceEnabled, players, testGmVoice]);
-
-  const toggleSpeakerMode = useCallback(async () => {
-    if (!activeRoom) return;
-    thaiGameMaster.unlockFromUserGesture();
-    const nextMode: 'ipad' | 'host' =
-      activeSpeakerMode === 'host' ? 'ipad' : 'host';
-    await updateSaboteurSpeakerMode(activeRoom.id, nextMode);
-  }, [activeRoom, activeSpeakerMode]);
-
-  return {
-    isVoiceEnabled,
-    setIsVoiceEnabled,
-    ttsSnapshot,
-    activeSpeakerMode,
-    isDesignatedSpeaker,
-    shouldSpeakOnThisDevice,
-    testGmVoice,
-    replayCurrentAnnouncement,
-    toggleSpeakerMode,
-  };
+  return audio;
 }

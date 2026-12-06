@@ -1,6 +1,7 @@
 import React from 'react';
 import { Dices } from 'lucide-react';
 import { ActiveSection } from '../Navbar';
+import { GAME_REGISTRY } from '../../config/gameRegistry';
 
 interface MinimalFooterProps {
   activeSection: ActiveSection;
@@ -36,7 +37,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
                 TabletopNexus
               </div>
               <p className="text-[11px] text-slate-500 truncate">
-                แพลตฟอร์มบอร์ดเกมปาร์ตี้ออนไลน์ · 8 เกมเล่นสด
+                แพลตฟอร์มบอร์ดเกมปาร์ตี้ออนไลน์ · {GAME_REGISTRY.length} เกมเล่นสด
               </p>
             </div>
           </div>

@@ -1,109 +1,180 @@
 import { useEffect, useRef } from 'react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
+import { tableAudio } from '../../utils/tableAudio';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
+import {
+  PhaseAudioInstruction,
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
 
-interface UseUndercoverGameMasterOptions {
-  currentRoom: FirestoreRoom | null;
-  players: FirestorePlayer[];
-  currentUid: string;
-  soundEnabled: boolean;
-}
+export const UNDERCOVER_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: () => ({
+    isIpadConnected: false,
+    speakerMode: 'host',
+  }),
 
-export function useUndercoverGameMaster({
-  currentRoom,
-  players,
-  currentUid,
-  soundEnabled,
-}: UseUndercoverGameMasterOptions) {
-  const lastPhaseAnnouncedRef = useRef<string>('');
-  const lastSpeakerAnnouncedRef = useRef<string>('');
-  const isHost = Boolean(
-    currentRoom && currentUid && currentRoom.hostId === currentUid
-  );
+  persistSpeakerMode: async () => {
+    // Undercover uses Host phone as single central GM speaker
+  },
 
-  useEffect(() => {
-    thaiGameMaster.setEnabled(soundEnabled);
-  }, [soundEnabled]);
-
-  useEffect(() => {
-    return () => {
-      thaiGameMaster.cancel();
-    };
-  }, []);
-
-  // Phase & Round Verdict Voice Narration (Host only)
-  useEffect(() => {
-    if (!currentRoom || !soundEnabled || !isHost) return;
-    if (currentRoom.status === 'lobby') {
-      lastPhaseAnnouncedRef.current = '';
-      lastSpeakerAnnouncedRef.current = '';
-      return;
-    }
-
-    const round = currentRoom.undercoverRoundNumber || 1;
-    const phaseKey = `${currentRoom.id}_${currentRoom.status}_r${round}_v${Boolean(
-      currentRoom.undercoverRoundVerdictPending
+  resolvePhaseAudio: (
+    room: FirestoreRoom,
+    players: FirestorePlayer[]
+  ): PhaseAudioInstruction | null => {
+    if (room.status === 'lobby') return null;
+    const round = room.undercoverRoundNumber || 1;
+    const phaseKey = `${room.id}_${room.status}_r${round}_v${Boolean(
+      room.undercoverRoundVerdictPending
     )}`;
 
-    if (lastPhaseAnnouncedRef.current === phaseKey) return;
-    lastPhaseAnnouncedRef.current = phaseKey;
+    if (room.status === 'undercover_deal') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDiceRoll(),
+        narration: {
+          kind: 'clip',
+          clipId: 'uc_deal',
+          dynamicText: `หมวด${room.undercoverCategoryLabel || 'ชีวิตประจำวัน'}`,
+          dynamicPosition: 'after',
+        },
+      };
+    }
 
-    if (currentRoom.status === 'undercover_deal') {
-      thaiGameMaster.speakUndercoverDeal(
-        currentRoom.undercoverCategoryLabel || 'ชีวิตประจำวัน'
-      );
-    } else if (currentRoom.status === 'undercover_vote') {
-      if (currentRoom.undercoverRoundVerdictPending) {
+    if (room.status === 'undercover_vote') {
+      if (room.undercoverRoundVerdictPending) {
         const eliminatedName =
-          currentRoom.undercoverLastEliminatedName || 'ผู้เล่นที่ถูกโหวต';
-        const role = currentRoom.undercoverLastEliminatedRole;
+          room.undercoverLastEliminatedName || 'ผู้เล่นที่ถูกโหวต';
+        const role = room.undercoverLastEliminatedRole;
         const roleLabel =
           role === 'undercover_spy'
             ? 'สายลับ'
             : role === 'undercover_mrwhite'
             ? 'มิสเตอร์ไวท์'
             : 'พลเมืองดี';
-        thaiGameMaster.speakUndercoverRoundVerdict(
-          eliminatedName,
-          roleLabel,
-          round + 1
-        );
-      } else {
-        thaiGameMaster.speakUndercoverVotePhase(round);
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playMorningGong(),
+          narration: {
+            kind: 'text',
+            text: `ผลการโหวต ${eliminatedName} ถูกคัดออก และบทบาทคือ ${roleLabel} เตรียมเข้าสู่รอบที่ ${
+              round + 1
+            } ครับ`,
+            rate: 0.96,
+          },
+        };
       }
-    } else if (currentRoom.status === 'undercover_mrwhite_guess') {
-      const accused = players.find((p) => p.id === currentRoom.accusedPlayerId);
-      thaiGameMaster.speakUndercoverMrWhiteChance(
-        accused?.name || 'มิสเตอร์ไวท์'
-      );
-    } else if (currentRoom.status === 'undercover_game_over') {
-      thaiGameMaster.speakUndercoverGameOver(
-        currentRoom.winnerTeam,
-        currentRoom.undercoverCivilianWord || '-',
-        currentRoom.undercoverSpyWord || '-'
-      );
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'uc_vote',
+        },
+      };
     }
-  }, [
-    currentRoom?.id,
-    currentRoom?.status,
-    currentRoom?.undercoverRoundVerdictPending,
-    currentRoom?.undercoverRoundNumber,
-    currentRoom?.undercoverLastEliminatedName,
-    currentRoom?.undercoverLastEliminatedRole,
-    currentRoom?.accusedPlayerId,
-    currentRoom?.winnerTeam,
-    soundEnabled,
-    isHost,
-    players,
-  ]);
 
-  // Speaker Turn Callout during Clue Phase (Host only)
+    if (room.status === 'undercover_mrwhite_guess') {
+      const accused = players.find((p) => p.id === room.accusedPlayerId);
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playMorningGong(),
+        narration: {
+          kind: 'clip',
+          clipId: 'uc_mrwhite_chance',
+          dynamicText: accused?.name || 'มิสเตอร์ไวท์',
+          dynamicPosition: 'before',
+        },
+      };
+    }
+
+    if (room.status === 'undercover_game_over') {
+      const winnerLabel =
+        room.winnerTeam === 'civilians'
+          ? 'ฝ่ายพลเมืองดีชนะ'
+          : room.winnerTeam === 'undercover'
+          ? 'ฝ่ายสายลับชนะ'
+          : 'มิสเตอร์ไวท์ชนะ';
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        narration: {
+          kind: 'text',
+          text: `จบเกมแล้วครับ ${winnerLabel} คำของพลเมืองคือ ${
+            room.undercoverCivilianWord || '-'
+          } และคำของสายลับคือ ${room.undercoverSpyWord || '-'}`,
+          rate: 0.96,
+        },
+      };
+    }
+
+    return null;
+  },
+
+  resolveReplayText: (room: FirestoreRoom, players: FirestorePlayer[]) => {
+    const round = room.undercoverRoundNumber || 1;
+    if (room.status === 'undercover_deal') {
+      return `แจกคำศัพท์ลับแล้วครับ หมวด ${
+        room.undercoverCategoryLabel || 'ชีวิตประจำวัน'
+      } ทุกคนแอบดูคำของตัวเองได้เลยครับ`;
+    }
+    if (room.status === 'undercover_clue') {
+      const speaker = players.find((p) => p.id === room.undercoverTurnPlayerId);
+      return `รอบที่ ${round} ถึงตาของ ${
+        speaker?.name || 'ผู้เล่นคนถัดไป'
+      } บอกคำใบ้ครับ`;
+    }
+    if (room.status === 'undercover_vote') {
+      return `รอบที่ ${round} หมดเวลาบอกคำใบ้แล้วครับ เริ่มโหวตจับสายลับกันเลย`;
+    }
+    if (room.status === 'undercover_mrwhite_guess') {
+      const accused = players.find((p) => p.id === room.accusedPlayerId);
+      return `${accused?.name || 'มิสเตอร์ไวท์'} มีโอกาสทายคำลับของพลเมืองดีเพื่อพลิกชนะครับ`;
+    }
+    return 'ยินดีต้อนรับสู่โต๊ะสายลับสลับคำ ระบบเสียงพากย์พร้อมใช้งานครับ';
+  },
+
+  testVoice: {
+    clipId: 'uc_test_voice',
+    playSfx: () => tableAudio.playDiceRoll(),
+  },
+};
+
+interface UseUndercoverGameMasterOptions {
+  currentRoom: FirestoreRoom | null;
+  players: FirestorePlayer[];
+  currentUid: string;
+}
+
+export function useUndercoverGameMaster({
+  currentRoom,
+  players,
+  currentUid,
+}: UseUndercoverGameMasterOptions) {
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom: currentRoom,
+    players,
+    currentUid,
+    isIpadBoardView: false,
+    audioPack: UNDERCOVER_AUDIO_PACK,
+  });
+
+  const lastSpeakerAnnouncedRef = useRef<string>('');
+
+  // Speaker Turn Callout during Clue Phase (Host only, non-interrupting queue)
   useEffect(() => {
     if (!currentRoom || currentRoom.status !== 'undercover_clue') {
       lastSpeakerAnnouncedRef.current = '';
       return;
     }
-    if (!soundEnabled || !isHost || !currentRoom.undercoverTurnPlayerId) {
+    if (
+      !audio.shouldSpeakOnThisDevice ||
+      !currentRoom.undercoverTurnPlayerId
+    ) {
       return;
     }
 
@@ -124,7 +195,8 @@ export function useUndercoverGameMaster({
     currentRoom?.undercoverTurnPlayerId,
     currentRoom?.undercoverRoundNumber,
     players,
-    soundEnabled,
-    isHost,
+    audio.shouldSpeakOnThisDevice,
   ]);
+
+  return audio;
 }

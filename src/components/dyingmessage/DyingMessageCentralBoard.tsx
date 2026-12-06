@@ -36,12 +36,14 @@ import {
 import { tableAudio } from '../../utils/tableAudio';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 import { DyingMessageGmVoiceBar } from './DyingMessageGmVoiceBar';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 interface DyingMessageCentralBoardProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   isHost: boolean;
   isVoiceEnabled: boolean;
+  isSfxEnabled: boolean;
   ttsSnapshot: TtsStatusSnapshot;
   activeSpeakerMode: 'ipad' | 'host';
   isDesignatedSpeaker: boolean;
@@ -50,6 +52,7 @@ interface DyingMessageCentralBoardProps {
   debateSecondsLeft: number;
   isLoading: boolean;
   onToggleVoice: () => void;
+  onToggleSfx: () => void;
   onTestVoice: () => void;
   onUnlockAndReplay: () => void;
   onReplayScript: () => void;
@@ -71,6 +74,7 @@ export const DyingMessageCentralBoard: React.FC<
   players,
   isHost,
   isVoiceEnabled,
+  isSfxEnabled,
   ttsSnapshot,
   activeSpeakerMode,
   isDesignatedSpeaker,
@@ -79,6 +83,7 @@ export const DyingMessageCentralBoard: React.FC<
   debateSecondsLeft,
   isLoading,
   onToggleVoice,
+  onToggleSfx,
   onTestVoice,
   onUnlockAndReplay,
   onReplayScript,
@@ -245,28 +250,22 @@ export const DyingMessageCentralBoard: React.FC<
           <button
             type="button"
             onClick={onTestVoice}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-200 text-sky-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+            className="h-9 inline-flex items-center gap-1.5 px-3 rounded-xl bg-sky-100 hover:bg-sky-200 border border-sky-200 text-sky-900 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
           >
             <Volume2 className="w-4 h-4 text-sky-700" />
             <span>ทดสอบเสียง GM</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleVoice}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 ${
-              isVoiceEnabled
-                ? 'bg-emerald-100 border-emerald-300 text-emerald-950'
-                : 'bg-slate-100 border-slate-200 text-slate-500'
-            }`}
-          >
-            {isVoiceEnabled ? (
-              <Volume2 className="w-4 h-4 text-emerald-700" />
-            ) : (
-              <VolumeX className="w-4 h-4 text-slate-400" />
-            )}
-            <span>{isVoiceEnabled ? 'เสียง GM: เปิด' : 'เสียง GM: ปิด'}</span>
-          </button>
+          <TabletopAudioControlBar
+            isVoiceEnabled={isVoiceEnabled}
+            onToggleVoice={onToggleVoice}
+            isSfxEnabled={isSfxEnabled}
+            onToggleSfx={onToggleSfx}
+            onReplayGm={onReplayScript}
+            tone="light"
+            size="md"
+            showLabels="always"
+          />
 
           <button
             type="button"

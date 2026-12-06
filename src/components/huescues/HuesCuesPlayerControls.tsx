@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Eye,
   MessageSquare,
+  Loader2,
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/table/types';
 import { HUES_CUES_TILE_MAP } from '../../data/huesCuesColors';
@@ -16,12 +17,12 @@ interface HuesCuesPlayerControlsProps {
   players: FirestorePlayer[];
   myUid: string;
   isIpadMode?: boolean;
-  onSelectTargetColor: (tileId: string) => void;
-  onSubmitClue1: (clue1: string) => void;
-  onAdvanceToClue2: () => void;
-  onSubmitClue2: (clue2: string) => void;
-  onCalculateScores: () => void;
-  onStartNewRound: () => void;
+  onSelectTargetColor: (tileId: string) => void | Promise<void>;
+  onSubmitClue1: (clue1: string) => void | Promise<void>;
+  onAdvanceToClue2: () => void | Promise<void>;
+  onSubmitClue2: (clue2: string) => void | Promise<void>;
+  onCalculateScores: () => void | Promise<unknown>;
+  onStartNewRound: () => void | Promise<void>;
 }
 
 export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
@@ -39,6 +40,22 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
   const [clue1Input, setClue1Input] = useState('');
   const [clue2Input, setClue2Input] = useState('');
   const [isSecretRevealed, setIsSecretRevealed] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    'clue1' | 'clue2' | 'advance_clue2' | 'score' | 'new_round' | null
+  >(null);
+
+  const runLockedAction = async (
+    key: 'clue1' | 'clue2' | 'advance_clue2' | 'score' | 'new_round',
+    fn: () => void | Promise<unknown>
+  ) => {
+    if (pendingAction) return;
+    setPendingAction(key);
+    try {
+      await Promise.resolve(fn());
+    } finally {
+      setPendingAction(null);
+    }
+  };
 
   const phase = room.status;
   const isClueGiver = !isIpadMode && room.hcClueGiverId === myUid;
@@ -53,18 +70,18 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
   const guessesMap = room.hcGuesses || {};
   const placedCount = guesserPlayers.filter((p) => Boolean(guessesMap[p.id])).length;
 
-  const handleClue1Submit = (e: React.FormEvent, isSkipped: boolean = false) => {
+  const handleClue1Submit = async (e: React.FormEvent, isSkipped: boolean = false) => {
     e.preventDefault();
     const finalClue = isSkipped ? '🗣️ พูดคุยด้วยเสียง (ไม่พิมพ์คำใบ้)' : (clue1Input.trim() || 'คำใบ้จากเสียง');
-    onSubmitClue1(finalClue);
+    await runLockedAction('clue1', () => onSubmitClue1(finalClue));
     setClue1Input('');
     setIsSecretRevealed(false);
   };
 
-  const handleClue2Submit = (e: React.FormEvent, isSkipped: boolean = false) => {
+  const handleClue2Submit = async (e: React.FormEvent, isSkipped: boolean = false) => {
     e.preventDefault();
     const finalClue = isSkipped ? '🗣️ พูดคุยเพิ่มเติมด้วยเสียง' : (clue2Input.trim() || 'คำใบ้เพิ่มเติม');
-    onSubmitClue2(finalClue);
+    await runLockedAction('clue2', () => onSubmitClue2(finalClue));
     setClue2Input('');
   };
 
@@ -210,15 +227,21 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-300 text-amber-950 font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  disabled={Boolean(pendingAction)}
+                  className="flex-1 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-amber-950 font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>ส่งคำใบ้</span>
+                  {pendingAction === 'clue1' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                  <span>{pendingAction === 'clue1' ? 'กำลังส่งคำใบ้...' : 'ส่งคำใบ้'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => handleClue1Submit(e as any, true)}
-                  className="px-3 py-2.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  disabled={Boolean(pendingAction)}
+                  onClick={(e) => handleClue1Submit(e as unknown as React.FormEvent, true)}
+                  className="px-3 py-2.5 bg-white hover:bg-amber-100 disabled:opacity-60 text-amber-900 border border-amber-300 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                 >
                   🗣️ ข้าม (ใช้เสียงพูด)
                 </button>
@@ -243,25 +266,32 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 bg-pink-500 hover:bg-pink-400 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+                    disabled={Boolean(pendingAction)}
+                    className="flex-1 py-2.5 bg-pink-500 hover:bg-pink-400 disabled:opacity-60 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
                   >
-                    <MessageSquare className="w-4 h-4" />
-                    <span>ส่งคำใบ้รอบ 2</span>
+                    {pendingAction === 'clue2' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <MessageSquare className="w-4 h-4" />
+                    )}
+                    <span>{pendingAction === 'clue2' ? 'กำลังส่งคำใบ้...' : 'ส่งคำใบ้รอบ 2'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={(e) => handleClue2Submit(e as any, true)}
-                    className="px-3 py-2.5 bg-white hover:bg-pink-50 text-pink-900 border border-pink-300 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={Boolean(pendingAction)}
+                    onClick={(e) => handleClue2Submit(e as unknown as React.FormEvent, true)}
+                    className="px-3 py-2.5 bg-white hover:bg-pink-50 disabled:opacity-60 text-pink-900 border border-pink-300 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                   >
                     🗣️ ข้าม (ใช้เสียง)
                   </button>
                 </div>
                 <button
                   type="button"
-                  onClick={onCalculateScores}
-                  className="w-full py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                  disabled={Boolean(pendingAction)}
+                  onClick={() => runLockedAction('score', onCalculateScores)}
+                  className="w-full py-2 bg-white hover:bg-emerald-50 disabled:opacity-60 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl transition-all cursor-pointer"
                 >
-                  ข้ามไปเปิดเผยเฉลยเลย
+                  {pendingAction === 'score' ? 'กำลังคำนวณคะแนน...' : 'ข้ามไปเปิดเผยเฉลยเลย'}
                 </button>
               </div>
             </form>
@@ -287,19 +317,37 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
             <div className="flex flex-col gap-2">
               <button
                 type="button"
-                onClick={onAdvanceToClue2}
-                className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-amber-950 font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+                disabled={Boolean(pendingAction)}
+                onClick={() => runLockedAction('advance_clue2', onAdvanceToClue2)}
+                className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-amber-950 font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
-                <span>ไปตั้งคำใบ้ที่ 2 (2 คำ)</span>
-                <ArrowRight className="w-4 h-4" />
+                {pendingAction === 'advance_clue2' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="w-4 h-4" />
+                )}
+                <span>
+                  {pendingAction === 'advance_clue2'
+                    ? 'กำลังเปลี่ยนเฟส...'
+                    : 'ไปตั้งคำใบ้ที่ 2 (2 คำ)'}
+                </span>
               </button>
               <button
                 type="button"
-                onClick={onCalculateScores}
-                className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+                disabled={Boolean(pendingAction)}
+                onClick={() => runLockedAction('score', onCalculateScores)}
+                className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
-                <Trophy className="w-4 h-4" />
-                <span>เปิดเผยกรอบคะแนน 3×3 ทันที</span>
+                {pendingAction === 'score' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trophy className="w-4 h-4" />
+                )}
+                <span>
+                  {pendingAction === 'score'
+                    ? 'กำลังคำนวณคะแนน...'
+                    : 'เปิดเผยกรอบคะแนน 3×3 ทันที'}
+                </span>
               </button>
             </div>
           )}
@@ -307,22 +355,40 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
           {phase === 'hc_guess_2' && (isClueGiver || isHost || isIpadMode) && (
             <button
               type="button"
-              onClick={onCalculateScores}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+              disabled={Boolean(pendingAction)}
+              onClick={() => runLockedAction('score', onCalculateScores)}
+              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
             >
-              <Trophy className="w-4 h-4" />
-              <span>เปิดเผยกรอบคะแนน 3×3 & สรุปแต้ม</span>
+              {pendingAction === 'score' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Trophy className="w-4 h-4" />
+              )}
+              <span>
+                {pendingAction === 'score'
+                  ? 'กำลังคำนวณคะแนน...'
+                  : 'เปิดเผยกรอบคะแนน 3×3 & สรุปแต้ม'}
+              </span>
             </button>
           )}
 
           {phase === 'hc_scoring' && (isHost || isClueGiver || isIpadMode) && (
             <button
               type="button"
-              onClick={onStartNewRound}
-              className="w-full py-3 bg-amber-400 hover:bg-amber-300 text-amber-950 font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+              disabled={Boolean(pendingAction)}
+              onClick={() => runLockedAction('new_round', onStartNewRound)}
+              className="w-full py-3 bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-amber-950 font-extrabold text-xs sm:text-sm rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-2"
             >
-              <RefreshCw className="w-4 h-4" />
-              <span>เริ่มรอบถัดไป (ผลัดเปลี่ยนผู้ให้คำใบ้)</span>
+              {pendingAction === 'new_round' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span>
+                {pendingAction === 'new_round'
+                  ? 'กำลังเริ่มรอบใหม่...'
+                  : 'เริ่มรอบถัดไป (ผลัดเปลี่ยนผู้ให้คำใบ้)'}
+              </span>
             </button>
           )}
         </div>

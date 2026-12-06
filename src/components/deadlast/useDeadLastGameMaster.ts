@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FirestorePlayer,
   FirestoreRoom,
@@ -7,14 +7,17 @@ import {
   revealDeadLastVotes,
   submitDeadLastShowdownChoice,
   submitDeadLastVote,
+  resolveUnifiedSpeakerState,
   updateDeadLastSpeakerMode,
 } from '../../firebase/tableService';
-import {
-  TtsStatusSnapshot,
-  thaiGameMaster,
-} from '../../utils/thaiGameMasterTTS';
 import { tableAudio } from '../../utils/tableAudio';
 import { DeadLastShowdownChoice } from '../../data/deadLastData';
+import {
+  EventAudioInstruction,
+  PhaseAudioInstruction,
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from '../../hooks/useTabletopAudioOrchestrator';
 
 interface UseDeadLastGameMasterProps {
   activeRoom: FirestoreRoom | null;
@@ -23,355 +26,416 @@ interface UseDeadLastGameMasterProps {
   isIpadBoardView: boolean;
 }
 
+export const DEAD_LAST_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: (room) =>
+    resolveUnifiedSpeakerState(room, {
+      ipadConnectedKey: 'dlIpadConnected',
+      speakerModeKey: 'dlSpeakerMode',
+    }),
+
+  persistSpeakerMode: async (roomId, nextMode) => {
+    await updateDeadLastSpeakerMode(roomId, nextMode);
+  },
+
+  resolvePhaseAudio: (
+    room: FirestoreRoom,
+    players: FirestorePlayer[]
+  ): PhaseAudioInstruction | null => {
+    if (room.status === 'lobby') return null;
+
+    const round = room.dlRoundNumber || 1;
+    const turn = room.dlVoteTurnNumber || 1;
+    const phaseKey = `${room.id}_${room.status}_r${round}_t${turn}`;
+
+    if (room.status === 'dl_collusion') {
+      const aliveCount = room.dlAliveIds?.length || 0;
+      if (room.dlIsTiebreakerShowdown && turn === 1) {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playSuspensePulse(),
+          narration: {
+            kind: 'text',
+            text: `แต้มนำเสมอกัน ${aliveCount} คน! เริ่มรอบไทเบรกเกอร์คัดออกเฉพาะกลุ่มผู้นำ`,
+            rate: 0.98,
+            pitch: 1.0,
+          },
+        };
+      }
+      if (turn === 1) {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playDeadLastGoldClink(),
+          narration: {
+            kind: 'clip',
+            clipId: 'dl_round_start',
+            dynamicText: `รอบที่ ${round}`,
+            dynamicPosition: 'before',
+          },
+        };
+      }
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDeadLastGoldClink(),
+        narration: {
+          kind: 'text',
+          text: `เหลือผู้รอดชีวิต ${aliveCount} คน! เริ่มช่วงสมคบคิดรอบโหวตที่ ${turn}`,
+          rate: 0.98,
+          pitch: 1.0,
+        },
+      };
+    }
+
+    if (room.status === 'dl_vote_reveal') {
+      const elimCount = room.dlLastVoteResult?.eliminated?.length ?? 0;
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => {
+          tableAudio.playDeadLastRevealSlam();
+          if (elimCount > 0) {
+            window.setTimeout(() => tableAudio.playDeadLastEliminate(), 320);
+          }
+        },
+        narration: {
+          kind: 'clip',
+          clipId: 'dl_vote_reveal',
+          dynamicText: room.dlLastVoteResult?.summaryTh,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    if (room.status === 'dl_ambush_revenge') {
+      const firstAmbusherId = room.dlPendingAmbushers?.[0]?.ambusherId;
+      const ambusherName = players.find((p) => p.id === firstAmbusherId)?.name;
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDeadLastAmbush(),
+        narration: {
+          kind: 'clip',
+          clipId: 'dl_ambush_success',
+          dynamicText: ambusherName
+            ? `คุณ ${ambusherName} ซุ่มโจมตีสำเร็จ! เลือกกำจัดคนที่โหวตคุณได้เลย`
+            : undefined,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    if (room.status === 'dl_showdown') {
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playSuspensePulse(),
+        narration: {
+          kind: 'clip',
+          clipId: 'dl_showdown_start',
+          dynamicText: room.dlIsTiebreakerShowdown
+            ? 'รอบตัดสินไทเบรกเกอร์คะแนนนำเท่ากัน!'
+            : undefined,
+          dynamicPosition: 'before',
+        },
+      };
+    }
+
+    if (room.status === 'dl_round_end') {
+      const summary = room.dlRoundSummary;
+      if (summary?.outcomeType === 'no_survivors') {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playDeadLastEliminate(),
+          narration: {
+            kind: 'clip',
+            clipId: 'dl_no_survivors',
+          },
+        };
+      }
+      if (room.dlShowdownResult?.isDoubleSteal) {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playDeadLastEliminate(),
+          narration: {
+            kind: 'clip',
+            clipId: 'dl_double_steal',
+          },
+        };
+      }
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playDeadLastGoldClink(),
+        narration: {
+          kind: 'text',
+          text: summary?.summaryTh || 'สรุปการแบ่งทองคำประจำรอบ!',
+          rate: 0.98,
+          pitch: 1.0,
+        },
+      };
+    }
+
+    if (room.status === 'dl_game_over') {
+      const winnerName = room.dlWinnerName || 'ผู้ชนะ';
+      const winScore = room.dlWinnerId
+        ? room.dlScores?.[room.dlWinnerId] ?? 0
+        : 0;
+      return {
+        phaseKey,
+        priority: 'CRITICAL_PHASE',
+        playSfx: () => tableAudio.playGoldFoundFanfare(),
+        narration: {
+          kind: 'clip',
+          clipId: 'dl_game_over',
+          dynamicText: `คุณ ${winnerName} ชนะไปด้วยคะแนนรวม ${winScore} แต้ม!`,
+          dynamicPosition: 'after',
+        },
+      };
+    }
+
+    return null;
+  },
+
+  resolveEventAudio: (room: FirestoreRoom): EventAudioInstruction | null => {
+    const evt = room.dlLastEvent;
+    if (!evt) return null;
+
+    if (evt.type === 'ambush_revenge') {
+      return {
+        eventId: evt.id,
+        priority: 'GAME_EVENT',
+        playSfx: () => tableAudio.playDeadLastEliminate(),
+      };
+    }
+
+    return null;
+  },
+
+  resolveReplayText: (room: FirestoreRoom) => {
+    return (
+      room.dlLastEvent?.summaryTh ||
+      room.dlLastVoteResult?.summaryTh ||
+      'เกม Dead Last แผนปล้นหักหลังกำลังดำเนินอยู่'
+    );
+  },
+
+  testVoice: {
+    clipId: 'dl_test',
+    playSfx: () => tableAudio.playDeadLastGoldClink(),
+  },
+};
+
 export function useDeadLastGameMaster({
   activeRoom,
   players,
   currentUid,
   isIpadBoardView,
 }: UseDeadLastGameMasterProps) {
-  const [isVoiceEnabled, setIsVoiceEnabled] = useState<boolean>(true);
-  const [ttsSnapshot, setTtsSnapshot] = useState<TtsStatusSnapshot>(() =>
-    thaiGameMaster.getStatusSnapshot()
-  );
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const audio = useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView,
+    audioPack: DEAD_LAST_AUDIO_PACK,
+  });
 
-  const lastPhaseKeyRef = useRef<string>('');
-  const lastEventIdRef = useRef<string>('');
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const warned30sKeyRef = useRef<string>('');
   const autoRevealedDeadlineRef = useRef<string>('');
+  const autoRevealedAllLockedKeyRef = useRef<string>('');
   const lastTickSecRef = useRef<number>(-1);
 
+  // Stable refs prevent interval & bot timers from resetting on every render / unrelated player vote
+  const audioRef = useRef(audio);
+  audioRef.current = audio;
+  const roomRef = useRef(activeRoom);
+  roomRef.current = activeRoom;
+  const playersRef = useRef(players);
+  playersRef.current = players;
+
   const isHost = activeRoom?.hostId === currentUid;
-  const activeSpeakerMode: 'ipad' | 'host' = activeRoom?.dlIpadConnected
-    ? activeRoom.dlSpeakerMode === 'host'
-      ? 'host'
-      : 'ipad'
-    : 'host';
+  const isIpadConnected = Boolean(
+    activeRoom?.dlIpadConnected || activeRoom?.ipadConnected
+  );
 
-  const isDesignatedSpeaker = activeRoom
-    ? activeRoom.dlIpadConnected
-      ? activeSpeakerMode === 'host'
-        ? isHost
-        : isIpadBoardView
-      : isHost
-    : false;
-
-  const shouldSpeakOnThisDevice = isVoiceEnabled && isDesignatedSpeaker;
-
+  // 1. Collusion Countdown Timer + 30s GM Callout + Final 10s Ticks + Staggered Auto-Reveal
   useEffect(() => {
-    const unsub = thaiGameMaster.subscribeStatus(setTtsSnapshot);
-    return () => unsub();
-  }, []);
+    const roomId = activeRoom?.id;
+    const status = activeRoom?.status;
+    const deadline = activeRoom?.dlPhaseDeadline;
+    const durationSecs = activeRoom?.dlCollusionDurationSeconds ?? 90;
 
-  // Passive audio unlock on first pointer/keyboard gesture
-  useEffect(() => {
-    if (!activeRoom || typeof window === 'undefined') return;
-    const unlock = () => {
-      thaiGameMaster.unlockFromUserGesture();
-    };
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
-  }, [activeRoom?.id]);
-
-  useEffect(() => {
-    return () => {
-      thaiGameMaster.cancel();
-    };
-  }, []);
-
-  // 1. Collusion Countdown Timer + 30s GM Callout + Final 10s Ticks + Auto-Reveal
-  useEffect(() => {
-    if (
-      !activeRoom ||
-      activeRoom.status !== 'dl_collusion' ||
-      !activeRoom.dlPhaseDeadline
-    ) {
+    if (!roomId || status !== 'dl_collusion' || !deadline) {
       setRemainingSeconds(null);
       lastTickSecRef.current = -1;
       return;
     }
 
-    const deadlineMs = new Date(activeRoom.dlPhaseDeadline).getTime();
+    const deadlineMs = new Date(deadline).getTime();
     if (Number.isNaN(deadlineMs)) {
       setRemainingSeconds(null);
       return;
     }
 
+    let revealFailoverTimer: number | null = null;
+
     const updateTick = () => {
       const diffMs = deadlineMs - Date.now();
       const secs = Math.max(0, Math.ceil(diffMs / 1000));
-      setRemainingSeconds(secs);
+      setRemainingSeconds((prev) => (prev === secs ? prev : secs));
+
+      const currentAudio = audioRef.current;
 
       // 30-second Thai GM warning
-      const warnKey = `${activeRoom.id}_${activeRoom.dlPhaseDeadline}_30s`;
+      const warnKey = `${roomId}_${deadline}_30s`;
       if (
         secs === 30 &&
-        shouldSpeakOnThisDevice &&
+        currentAudio.shouldSpeakOnThisDevice &&
         warned30sKeyRef.current !== warnKey &&
-        (activeRoom.dlCollusionDurationSeconds ?? 90) >= 60
+        durationSecs >= 60
       ) {
         warned30sKeyRef.current = warnKey;
-        thaiGameMaster.speakClip('dl_collusion_30s', warnKey, undefined, false);
+        currentAudio.dispatchNarration(
+          { kind: 'clip', clipId: 'dl_collusion_30s' },
+          warnKey,
+          'GAME_EVENT'
+        );
       }
 
       // Final 10-second heist watch ticks on designated speaker
       if (secs > 0 && secs <= 10 && secs !== lastTickSecRef.current) {
         lastTickSecRef.current = secs;
-        if (isDesignatedSpeaker) {
-          tableAudio.playDeadLastTick(secs <= 3);
+        if (currentAudio.shouldPlaySfxOnThisDevice) {
+          currentAudio.dispatchSfx(() => tableAudio.playDeadLastTick(secs <= 3));
         }
       }
 
-      // Auto-trigger reveal when timer hits 0 (Host or iPad triggers once)
+      // Staggered Auto-Reveal when timer hits 0 (iPad primary at 0ms, Host failover at 850ms if iPad connected)
       if (
         secs <= 0 &&
         (isHost || isIpadBoardView) &&
-        autoRevealedDeadlineRef.current !== activeRoom.dlPhaseDeadline
+        autoRevealedDeadlineRef.current !== deadline
       ) {
-        autoRevealedDeadlineRef.current = activeRoom.dlPhaseDeadline || '';
-        void revealDeadLastVotes(activeRoom.id);
+        autoRevealedDeadlineRef.current = deadline;
+        const shouldDeferToIpad = !isIpadBoardView && isIpadConnected;
+        if (shouldDeferToIpad) {
+          revealFailoverTimer = window.setTimeout(() => {
+            if (roomRef.current?.status === 'dl_collusion') {
+              void revealDeadLastVotes(roomId);
+            }
+          }, 850);
+        } else {
+          void revealDeadLastVotes(roomId);
+        }
       }
     };
 
     updateTick();
     const interval = window.setInterval(updateTick, 250);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (revealFailoverTimer !== null) {
+        window.clearTimeout(revealFailoverTimer);
+      }
+    };
   }, [
     activeRoom?.id,
     activeRoom?.status,
     activeRoom?.dlPhaseDeadline,
     activeRoom?.dlCollusionDurationSeconds,
-    isDesignatedSpeaker,
     isHost,
     isIpadBoardView,
-    shouldSpeakOnThisDevice,
+    isIpadConnected,
   ]);
 
-  // 2. Phase-level Thai GM Narration & Dramatic SFX
+  // 2. Reactive All-Votes-Locked Auto-Reveal (replaces per-voter getDocs scans with zero extra reads)
+  const allAliveVotesLocked = useMemo(() => {
+    if (!activeRoom || activeRoom.status !== 'dl_collusion') return false;
+    const aliveIds = activeRoom.dlAliveIds || [];
+    if (aliveIds.length < 3) return false;
+    const aliveMap = new Map(players.map((p) => [p.id, p]));
+    return aliveIds.every((pid) => Boolean(aliveMap.get(pid)?.dlVoteTargetId));
+  }, [activeRoom?.status, activeRoom?.dlAliveIds, players]);
+
   useEffect(() => {
-    if (!activeRoom || activeRoom.status === 'lobby') {
-      lastPhaseKeyRef.current = '';
-      lastEventIdRef.current = '';
-      return;
-    }
-    if (!shouldSpeakOnThisDevice) return;
+    if (!activeRoom || !allAliveVotesLocked) return;
+    const roomId = activeRoom.id;
+    const turnKey = `${roomId}_r${activeRoom.dlRoundNumber || 1}_t${
+      activeRoom.dlVoteTurnNumber || 1
+    }`;
+    if (autoRevealedAllLockedKeyRef.current === turnKey) return;
 
-    const round = activeRoom.dlRoundNumber || 1;
-    const turn = activeRoom.dlVoteTurnNumber || 1;
-    const phaseKey = `${activeRoom.id}_${activeRoom.status}_r${round}_t${turn}`;
-    if (lastPhaseKeyRef.current === phaseKey) return;
-    lastPhaseKeyRef.current = phaseKey;
+    // Coordinator precedence: iPad (350ms) -> Host (350ms if no iPad, 1100ms failover if iPad) -> Guest failover (2400ms)
+    const delayMs = isIpadBoardView
+      ? 350
+      : isHost
+      ? isIpadConnected
+        ? 1100
+        : 350
+      : 2400;
 
-    if (activeRoom.status === 'dl_collusion') {
-      tableAudio.playDeadLastGoldClink();
-      if (turn === 1) {
-        thaiGameMaster.speakClip(
-          'dl_round_start',
-          phaseKey,
-          `รอบที่ ${round}`,
-          true,
-          'before'
-        );
-      } else {
-        const aliveCount = activeRoom.dlAliveIds?.length || 0;
-        thaiGameMaster.speak(
-          `เหลือผู้รอดชีวิต ${aliveCount} คน! เริ่มช่วงสมคบคิดรอบโหวตที่ ${turn}`,
-          phaseKey,
-          0.98,
-          1.0,
-          true
-        );
+    const timer = window.setTimeout(() => {
+      if (
+        roomRef.current?.status !== 'dl_collusion' ||
+        autoRevealedAllLockedKeyRef.current === turnKey
+      ) {
+        return;
       }
-    } else if (activeRoom.status === 'dl_vote_reveal') {
-      tableAudio.playDeadLastRevealSlam();
-      const elimCount = activeRoom.dlLastVoteResult?.eliminated?.length ?? 0;
-      if (elimCount > 0) {
-        window.setTimeout(() => tableAudio.playDeadLastEliminate(), 320);
-      }
-      thaiGameMaster.speakClip(
-        'dl_vote_reveal',
-        phaseKey,
-        activeRoom.dlLastVoteResult?.summaryTh,
-        true,
-        'after'
-      );
-    } else if (activeRoom.status === 'dl_ambush_revenge') {
-      tableAudio.playDeadLastAmbush();
-      const firstAmbusherId = activeRoom.dlPendingAmbushers?.[0]?.ambusherId;
-      const ambusherName = players.find((p) => p.id === firstAmbusherId)?.name;
-      thaiGameMaster.speakClip(
-        'dl_ambush_success',
-        phaseKey,
-        ambusherName
-          ? `คุณ ${ambusherName} ซุ่มโจมตีสำเร็จ! เลือกกำจัดคนที่โหวตคุณได้เลย`
-          : undefined,
-        true,
-        'after'
-      );
-    } else if (activeRoom.status === 'dl_showdown') {
-      tableAudio.playSuspensePulse();
-      thaiGameMaster.speakClip(
-        'dl_showdown_start',
-        phaseKey,
-        activeRoom.dlIsTiebreakerShowdown
-          ? 'รอบตัดสินไทเบรกเกอร์คะแนนนำเท่ากัน!'
-          : undefined,
-        true,
-        'before'
-      );
-    } else if (activeRoom.status === 'dl_round_end') {
-      const summary = activeRoom.dlRoundSummary;
-      if (summary?.outcomeType === 'no_survivors') {
-        tableAudio.playDeadLastEliminate();
-        thaiGameMaster.speakClip('dl_no_survivors', phaseKey, undefined, true);
-      } else if (activeRoom.dlShowdownResult?.isDoubleSteal) {
-        tableAudio.playDeadLastEliminate();
-        thaiGameMaster.speakClip('dl_double_steal', phaseKey, undefined, true);
-      } else {
-        tableAudio.playDeadLastGoldClink();
-        thaiGameMaster.speak(
-          summary?.summaryTh || 'สรุปการแบ่งทองคำประจำรอบ!',
-          phaseKey,
-          0.98,
-          1.0,
-          true
-        );
-      }
-    } else if (activeRoom.status === 'dl_game_over') {
-      tableAudio.playGoldFoundFanfare();
-      const winnerName = activeRoom.dlWinnerName || 'ผู้ชนะ';
-      const winScore = activeRoom.dlWinnerId
-        ? activeRoom.dlScores?.[activeRoom.dlWinnerId] ?? 0
-        : 0;
-      thaiGameMaster.speakClip(
-        'dl_game_over',
-        phaseKey,
-        `คุณ ${winnerName} ชนะไปด้วยคะแนนรวม ${winScore} แต้ม!`,
-        true,
-        'after'
-      );
-    }
+      autoRevealedAllLockedKeyRef.current = turnKey;
+      void revealDeadLastVotes(roomId);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
   }, [
     activeRoom?.id,
-    activeRoom?.status,
     activeRoom?.dlRoundNumber,
     activeRoom?.dlVoteTurnNumber,
-    activeRoom?.dlAliveIds,
-    activeRoom?.dlLastVoteResult?.summaryTh,
-    activeRoom?.dlLastVoteResult?.eliminated,
-    activeRoom?.dlPendingAmbushers,
-    activeRoom?.dlIsTiebreakerShowdown,
-    activeRoom?.dlRoundSummary,
-    activeRoom?.dlShowdownResult?.isDoubleSteal,
-    activeRoom?.dlWinnerId,
-    activeRoom?.dlWinnerName,
-    activeRoom?.dlScores,
-    players,
-    shouldSpeakOnThisDevice,
+    allAliveVotesLocked,
+    isHost,
+    isIpadBoardView,
+    isIpadConnected,
   ]);
 
-  // 3. Event-level SFX for Ambush Revenge follow-ups
-  useEffect(() => {
-    if (!activeRoom?.dlLastEvent) return;
-    const evt = activeRoom.dlLastEvent;
-    if (lastEventIdRef.current === evt.id) return;
-    lastEventIdRef.current = evt.id;
+  // 3. Stable Coalition-Aware Practice Bot AI (never resets bot think timer when human players vote)
+  const nextBotActionKey = useMemo(() => {
+    if (!activeRoom) return '';
+    const round = activeRoom.dlRoundNumber || 1;
+    const turn = activeRoom.dlVoteTurnNumber || 1;
 
-    if (evt.type === 'ambush_revenge' && isDesignatedSpeaker) {
-      tableAudio.playDeadLastEliminate();
-    }
-  }, [activeRoom?.dlLastEvent, isDesignatedSpeaker]);
-
-  // 4. Coalition-Aware Practice Bot AI (Collusion Voting, Ambush Revenge, Showdown)
-  useEffect(() => {
-    if (!activeRoom) return;
-    const isPrimaryController =
-      (isHost || isIpadBoardView) &&
-      typeof document !== 'undefined' &&
-      document.visibilityState === 'visible';
-    const failoverOffsetMs = isPrimaryController ? 0 : 2200;
-
-    // 4A. Bots vote during dl_collusion (forming a realistic leader-targeting coalition)
     if (activeRoom.status === 'dl_collusion') {
       const aliveIds = activeRoom.dlAliveIds || [];
-      const alivePlayers = players.filter((p) => aliveIds.includes(p.id));
-      const pendingBots = alivePlayers.filter(
-        (p) => !p.dlVoteTargetId && isAutoControlledSeat(p, currentUid)
+      const aliveSet = new Set(aliveIds);
+      const nextBot = players.find(
+        (p) =>
+          aliveSet.has(p.id) &&
+          !p.dlVoteTargetId &&
+          isAutoControlledSeat(p, currentUid)
       );
-      if (pendingBots.length === 0) return;
-
-      const timer = window.setTimeout(async () => {
-        try {
-          const scores = activeRoom.dlScores || {};
-          // Pick a coalition consensus target (highest-scoring living player, seeded stably per round+turn)
-          const sortedByThreat = [...alivePlayers].sort(
-            (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
-          );
-          const primaryTarget = sortedByThreat[0];
-          const secondaryTarget = sortedByThreat[1] || sortedByThreat[0];
-
-          const bot = pendingBots[0];
-          let choice: string;
-
-          // If this bot IS the top threat, 45% chance to play AMBUSH!
-          if (primaryTarget && bot.id === primaryTarget.id) {
-            choice = Math.random() < 0.45 ? 'AMBUSH' : secondaryTarget.id;
-          } else {
-            // 78% join coalition against primary threat, 12% vote secondary, 10% bluff AMBUSH
-            const roll = Math.random();
-            if (roll < 0.78 && primaryTarget) {
-              choice = primaryTarget.id;
-            } else if (roll < 0.9 && secondaryTarget && secondaryTarget.id !== bot.id) {
-              choice = secondaryTarget.id;
-            } else {
-              const fallback = alivePlayers.find((p) => p.id !== bot.id);
-              choice = roll > 0.95 ? 'AMBUSH' : fallback?.id || 'AMBUSH';
-            }
-          }
-
-          await submitDeadLastVote(activeRoom.id, bot.id, choice);
-        } catch {
-          // Ignore transient race errors
-        }
-      }, 1100 + Math.floor(Math.random() * 650) + failoverOffsetMs);
-
-      return () => window.clearTimeout(timer);
+      return nextBot
+        ? `collusion|${activeRoom.id}|r${round}|t${turn}|${nextBot.id}`
+        : '';
     }
 
-    // 4B. Bot executes Ambush Revenge if it survived via Ambush
     if (
       activeRoom.status === 'dl_ambush_revenge' &&
       (activeRoom.dlPendingAmbushers?.length || 0) > 0
     ) {
       const entry = activeRoom.dlPendingAmbushers![0];
       const botAmbusher = players.find((p) => p.id === entry.ambusherId);
-      if (!botAmbusher || !isAutoControlledSeat(botAmbusher, currentUid)) return;
-      if (entry.voterIds.length === 0) return;
-
-      const timer = window.setTimeout(async () => {
-        try {
-          const scores = activeRoom.dlScores || {};
-          const sortedVoters = [...entry.voterIds].sort(
-            (a, b) => (scores[b] ?? 0) - (scores[a] ?? 0)
-          );
-          await executeDeadLastAmbushRevenge(
-            activeRoom.id,
-            botAmbusher.id,
-            sortedVoters[0]
-          );
-        } catch {
-          // Ignore transient errors
-        }
-      }, 1300 + failoverOffsetMs);
-
-      return () => window.clearTimeout(timer);
+      if (
+        botAmbusher &&
+        entry.voterIds.length > 0 &&
+        isAutoControlledSeat(botAmbusher, currentUid)
+      ) {
+        return `revenge|${activeRoom.id}|r${round}|t${turn}|${botAmbusher.id}`;
+      }
+      return '';
     }
 
-    // 4C. Bot Final Showdown Decision (Share / Steal / Grab One & Go)
     if (activeRoom.status === 'dl_showdown') {
       const aliveIds = activeRoom.dlAliveIds || [];
       const pendingBot = players.find(
@@ -380,77 +444,160 @@ export function useDeadLastGameMaster({
           !p.dlShowdownChoice &&
           isAutoControlledSeat(p, currentUid)
       );
-      if (!pendingBot) return;
-
-      const timer = window.setTimeout(async () => {
-        try {
-          const roll = Math.random();
-          const choice: DeadLastShowdownChoice =
-            roll < 0.45 ? 'share' : roll < 0.8 ? 'steal' : 'grab';
-          await submitDeadLastShowdownChoice(activeRoom.id, pendingBot.id, choice);
-        } catch {
-          // Ignore transient errors
-        }
-      }, 1250 + failoverOffsetMs);
-
-      return () => window.clearTimeout(timer);
+      return pendingBot
+        ? `showdown|${activeRoom.id}|r${round}|${pendingBot.id}`
+        : '';
     }
+
+    return '';
   }, [
     activeRoom?.id,
     activeRoom?.status,
+    activeRoom?.dlRoundNumber,
+    activeRoom?.dlVoteTurnNumber,
     activeRoom?.dlAliveIds,
     activeRoom?.dlPendingAmbushers,
-    activeRoom?.dlScores,
-    activeRoom?.dlVoteTurnNumber,
     players,
-    isHost,
-    isIpadBoardView,
     currentUid,
   ]);
 
-  const testGmVoice = useCallback(() => {
-    thaiGameMaster.unlockFromUserGesture();
-    if (!isVoiceEnabled) setIsVoiceEnabled(true);
-    thaiGameMaster.setEnabled(true);
-    tableAudio.playDeadLastGoldClink();
-    thaiGameMaster.speakClip('dl_test', `dl_test_${Date.now()}`, undefined, true);
-  }, [isVoiceEnabled]);
+  useEffect(() => {
+    if (!nextBotActionKey) return;
+    const [mode, roomId, , , targetBotId] = nextBotActionKey.split('|');
 
-  const replayCurrentAnnouncement = useCallback(() => {
-    thaiGameMaster.unlockFromUserGesture();
-    if (!isVoiceEnabled) setIsVoiceEnabled(true);
-    thaiGameMaster.setEnabled(true);
+    const isPrimaryController =
+      (isIpadBoardView || (isHost && !isIpadConnected)) &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible';
+    const isSecondaryHost =
+      isHost &&
+      !isIpadBoardView &&
+      isIpadConnected &&
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible';
 
-    if (!activeRoom || activeRoom.status === 'lobby') {
-      testGmVoice();
-      return;
+    const failoverOffsetMs = isPrimaryController
+      ? 0
+      : isSecondaryHost
+      ? 1400
+      : 2800;
+
+    if (mode === 'collusion') {
+      const botId = targetBotId;
+      const timer = window.setTimeout(async () => {
+        try {
+          const room = roomRef.current;
+          const allPlayers = playersRef.current;
+          if (!room || room.status !== 'dl_collusion') return;
+
+          const aliveIds = room.dlAliveIds || [];
+          const alivePlayers = allPlayers.filter((p) =>
+            aliveIds.includes(p.id)
+          );
+          const bot = alivePlayers.find((p) => p.id === botId);
+          if (!bot || bot.dlVoteTargetId) return;
+
+          const scores = room.dlScores || {};
+          const sortedByThreat = [...alivePlayers].sort(
+            (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
+          );
+          const primaryTarget = sortedByThreat[0];
+          const secondaryTarget = sortedByThreat[1] || sortedByThreat[0];
+
+          let choice: string;
+          if (primaryTarget && bot.id === primaryTarget.id) {
+            choice =
+              Math.random() < 0.45
+                ? 'AMBUSH'
+                : secondaryTarget && secondaryTarget.id !== bot.id
+                ? secondaryTarget.id
+                : 'AMBUSH';
+          } else {
+            const roll = Math.random();
+            if (roll < 0.78 && primaryTarget && primaryTarget.id !== bot.id) {
+              choice = primaryTarget.id;
+            } else if (
+              roll < 0.9 &&
+              secondaryTarget &&
+              secondaryTarget.id !== bot.id
+            ) {
+              choice = secondaryTarget.id;
+            } else {
+              const fallback = alivePlayers.find((p) => p.id !== bot.id);
+              choice = roll > 0.95 ? 'AMBUSH' : fallback?.id || 'AMBUSH';
+            }
+          }
+
+          await submitDeadLastVote(roomId, bot.id, choice);
+        } catch {
+          // Ignore transient race errors
+        }
+      }, 1050 + Math.floor(Math.random() * 550) + failoverOffsetMs);
+
+      return () => window.clearTimeout(timer);
     }
 
-    const summary =
-      activeRoom.dlLastEvent?.summaryTh ||
-      activeRoom.dlLastVoteResult?.summaryTh ||
-      'เกม Dead Last แผนปล้นหักหลังกำลังดำเนินอยู่';
-    thaiGameMaster.speak(summary, `dl_replay_${Date.now()}`, 0.96, 1.0, true);
-  }, [activeRoom, isVoiceEnabled, testGmVoice]);
+    if (mode === 'revenge') {
+      const ambusherId = targetBotId;
+      const timer = window.setTimeout(async () => {
+        try {
+          const room = roomRef.current;
+          if (!room || room.status !== 'dl_ambush_revenge') return;
+          const entry = (room.dlPendingAmbushers || []).find(
+            (a) => a.ambusherId === ambusherId
+          );
+          if (!entry || entry.voterIds.length === 0) return;
 
-  const toggleSpeakerMode = useCallback(async () => {
-    if (!activeRoom) return;
-    thaiGameMaster.unlockFromUserGesture();
-    const nextMode: 'ipad' | 'host' =
-      activeSpeakerMode === 'host' ? 'ipad' : 'host';
-    await updateDeadLastSpeakerMode(activeRoom.id, nextMode);
-  }, [activeRoom, activeSpeakerMode]);
+          const aliveSet = new Set(room.dlAliveIds || []);
+          const scores = room.dlScores || {};
+          const sortedVoters = entry.voterIds
+            .filter((vid) => aliveSet.has(vid))
+            .sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0));
+          if (sortedVoters.length === 0) return;
+
+          await executeDeadLastAmbushRevenge(
+            roomId,
+            ambusherId,
+            sortedVoters[0]
+          );
+        } catch {
+          // Ignore transient errors
+        }
+      }, 1200 + failoverOffsetMs);
+
+      return () => window.clearTimeout(timer);
+    }
+
+    if (mode === 'showdown') {
+      const [, , , botId] = nextBotActionKey.split('|');
+      const timer = window.setTimeout(async () => {
+        try {
+          const room = roomRef.current;
+          const allPlayers = playersRef.current;
+          if (!room || room.status !== 'dl_showdown') return;
+          const bot = allPlayers.find((p) => p.id === botId);
+          if (!bot || bot.dlShowdownChoice) return;
+
+          const roll = Math.random();
+          const choice: DeadLastShowdownChoice =
+            roll < 0.45 ? 'share' : roll < 0.8 ? 'steal' : 'grab';
+          await submitDeadLastShowdownChoice(
+            roomId,
+            bot.id,
+            choice,
+            allPlayers.map((p) => p.id)
+          );
+        } catch {
+          // Ignore transient errors
+        }
+      }, 1200 + failoverOffsetMs);
+
+      return () => window.clearTimeout(timer);
+    }
+  }, [nextBotActionKey, isHost, isIpadBoardView, isIpadConnected]);
 
   return {
-    isVoiceEnabled,
-    setIsVoiceEnabled,
-    ttsSnapshot,
+    ...audio,
     remainingSeconds,
-    activeSpeakerMode,
-    isDesignatedSpeaker,
-    shouldSpeakOnThisDevice,
-    testGmVoice,
-    replayCurrentAnnouncement,
-    toggleSpeakerMode,
   };
 }

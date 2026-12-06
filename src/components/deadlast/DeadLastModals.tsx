@@ -1,5 +1,12 @@
 import React from 'react';
-import { Crown, RotateCcw, ShieldAlert, Sparkles, Trophy } from 'lucide-react';
+import {
+  Crown,
+  Loader2,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
 import { BaseModal } from '../BaseModal';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
@@ -29,9 +36,10 @@ export const DeadLastRuleGuideModal: React.FC<DeadLastRuleGuideModalProps> = ({
             1. เป้าหมายและแท่งทองคำ (Gold Bars)
           </h4>
           <p>
-            แต่ละรอบจะวางแท่งทองคำคว่ำหน้าไว้กลางโต๊ะ <strong>4 แท่ง</strong> (แต้มลับใบละ 3, 4 หรือ 5 แต้ม) ผู้เล่นที่สะสมทองครบ{' '}
+            แต่ละรอบจะวางแท่งทองคำคว่ำหน้าไว้กลางโต๊ะเพิ่ม{' '}
+            <strong>4 แท่ง</strong> (แต้มลับใบละ 3, 4 หรือ 5 แต้ม — หากมีทองค้างจากรอบก่อนจะทบเพิ่มเป็น 6–8+ แท่ง!) ผู้เล่นที่สะสมทองครบ{' '}
             <strong>25 แต้ม</strong> (สำหรับ 4–9 คน) หรือ <strong>24 แต้ม</strong>{' '}
-            (สำหรับ 10–12 คน) เป็นคนแรกจะชนะเกม! หากคะแนนนำเสมอกันจะตัดสินด้วยศึก Final Showdown
+            (สำหรับ 10–12 คน) เป็นคนแรกจะชนะเกม! หากคะแนนนำเสมอกัน 2 คนจะตัดสินด้วย Final Showdown หรือหากเสมอ 3 คนขึ้นไปจะดวลคัดออกเฉพาะกลุ่มผู้นำที่เสมอกัน
           </p>
         </section>
 
@@ -111,6 +119,7 @@ interface DeadLastRoundEndViewProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   isHost: boolean;
+  isBusy?: boolean;
   onAdvanceNextRound: () => void;
 }
 
@@ -118,6 +127,7 @@ export const DeadLastRoundEndView: React.FC<DeadLastRoundEndViewProps> = ({
   room,
   players,
   isHost,
+  isBusy = false,
   onAdvanceNextRound,
 }) => {
   const summary = room.dlRoundSummary;
@@ -264,11 +274,18 @@ export const DeadLastRoundEndView: React.FC<DeadLastRoundEndViewProps> = ({
       {isHost ? (
         <button
           type="button"
+          disabled={isBusy}
           onClick={onAdvanceNextRound}
-          className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+          className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
         >
-          <Sparkles className="w-5 h-5" />
-          ดำเนินการต่อ (ตรวจผลแชมป์ / เริ่มรอบถัดไป)
+          {isBusy ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <Sparkles className="w-5 h-5" />
+          )}
+          {isBusy
+            ? 'กำลังประมวลผลรอบถัดไป...'
+            : 'ดำเนินการต่อ (ตรวจผลแชมป์ / เริ่มรอบถัดไป)'}
         </button>
       ) : (
         <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs font-bold text-zinc-400">
@@ -283,6 +300,7 @@ interface DeadLastGameOverViewProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   isHost: boolean;
+  isBusy?: boolean;
   onPlayAgain: () => void;
 }
 
@@ -290,6 +308,7 @@ export const DeadLastGameOverView: React.FC<DeadLastGameOverViewProps> = ({
   room,
   players,
   isHost,
+  isBusy = false,
   onPlayAgain,
 }) => {
   const scores = room.dlScores || {};
@@ -355,11 +374,16 @@ export const DeadLastGameOverView: React.FC<DeadLastGameOverViewProps> = ({
       {isHost && (
         <button
           type="button"
+          disabled={isBusy}
           onClick={onPlayAgain}
-          className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer"
         >
-          <RotateCcw className="w-5 h-5" />
-          กลับล็อบบี้ เล่นใหม่อีกรอบ
+          {isBusy ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <RotateCcw className="w-5 h-5" />
+          )}
+          {isBusy ? 'กำลังรีเซ็ตโต๊ะ...' : 'กลับล็อบบี้ เล่นใหม่อีกรอบ'}
         </button>
       )}
     </div>

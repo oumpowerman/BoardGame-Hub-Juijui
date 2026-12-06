@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { BoardGame, PlayerRankingEntry } from '../types/boardgame';
 import { filterAndSortLeaderboard } from '../utils/gameLogic';
+import { GAME_REGISTRY } from '../config/gameRegistry';
 
 interface LeaderboardSectionProps {
   leaderboard: PlayerRankingEntry[];
@@ -30,68 +31,21 @@ const GAME_META_BADGES: Record<
     shortName: string;
     shortLabel: string;
   }
-> = {
-  'cheese-thief': {
-    emoji: '🧀',
-    badgeBg: 'bg-amber-100 border-amber-300',
-    shortName: 'หนูขโมยชีส',
-    shortLabel: 'หนูขโมยชีส (Cheese Thief)',
+> = GAME_REGISTRY.reduce(
+  (acc, plugin) => {
+    acc[plugin.slug] = {
+      emoji: plugin.leaderboardEmoji,
+      badgeBg: plugin.leaderboardBadgeBg,
+      shortName: plugin.shortName,
+      shortLabel: plugin.shortLabel,
+    };
+    return acc;
   },
-  insider: {
-    emoji: '🕵️',
-    badgeBg: 'bg-rose-100 border-rose-300',
-    shortName: 'Insider',
-    shortLabel: 'จอมบงการคำใบ้ (Insider)',
-  },
-  undercover: {
-    emoji: '🕶️',
-    badgeBg: 'bg-indigo-100 border-indigo-300',
-    shortName: 'Undercover',
-    shortLabel: 'สายลับสลับคำ (Undercover)',
-  },
-  'detective-club': {
-    emoji: '🔍',
-    badgeBg: 'bg-amber-100 border-amber-300',
-    shortName: 'นักสืบ',
-    shortLabel: 'สมาคมนักสืบ (Detective Club)',
-  },
-  avalon: {
-    emoji: '⚔️',
-    badgeBg: 'bg-emerald-100 border-emerald-300',
-    shortName: 'Avalon',
-    shortLabel: 'Avalon: ศึกอัศวินโต๊ะกลม',
-  },
-  'hues-cues': {
-    emoji: '🎨',
-    badgeBg: 'bg-pink-100 border-pink-300',
-    shortName: 'ทายสี',
-    shortLabel: 'ทายสีจากคำใบ้ (Hues & Cues)',
-  },
-  'dying-message': {
-    emoji: '🔎',
-    badgeBg: 'bg-sky-100 border-sky-300',
-    shortName: 'เบาะแสมรณะ',
-    shortLabel: 'เบาะแสมรณะ (Dying Message)',
-  },
-  doraemon: {
-    emoji: '🔔',
-    badgeBg: 'bg-cyan-100 border-cyan-300',
-    shortName: 'ไพ่โดเรม่อน',
-    shortLabel: 'ไพ่โดเรม่อน (King’s Cup)',
-  },
-  saboteur: {
-    emoji: '⛏️',
-    badgeBg: 'bg-amber-100 border-amber-400',
-    shortName: 'ซาโบทัว 2',
-    shortLabel: 'ซาโบทัว 2 (Saboteur 2)',
-  },
-  'dead-last': {
-    emoji: '💰',
-    badgeBg: 'bg-amber-100 border-amber-500',
-    shortName: 'Dead Last',
-    shortLabel: 'แผนปล้นหักหลัง (Dead Last)',
-  },
-};
+  {} as Record<
+    string,
+    { emoji: string; badgeBg: string; shortName: string; shortLabel: string }
+  >
+);
 
 export const LeaderboardSection: React.FC<LeaderboardSectionProps> = ({
   leaderboard,

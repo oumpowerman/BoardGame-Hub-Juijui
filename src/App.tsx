@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOARD_GAMES } from './data/seedData';
 import {
@@ -21,20 +21,21 @@ import { DatabaseSchemaView } from './components/DatabaseSchemaView';
 import { MinimalFooter } from './components/layout/MinimalFooter';
 import { AuthAccountScreen } from './components/auth/AuthAccountScreen';
 import { FriendManagerModal } from './components/friends/FriendManagerModal';
-import { CheeseThiefScreen } from './components/cheesethief/CheeseThiefScreen';
-import { InsiderScreen } from './components/insider/InsiderScreen';
-import { UndercoverScreen } from './components/undercover/UndercoverScreen';
-import { DetectiveClubScreen } from './components/detectiveclub/DetectiveClubScreen';
-import { AvalonScreen } from './components/avalon/AvalonScreen';
-import { HuesCuesScreen } from './components/huescues/HuesCuesScreen';
-import { DyingMessageScreen } from './components/dyingmessage/DyingMessageScreen';
-import { DoraemonScreen } from './components/doraemon/DoraemonScreen';
-import { SaboteurScreen } from './components/saboteur/SaboteurScreen';
-import { DeadLastScreen } from './components/deadlast/DeadLastScreen';
 import {
   GameSceneTransition,
   TransitionGameVariant,
 } from './components/transitions/GameSceneTransition';
+import {
+  GAME_REGISTRY_BY_SLUG,
+  PlayableGameSlug,
+  getPluginBySection,
+  getPluginBySlug,
+  isPlayableGameSlug,
+} from './config/gameRegistry';
+import {
+  buildDefaultUserRankingEntry,
+  mapLeaderboardEntryToRanking,
+} from './utils/leaderboardMapper';
 import {
   listenToActiveRooms,
   listenToLeaderboard,
@@ -98,13 +99,31 @@ export default function App() {
   const [roomInvites, setRoomInvites] = useState<RoomInviteDoc[]>([]);
   const [activeCheeseRoom, setActiveCheeseRoom] =
     useState<FirestoreRoom | null>(null);
+  const [isIpadBoardActive, setIsIpadBoardActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'board';
+  });
 
   // 4. Live Rooms, Leaderboard & Community Threads
   const [firestoreRooms, setFirestoreRooms] = useState<FirestoreRoom[]>([]);
   const [leaderboard, setLeaderboard] = useState<PlayerRankingEntry[]>([]);
   const [threads, setThreads] = useState<ForumThread[]>([]);
-  const [onlineClientsCount, setOnlineClientsCount] = useState<number>(1);
-  const [wsConnected, setWsConnected] = useState<boolean>(true);
+  const [, setOnlineClientsCount] = useState<number>(1);
+  const [, setWsConnected] = useState<boolean>(true);
+
+  // Notification banner
+  const [liveBanner, setLiveBanner] = useState<string | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+
+  const showLiveNotification = (text: string) => {
+    setLiveBanner(text);
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    bannerTimerRef.current = window.setTimeout(() => {
+      setLiveBanner(null);
+    }, 4000);
+  };
 
   // Check connection & restore logged-in user profile if previously authenticated
   useEffect(() => {
@@ -115,12 +134,9 @@ export default function App() {
           typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search)
             : null;
+        const requestedPlugin = getPluginBySlug(urlParams?.get('game'));
         const isIpadBoardScan =
-          (urlParams?.get('game') === 'hues-cues' ||
-            urlParams?.get('game') === 'cheese-thief' ||
-            urlParams?.get('game') === 'dying-message' ||
-            urlParams?.get('game') === 'saboteur' ||
-            urlParams?.get('game') === 'dead-last') &&
+          Boolean(requestedPlugin?.supportsIpadBoard) &&
           urlParams?.get('mode') === 'board' &&
           Boolean(urlParams?.get('room'));
 
@@ -208,7 +224,6 @@ export default function App() {
     const addFriendCode = params.get('addFriend');
     if (!addFriendCode || !addFriendCode.trim()) return;
 
-    // Remove query param from URL bar so it only runs once
     params.delete('addFriend');
     const cleanSearch = params.toString();
     const newUrl = `${window.location.pathname}${
@@ -227,136 +242,30 @@ export default function App() {
       });
   }, [currentUser?.uid]);
 
-  // Listen to Active Rooms
+  const isInsideActiveRoom = Boolean(activeCheeseRoom) || isIpadBoardActive;
+
+  // Listen to Active Rooms (Automatically paused while inside an active room or on iPad Central Boards to avoid cross-room read fan-out)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || isInsideActiveRoom) return;
     const unsubRooms = listenToActiveRooms((liveRooms) => {
       setFirestoreRooms(liveRooms);
     });
     return () => {
       unsubRooms();
     };
-  }, [currentUser?.uid]);
+  }, [currentUser?.uid, isInsideActiveRoom]);
 
-  // Listen to Player Leaderboard
+  // Listen to Player Leaderboard (Paused while inside an active room or on iPad Central Boards to conserve Firestore quota)
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || isInsideActiveRoom) return;
     const unsubLeaderboard = listenToLeaderboard((entries) => {
-      const mapped: PlayerRankingEntry[] = entries.map((entry) => ({
-        id: entry.id,
-        playerName: entry.playerName,
-        overallElo: entry.overallElo,
-        totalMatches: entry.matchesPlayed,
-        wins: entry.wins,
-        winRate: entry.winRate,
-        rankTitle:
-          entry.overallElo >= 1800
-            ? 'Grandmaster'
-            : entry.overallElo >= 1650
-            ? 'Master'
-            : entry.overallElo >= 1500
-            ? 'Diamond'
-            : 'Gold',
-        signatureGameId: 'cheese-thief',
-        signatureGameTitle: entry.favoriteGame || 'หนูขโมยชีส (Cheese Thief)',
-        signatureRole: 'หนูขโมยชีส',
-        streak: Math.min(entry.wins, 5),
-        gameStats: {
-          'cheese-thief': {
-            elo: entry.overallElo,
-            matches: entry.matchesPlayed,
-            wins: entry.wins,
-            winRate: entry.winRate,
-          },
-          insider: {
-            elo: entry.overallElo,
-            matches: entry.matchesPlayed,
-            wins: entry.wins,
-            winRate: entry.winRate,
-          },
-          undercover: {
-            elo: entry.overallElo,
-            matches: entry.matchesPlayed,
-            wins: entry.wins,
-            winRate: entry.winRate,
-          },
-          'detective-club': {
-            elo: entry.overallElo,
-            matches: entry.matchesPlayed,
-            wins: entry.wins,
-            winRate: entry.winRate,
-          },
-          avalon: {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          'werewolf-night': {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          'catan-frontier': {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          'hues-cues': {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          'dying-message': {
-            elo: entry.overallElo,
-            matches: entry.matchesPlayed,
-            wins: entry.wins,
-            winRate: entry.winRate,
-          },
-          doraemon: {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          saboteur: {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-          'dead-last': {
-            elo: entry.overallElo,
-            matches: 0,
-            wins: 0,
-            winRate: 0,
-          },
-        },
-      }));
-      setLeaderboard(mapped);
+      setLeaderboard(entries.map(mapLeaderboardEntryToRanking));
     });
 
     return () => {
       unsubLeaderboard();
     };
-  }, [currentUser?.uid]);
-
-  // Notification banner
-  const [liveBanner, setLiveBanner] = useState<string | null>(null);
-  const bannerTimerRef = useRef<number | null>(null);
-
-  const showLiveNotification = (text: string) => {
-    setLiveBanner(text);
-    if (bannerTimerRef.current) {
-      window.clearTimeout(bannerTimerRef.current);
-    }
-    bannerTimerRef.current = window.setTimeout(() => {
-      setLiveBanner(null);
-    }, 4000);
-  };
+  }, [currentUser?.uid, isInsideActiveRoom]);
 
   // Real-time connection for presence count & community threads
   useEffect(() => {
@@ -436,8 +345,11 @@ export default function App() {
     };
   }, []);
 
-  // Enter the Dedicated Cheese Thief Screen with Pastel Scene Transition
-  const handleEnterCheeseThiefScreen = (roomCode?: string) => {
+  // Unified Registry-Driven Game Launcher with Matching Scene Transition
+  const handleEnterGame = (slug: PlayableGameSlug, roomCode?: string) => {
+    const plugin = GAME_REGISTRY_BY_SLUG[slug];
+    if (!plugin) return;
+
     if (transitionTimerRef.current) {
       window.clearTimeout(transitionTimerRef.current);
     }
@@ -445,220 +357,13 @@ export default function App() {
     setSceneTransition({
       isVisible: true,
       direction: 'enter',
-      gameVariant: 'cheese-thief',
+      gameVariant: slug,
       roomCode,
     });
 
     // Switch screen at 260ms when curtain is 100% opaque, without scroll jitter
     window.setTimeout(() => {
-      setActiveSection('cheese-thief-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter the Dedicated Insider Screen with Crimson Mystery Scene Transition
-  const handleEnterInsiderScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'insider',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('insider-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter the Dedicated Undercover Screen with Sleek Noir Transition
-  const handleEnterUndercoverScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'undercover',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('undercover-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter the Dedicated Detective Club Screen with Vintage Gold Detective Transition
-  const handleEnterDetectiveClubScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'detective-club',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('detective-club-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter the Dedicated Avalon Screen with Royal Emerald Scene Transition
-  const handleEnterAvalonScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'avalon',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('avalon-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter Hues and Cues Screen with Vibrant Pink Color Transition
-  const handleEnterHuesCuesScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'hues-cues',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('hues-cues-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter Dying Message Screen with Sky Blue Forensic Transition
-  const handleEnterDyingMessageScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'dying-message',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('dying-message-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter Doraemon Party Card Screen with Golden King's Cup Transition
-  const handleEnterDoraemonScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'doraemon',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('doraemon-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter Saboteur 2 Screen with Golden Mine Transition
-  const handleEnterSaboteurScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'saboteur',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('saboteur-screen');
-      window.scrollTo(0, 0);
-    }, 260);
-
-    transitionTimerRef.current = window.setTimeout(() => {
-      setSceneTransition((prev) => ({ ...prev, isVisible: false }));
-    }, 620);
-  };
-
-  // Enter Dead Last Screen with Heist Gold Noir Transition
-  const handleEnterDeadLastScreen = (roomCode?: string) => {
-    if (transitionTimerRef.current) {
-      window.clearTimeout(transitionTimerRef.current);
-    }
-    setInitialRoomCode(roomCode || '');
-    setSceneTransition({
-      isVisible: true,
-      direction: 'enter',
-      gameVariant: 'dead-last',
-      roomCode,
-    });
-
-    window.setTimeout(() => {
-      setActiveSection('dead-last-screen');
+      setActiveSection(plugin.sectionId);
       window.scrollTo(0, 0);
     }, 260);
 
@@ -678,27 +383,10 @@ export default function App() {
     if (targetRoom) {
       setInitialRoomCode(targetRoom);
       if (currentUser) {
-        if (gameParam === 'avalon') {
-          handleEnterAvalonScreen(targetRoom);
-        } else if (gameParam === 'detective-club') {
-          handleEnterDetectiveClubScreen(targetRoom);
-        } else if (gameParam === 'undercover') {
-          handleEnterUndercoverScreen(targetRoom);
-        } else if (gameParam === 'insider') {
-          handleEnterInsiderScreen(targetRoom);
-        } else if (gameParam === 'hues-cues') {
-          handleEnterHuesCuesScreen(targetRoom);
-        } else if (gameParam === 'dying-message') {
-          handleEnterDyingMessageScreen(targetRoom);
-        } else if (gameParam === 'doraemon') {
-          handleEnterDoraemonScreen(targetRoom);
-        } else if (gameParam === 'saboteur') {
-          handleEnterSaboteurScreen(targetRoom);
-        } else if (gameParam === 'dead-last') {
-          handleEnterDeadLastScreen(targetRoom);
-        } else {
-          handleEnterCheeseThiefScreen(targetRoom);
-        }
+        const targetSlug: PlayableGameSlug = isPlayableGameSlug(gameParam)
+          ? gameParam
+          : 'cheese-thief';
+        handleEnterGame(targetSlug, targetRoom);
       }
     }
   }, [currentUser]);
@@ -735,27 +423,14 @@ export default function App() {
       `🔄 เชื่อมต่อกลับเข้าโต๊ะเดิม #${targetCode} (${matchedRoom.roomName}) อัตโนมัติ`
     );
 
-    if (matchedRoom.gameId === 'avalon') {
-      handleEnterAvalonScreen(targetCode);
-    } else if (matchedRoom.gameId === 'detective-club') {
-      handleEnterDetectiveClubScreen(targetCode);
-    } else if (matchedRoom.gameId === 'undercover') {
-      handleEnterUndercoverScreen(targetCode);
-    } else if (matchedRoom.gameId === 'insider') {
-      handleEnterInsiderScreen(targetCode);
-    } else if (matchedRoom.gameId === 'hues-cues') {
-      handleEnterHuesCuesScreen(matchedRoom.id);
-    } else if (matchedRoom.gameId === 'dying-message') {
-      handleEnterDyingMessageScreen(targetCode);
-    } else if (matchedRoom.gameId === 'doraemon') {
-      handleEnterDoraemonScreen(targetCode);
-    } else if (matchedRoom.gameId === 'saboteur') {
-      handleEnterSaboteurScreen(targetCode);
-    } else if (matchedRoom.gameId === 'dead-last') {
-      handleEnterDeadLastScreen(targetCode);
-    } else {
-      handleEnterCheeseThiefScreen(targetCode);
-    }
+    const targetSlug: PlayableGameSlug = isPlayableGameSlug(matchedRoom.gameId)
+      ? matchedRoom.gameId
+      : 'cheese-thief';
+    const plugin = GAME_REGISTRY_BY_SLUG[targetSlug];
+    handleEnterGame(
+      targetSlug,
+      plugin.reconnectUseRoomId ? matchedRoom.id : targetCode
+    );
   }, [currentUser, firestoreRooms]);
 
   // Exit Game Screen back to another tab with Matching Game Variant Transition
@@ -773,6 +448,8 @@ export default function App() {
     });
 
     window.setTimeout(() => {
+      setIsIpadBoardActive(false);
+      setActiveCheeseRoom(null);
       setActiveSection(targetSection);
       window.scrollTo(0, 0);
     }, 260);
@@ -784,6 +461,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOutAccount();
+    setIsIpadBoardActive(false);
     setCurrentUser(null);
     setActiveSection('catalog');
   };
@@ -796,6 +474,15 @@ export default function App() {
       `ดึง "${friend.accountName}" เข้าห้อง #${activeCheeseRoom.roomCode} แล้ว`
     );
   };
+
+  // Aggregate live room counts by game slug once via memoization
+  const liveRoomCountsByGame = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const room of firestoreRooms) {
+      counts[room.gameId] = (counts[room.gameId] || 0) + 1;
+    }
+    return counts;
+  }, [firestoreRooms]);
 
   if (isCheckingAuth) {
     return (
@@ -817,62 +504,9 @@ export default function App() {
     );
   }
 
-  const realCheeseRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'cheese-thief'
-  );
-  const realInsiderRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'insider'
-  );
-  const realUndercoverRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'undercover'
-  );
-  const realDetectiveClubRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'detective-club'
-  );
-  const realAvalonRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'avalon'
-  );
-  const realHuesCuesRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'hues-cues'
-  );
-  const realDyingMessageRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'dying-message'
-  );
-  const realSaboteurRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'saboteur'
-  );
-  const realDeadLastRooms = firestoreRooms.filter(
-    (r) => r.gameId === 'dead-last'
-  );
-
   const currentUserEntry: PlayerRankingEntry =
-    leaderboard.find((e) => e.id === currentUser.uid) || {
-      id: currentUser.uid,
-      playerName: currentUser.accountName,
-      overallElo: 1500,
-      totalMatches: 0,
-      wins: 0,
-      winRate: 0,
-      rankTitle: 'Diamond',
-      signatureGameId: 'cheese-thief',
-      signatureGameTitle: 'หนูขโมยชีส (Cheese Thief)',
-      signatureRole: 'หนูขโมยชีส',
-      streak: 0,
-      gameStats: {
-        'cheese-thief': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        insider: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        undercover: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'detective-club': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        avalon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'werewolf-night': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'catan-frontier': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'hues-cues': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'dying-message': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-        'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
-      },
-    };
+    leaderboard.find((e) => e.id === currentUser.uid) ||
+    buildDefaultUserRankingEntry(currentUser.uid, currentUser.accountName);
 
   const handleOpenGameSubForum = (slug: BoardGame['slug']) => {
     setForumGameFilter(slug);
@@ -951,12 +585,14 @@ export default function App() {
     }
   };
 
+  const activeGamePlugin = getPluginBySection(activeSection);
+
   return (
     <div
       id="top"
       className="min-h-screen flex flex-col bg-amber-50/40 text-slate-800 w-full max-w-full overflow-x-hidden"
     >
-      {/* Top-Level Persistent Scene Transition (Supports Cheese Thief & Insider Variants) */}
+      {/* Top-Level Persistent Scene Transition */}
       <GameSceneTransition
         isVisible={sceneTransition.isVisible}
         direction={sceneTransition.direction}
@@ -964,294 +600,151 @@ export default function App() {
         roomCode={sceneTransition.roomCode}
       />
 
-      {activeSection === 'cheese-thief-screen' ? (
-        <CheeseThiefScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'cheese-thief')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'insider-screen' ? (
-        <InsiderScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'insider')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'undercover-screen' ? (
-        <UndercoverScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'undercover')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'detective-club-screen' ? (
-        <DetectiveClubScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'detective-club')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'avalon-screen' ? (
-        <AvalonScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'avalon')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          initialRoomCode={initialRoomCode}
-        />
-      ) : activeSection === 'hues-cues-screen' ? (
-        <HuesCuesScreen
-          currentUser={currentUser}
-          onBackToCatalog={() => setActiveSection('catalog')}
-          initialRoomId={initialRoomCode}
-          rooms={firestoreRooms}
-          friends={friends}
-          roomInvites={roomInvites}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onInviteFriendToRoom={async (room, friend) => {
-            await sendRoomInviteToFriend(room, currentUser, friend.uid);
-            showLiveNotification(
-              `ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`
-            );
-          }}
-        />
-      ) : activeSection === 'dying-message-screen' ? (
-        <DyingMessageScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'dying-message')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'doraemon-screen' ? (
-        <DoraemonScreen
-          currentUser={currentUser}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'doraemon')}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'saboteur-screen' ? (
-        <SaboteurScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'saboteur')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
-      ) : activeSection === 'dead-last-screen' ? (
-        <DeadLastScreen
-          currentUser={currentUser}
-          friends={friends}
-          pendingFriendRequestsCount={incomingFriendRequests.length}
-          roomInvites={roomInvites}
-          rooms={firestoreRooms}
-          initialRoomCode={initialRoomCode}
-          onBackToCatalog={() => handleExitGameToSection('catalog', 'dead-last')}
-          onOpenFriendModal={() => setIsFriendModalOpen(true)}
-          onActiveRoomChange={setActiveCheeseRoom}
-        />
+      {activeGamePlugin ? (
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex flex-col items-center justify-center bg-[#FDFBF7] px-6 text-center space-y-3">
+              <div className="w-16 h-16 rounded-3xl bg-amber-100 border border-amber-300 flex items-center justify-center text-3xl animate-pulse shadow-xs">
+                {activeGamePlugin.emoji}
+              </div>
+              <div className="text-base font-extrabold text-slate-800">
+                กำลังจัดโต๊ะ {activeGamePlugin.navTitle}...
+              </div>
+              <p className="text-xs text-slate-500">
+                กำลังโหลดชุดการ์ดและอุปกรณ์ของห้องเกมสด
+              </p>
+            </div>
+          }
+        >
+          {(() => {
+            const LazyGameScreen = activeGamePlugin.LazyScreen;
+            const screenProps = activeGamePlugin.mapHostProps({
+              currentUser,
+              friends,
+              pendingFriendRequestsCount: incomingFriendRequests.length,
+              roomInvites,
+              rooms: firestoreRooms,
+              initialRoomCode,
+              onBackToCatalog: () =>
+                handleExitGameToSection('catalog', activeGamePlugin.slug),
+              onOpenFriendModal: () => setIsFriendModalOpen(true),
+              onActiveRoomChange: setActiveCheeseRoom,
+              onIpadBoardModeChange: setIsIpadBoardActive,
+              onInviteFriendToRoom: async (room, friend) => {
+                await sendRoomInviteToFriend(room, currentUser, friend.uid);
+                showLiveNotification(
+                  `ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`
+                );
+              },
+            });
+            return <LazyGameScreen {...screenProps} />;
+          })()}
+        </Suspense>
       ) : (
         <>
           {/* Top Bar */}
           <Navbar
-        activeSection={activeSection}
-        onSelectSection={(sec) => {
-          if (sec === 'cheese-thief-screen') {
-            handleEnterCheeseThiefScreen();
-          } else if (sec === 'insider-screen') {
-            handleEnterInsiderScreen();
-          } else if (sec === 'undercover-screen') {
-            handleEnterUndercoverScreen();
-          } else if (sec === 'detective-club-screen') {
-            handleEnterDetectiveClubScreen();
-          } else if (sec === 'avalon-screen') {
-            handleEnterAvalonScreen();
-          } else if (sec === 'hues-cues-screen') {
-            handleEnterHuesCuesScreen();
-          } else if (sec === 'dying-message-screen') {
-            handleEnterDyingMessageScreen();
-          } else if (sec === 'doraemon-screen') {
-            handleEnterDoraemonScreen();
-          } else if (sec === 'saboteur-screen') {
-            handleEnterSaboteurScreen();
-          } else if (sec === 'dead-last-screen') {
-            handleEnterDeadLastScreen();
-          } else {
-            setActiveSection(sec);
-          }
-        }}
-        onEnterCheeseThiefScreen={() => handleEnterCheeseThiefScreen()}
-        onEnterInsiderScreen={() => handleEnterInsiderScreen()}
-        onEnterUndercoverScreen={() => handleEnterUndercoverScreen()}
-        onEnterDetectiveClubScreen={() => handleEnterDetectiveClubScreen()}
-        onEnterAvalonScreen={() => handleEnterAvalonScreen()}
-        onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
-        onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
-        onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
-        onEnterSaboteurScreen={() => handleEnterSaboteurScreen()}
-        onEnterDeadLastScreen={() => handleEnterDeadLastScreen()}
-        onOpenFriendModal={() => setIsFriendModalOpen(true)}
-        onSignOut={handleSignOut}
-        currentUser={currentUser}
-        friendsCount={friends.length}
-        pendingRequestsCount={incomingFriendRequests.length}
-        liveRoomsCount={realCheeseRooms.length}
-        liveInsiderRoomsCount={realInsiderRooms.length}
-        liveUndercoverRoomsCount={realUndercoverRooms.length}
-        liveDetectiveClubRoomsCount={realDetectiveClubRooms.length}
-        liveAvalonRoomsCount={realAvalonRooms.length}
-        liveHuesCuesRoomsCount={realHuesCuesRooms.length}
-        liveDyingMessageRoomsCount={realDyingMessageRooms.length}
-        liveSaboteurRoomsCount={realSaboteurRooms.length}
-        liveDeadLastRoomsCount={realDeadLastRooms.length}
-      />
+            activeSection={activeSection}
+            onSelectSection={(sec) => {
+              const plugin = getPluginBySection(sec);
+              if (plugin) {
+                handleEnterGame(plugin.slug);
+              } else {
+                setActiveSection(sec);
+              }
+            }}
+            onEnterGame={(slug) => handleEnterGame(slug)}
+            onOpenFriendModal={() => setIsFriendModalOpen(true)}
+            onSignOut={handleSignOut}
+            currentUser={currentUser}
+            friendsCount={friends.length}
+            pendingRequestsCount={incomingFriendRequests.length}
+            liveRoomCountsByGame={liveRoomCountsByGame}
+          />
 
-      {/* Live Notification Toast */}
-      {liveBanner && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-40 px-4 py-2.5 bg-white/95 border border-amber-200 rounded-2xl shadow-xl text-xs sm:text-sm text-amber-900 font-medium flex items-center gap-2 backdrop-blur-sm"
-        >
-          <span>{liveBanner}</span>
-        </div>
-      )}
+          {/* Live Notification Toast */}
+          {liveBanner && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-5 right-5 z-40 px-4 py-2.5 bg-white/95 border border-amber-200 rounded-2xl shadow-xl text-xs sm:text-sm text-amber-900 font-medium flex items-center gap-2 backdrop-blur-sm"
+            >
+              <span>{liveBanner}</span>
+            </div>
+          )}
 
-      {/* Main Content Container with Smooth Tab Transitions */}
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-8">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeSection}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.24, ease: 'easeOut' }}
-            className="space-y-10"
-          >
-            {/* View 1: Board Game Catalog */}
-            {activeSection === 'catalog' && (
-              <GameCatalogGrid
-                games={BOARD_GAMES}
-                realCheeseRoomsCount={realCheeseRooms.length}
-                realInsiderRoomsCount={realInsiderRooms.length}
-                realUndercoverRoomsCount={realUndercoverRooms.length}
-                realDetectiveClubRoomsCount={realDetectiveClubRooms.length}
-                realAvalonRoomsCount={realAvalonRooms.length}
-                realHuesCuesRoomsCount={realHuesCuesRooms.length}
-                realDyingMessageRoomsCount={realDyingMessageRooms.length}
-                realSaboteurRoomsCount={realSaboteurRooms.length}
-                realDeadLastRoomsCount={realDeadLastRooms.length}
-                onEnterCheeseThiefScreen={() => handleEnterCheeseThiefScreen()}
-                onEnterInsiderScreen={() => handleEnterInsiderScreen()}
-                onEnterUndercoverScreen={() => handleEnterUndercoverScreen()}
-                onEnterDetectiveClubScreen={() => handleEnterDetectiveClubScreen()}
-                onEnterAvalonScreen={() => handleEnterAvalonScreen()}
-                onEnterHuesCuesScreen={() => handleEnterHuesCuesScreen()}
-                onEnterDyingMessageScreen={() => handleEnterDyingMessageScreen()}
-                onEnterDoraemonScreen={() => handleEnterDoraemonScreen()}
-                onEnterSaboteurScreen={() => handleEnterSaboteurScreen()}
-                onEnterDeadLastScreen={() => handleEnterDeadLastScreen()}
-                onOpenGameSubForum={handleOpenGameSubForum}
-                onResetFilter={() => {}}
-              />
-            )}
+          {/* Main Content Container with Smooth Tab Transitions */}
+          <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-8">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeSection}
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 }}
+                transition={{ duration: 0.24, ease: 'easeOut' }}
+                className="space-y-10"
+              >
+                {/* View 1: Board Game Catalog */}
+                {activeSection === 'catalog' && (
+                  <GameCatalogGrid
+                    games={BOARD_GAMES}
+                    liveRoomCountsByGame={liveRoomCountsByGame}
+                    onEnterGame={(slug) => handleEnterGame(slug)}
+                    onOpenGameSubForum={handleOpenGameSubForum}
+                    onResetFilter={() => {}}
+                  />
+                )}
 
-            {/* View 2: Per-Game Sub-Forums */}
-            {activeSection === 'sub-forums' && (
-              <GameSubForum
-                threads={threads}
-                games={BOARD_GAMES}
-                selectedGameFilter={forumGameFilter}
-                onSelectGameFilter={setForumGameFilter}
-                activePlayerName={currentUser.accountName}
-                activePlayerRank={currentUserEntry.rankTitle}
-                activePlayerElo={currentUserEntry.overallElo}
-                onCreateThread={handleCreateThread}
-                onAddComment={handleAddComment}
-                onLikeThread={handleLikeThread}
-              />
-            )}
+                {/* View 2: Per-Game Sub-Forums */}
+                {activeSection === 'sub-forums' && (
+                  <GameSubForum
+                    threads={threads}
+                    games={BOARD_GAMES}
+                    selectedGameFilter={forumGameFilter}
+                    onSelectGameFilter={setForumGameFilter}
+                    activePlayerName={currentUser.accountName}
+                    activePlayerRank={currentUserEntry.rankTitle}
+                    activePlayerElo={currentUserEntry.overallElo}
+                    onCreateThread={handleCreateThread}
+                    onAddComment={handleAddComment}
+                    onLikeThread={handleLikeThread}
+                  />
+                )}
 
-            {/* View 3: Player Leaderboard Rankings */}
-            {activeSection === 'leaderboard' && (
-              <LeaderboardSection
-                leaderboard={leaderboard}
-                games={BOARD_GAMES}
-                currentUid={currentUser.uid}
-                onPlayGameForRank={(gameSlug) => {
-                  if (gameSlug === 'insider') {
-                    handleEnterInsiderScreen();
-                  } else if (gameSlug === 'undercover') {
-                    handleEnterUndercoverScreen();
-                  } else if (gameSlug === 'detective-club') {
-                    handleEnterDetectiveClubScreen();
-                  } else if (gameSlug === 'avalon') {
-                    handleEnterAvalonScreen();
-                  } else if (gameSlug === 'hues-cues') {
-                    handleEnterHuesCuesScreen();
-                  } else if (gameSlug === 'dying-message') {
-                    handleEnterDyingMessageScreen();
-                  } else if (gameSlug === 'doraemon') {
-                    handleEnterDoraemonScreen();
-                  } else if (gameSlug === 'saboteur') {
-                    handleEnterSaboteurScreen();
-                  } else if (gameSlug === 'dead-last') {
-                    handleEnterDeadLastScreen();
-                  } else {
-                    handleEnterCheeseThiefScreen();
-                  }
-                }}
-              />
-            )}
+                {/* View 3: Player Leaderboard Rankings */}
+                {activeSection === 'leaderboard' && (
+                  <LeaderboardSection
+                    leaderboard={leaderboard}
+                    games={BOARD_GAMES}
+                    currentUid={currentUser.uid}
+                    onPlayGameForRank={(gameSlug) => {
+                      const targetSlug: PlayableGameSlug = isPlayableGameSlug(
+                        gameSlug
+                      )
+                        ? gameSlug
+                        : 'cheese-thief';
+                      handleEnterGame(targetSlug);
+                    }}
+                  />
+                )}
 
-            {/* View 4: Game System & Data Architecture */}
-            {activeSection === 'architecture' && <DatabaseSchemaView />}
-          </motion.div>
-        </AnimatePresence>
-      </main>
+                {/* View 4: Game System & Data Architecture */}
+                {activeSection === 'architecture' && <DatabaseSchemaView />}
+              </motion.div>
+            </AnimatePresence>
+          </main>
 
-      {/* Minimal Light Pastel 2-Row Footer */}
-      <MinimalFooter
-        activeSection={activeSection}
-        friendsCount={friends.length}
-        onSelectSection={setActiveSection}
-        onOpenFriendModal={() => setIsFriendModalOpen(true)}
-      />
+          {/* Minimal Light Pastel 2-Row Footer */}
+          <MinimalFooter
+            activeSection={activeSection}
+            friendsCount={friends.length}
+            onSelectSection={setActiveSection}
+            onOpenFriendModal={() => setIsFriendModalOpen(true)}
+          />
         </>
       )}
 
-      {/* Friend Manager Modal (Wrapped in BaseModal with Framer Motion & Portal) */}
+      {/* Friend Manager Modal */}
       <FriendManagerModal
         isOpen={isFriendModalOpen}
         onClose={() => setIsFriendModalOpen(false)}

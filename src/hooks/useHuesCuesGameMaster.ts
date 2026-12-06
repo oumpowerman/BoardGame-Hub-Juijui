@@ -1,62 +1,112 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { GamePhase } from '../firebase/table/types';
-import { thaiGameMaster } from '../utils/thaiGameMasterTTS';
+import {
+  FirestorePlayer,
+  FirestoreRoom,
+  resolveUnifiedSpeakerState,
+  updateUnifiedSpeakerMode,
+} from '../firebase/tableService';
 import { tableAudio } from '../utils/tableAudio';
+import {
+  TabletopGameAudioPack,
+  useTabletopAudioOrchestrator,
+} from './useTabletopAudioOrchestrator';
 
-export function useHuesCuesGameMaster(
-  phase: GamePhase,
-  clueGiverName?: string,
-  clue1?: string,
-  clue2?: string,
-  isMuted: boolean = false
-) {
-  const lastSpokenPhaseRef = useRef<string>('');
+function resolveHuesCuesAnnouncementText(room: FirestoreRoom): string {
+  const clueGiverName = room.hcClueGiverName || 'โฮสต์';
+  const clue1 = room.hcClue1 || '';
+  const clue2 = room.hcClue2 || '';
 
-  const speakPhaseInstruction = useCallback(
-    (currentPhase: GamePhase) => {
-      if (isMuted) return;
+  switch (room.status) {
+    case 'hc_clue_1':
+      return `เริ่มรอบใหม่แล้วครับ ขอเชิญผู้ให้คำใบ้ คุณ ${clueGiverName} ดูสีลับในโทรศัพท์ แล้วตั้งคำใบ้ที่หนึ่ง จำนวนหนึ่งคำครับ`;
+    case 'hc_guess_1':
+      return `คำใบ้ที่หนึ่งคือคำว่า ${
+        clue1 || 'ปริศนา'
+      }... ขอเชิญผู้เล่นทุกคนเลือกสีในโทรศัพท์ของตัวเอง หรือลากหมากชื่อตัวเองบนกระดานไอแพดได้เลยครับ`;
+    case 'hc_clue_2':
+      return `เชิญผู้ให้คำใบ้ คุณ ${clueGiverName} ให้คำใบ้เพิ่มเติมรอบที่สอง หรือกดเปิดเผยเฉลยได้เลยครับ`;
+    case 'hc_guess_2':
+      return `คำใบ้เพิ่มเติมคือคำว่า ${clue2}... ผู้เล่นทุกคนสามารถขยับหมากทายสีในโทรศัพท์หรือบนไอแพดเพื่อปรับตำแหน่งได้เลยครับ`;
+    case 'hc_scoring':
+      return 'หมดเวลาทายสีแล้วครับ! เปิดเผยกรอบคะแนนสีเป้าหมาย 3 คูณ 3 บนกระดานไอแพด และสรุปคะแนนประจำรอบครับ';
+    default:
+      return 'เตรียมพร้อมเข้าสู่โต๊ะเกมทายสี Hues and Cues เมื่อพร้อมแล้วกดเริ่มเกมได้เลยครับ';
+  }
+}
 
-      const phaseKey = `${currentPhase}_${clue1 || ''}_${clue2 || ''}`;
-      if (lastSpokenPhaseRef.current === phaseKey) return;
+export const HUES_CUES_AUDIO_PACK: TabletopGameAudioPack = {
+  resolveSpeakerState: (room) =>
+    resolveUnifiedSpeakerState(room, {
+      ipadConnectedKey: 'hcIpadConnected',
+    }),
+  persistSpeakerMode: async (roomId, nextMode) => {
+    await updateUnifiedSpeakerMode(roomId, nextMode);
+  },
+  resolvePhaseAudio: (room) => {
+    const status = room.status;
+    if (
+      status !== 'hc_clue_1' &&
+      status !== 'hc_guess_1' &&
+      status !== 'hc_clue_2' &&
+      status !== 'hc_guess_2' &&
+      status !== 'hc_scoring'
+    ) {
+      return null;
+    }
 
-      let text = '';
-      if (currentPhase === 'hc_clue_1') {
+    const phaseKey = `${room.id}_${status}_${room.hcClueGiverId || ''}_${
+      room.hcClue1 || ''
+    }_${room.hcClue2 || ''}_${room.hcSecretTileId || ''}`;
+    const text = resolveHuesCuesAnnouncementText(room);
+
+    const playSfx = () => {
+      if (status === 'hc_clue_1') {
         tableAudio.playWakeChime(1);
-        text = `เริ่มรอบใหม่แล้วครับ ขอเชิญผู้ให้คำใบ้ คุณ ${
-          clueGiverName || 'โฮสต์'
-        } ดูสีลับในโทรศัพท์ แล้วตั้งคำใบ้ที่หนึ่ง จำนวนหนึ่งคำครับ`;
-      } else if (currentPhase === 'hc_guess_1') {
+      } else if (status === 'hc_guess_1') {
         tableAudio.playHourChime(3);
-        text = `คำใบ้ที่หนึ่งคือคำว่า ${
-          clue1 || 'ปริศนา'
-        }... ขอเชิญผู้เล่นทุกคนเลือกสีในโทรศัพท์ของตัวเอง หรือลากหมากชื่อตัวเองบนกระดานไอแพดได้เลยครับ`;
-      } else if (currentPhase === 'hc_clue_2') {
+      } else if (status === 'hc_clue_2') {
         tableAudio.playWakeChime(4);
-        text = `เชิญผู้ให้คำใบ้ คุณ ${
-          clueGiverName || 'โฮสต์'
-        } ให้คำใบ้เพิ่มเติมรอบที่สอง หรือกดเปิดเผยเฉลยได้เลยครับ`;
-      } else if (currentPhase === 'hc_guess_2') {
+      } else if (status === 'hc_guess_2') {
         tableAudio.playHourChime(5);
-        text = `คำใบ้เพิ่มเติมคือคำว่า ${
-          clue2 || ''
-        }... ผู้เล่นทุกคนสามารถขยับหมากทายสีในโทรศัพท์หรือบนไอแพดเพื่อปรับตำแหน่งได้เลยครับ`;
-      } else if (currentPhase === 'hc_scoring') {
+      } else if (status === 'hc_scoring') {
         tableAudio.playMorningGong();
-        text =
-          'หมดเวลาทายสีแล้วครับ! เปิดเผยกรอบคะแนนสีเป้าหมาย 3 คูณ 3 บนกระดานไอแพด และสรุปคะแนนประจำรอบครับ';
       }
+    };
 
-      if (text) {
-        lastSpokenPhaseRef.current = phaseKey;
-        thaiGameMaster.speak(text, `hues_${phaseKey}_${Date.now()}`);
-      }
-    },
-    [isMuted, clueGiverName, clue1, clue2]
-  );
+    return {
+      phaseKey,
+      priority: 'CRITICAL_PHASE',
+      playSfx,
+      narration: {
+        kind: 'text',
+        text,
+      },
+    };
+  },
+  resolveReplayText: (room) => resolveHuesCuesAnnouncementText(room),
+  testVoice: {
+    clipId: 'gm_test',
+    playSfx: () => tableAudio.playWakeChime(1),
+  },
+};
 
-  useEffect(() => {
-    speakPhaseInstruction(phase);
-  }, [phase, speakPhaseInstruction]);
+export interface UseHuesCuesGameMasterProps {
+  activeRoom: FirestoreRoom | null;
+  players: FirestorePlayer[];
+  currentUid: string;
+  isIpadBoardView: boolean;
+}
 
-  return { speakPhaseInstruction };
+export function useHuesCuesGameMaster({
+  activeRoom,
+  players,
+  currentUid,
+  isIpadBoardView,
+}: UseHuesCuesGameMasterProps) {
+  return useTabletopAudioOrchestrator({
+    activeRoom,
+    players,
+    currentUid,
+    isIpadBoardView,
+    audioPack: HUES_CUES_AUDIO_PACK,
+  });
 }

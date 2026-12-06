@@ -147,35 +147,35 @@ export function BaseModal({
             initial="hidden"
             animate="visible"
             exit="exit"
-            className={`relative w-full ${MAX_WIDTH_CLASSES[maxWidth]} bg-gradient-to-b from-amber-50/95 via-white to-rose-50/60 border border-amber-200/80 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92vh] sm:max-h-[88vh] overflow-hidden text-slate-800 ${className}`}
+            className={`relative w-full ${MAX_WIDTH_CLASSES[maxWidth]} bg-gradient-to-b from-amber-50/95 via-white to-rose-50/60 border border-amber-200/80 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90dvh] sm:max-h-[85dvh] overflow-hidden text-slate-800 ${className}`}
           >
             {/* Mobile Grab Handle */}
             {showGrabHandle && (
-              <div className="w-full pt-2.5 pb-1 flex justify-center sm:hidden shrink-0">
-                <div className="w-12 h-1.5 bg-amber-300/80 rounded-full" />
+              <div className="w-full pt-2 pb-0.5 flex justify-center sm:hidden shrink-0">
+                <div className="w-10 h-1 bg-amber-300/80 rounded-full" />
               </div>
             )}
 
             {/* Modal Header */}
             {(title || headerContent || showCloseButton) && (
-              <div className="flex items-center justify-between px-5 sm:px-6 pt-3 sm:pt-5 pb-3 border-b border-amber-200/60 shrink-0">
+              <div className="flex items-center justify-between gap-2 px-4 sm:px-6 pt-2 pb-2.5 sm:py-3.5 border-b border-amber-200/60 shrink-0 min-w-0">
                 {headerContent ? (
                   headerContent
                 ) : (
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     {icon && (
-                      <span className="p-2 rounded-2xl bg-amber-400 text-amber-950 font-bold text-lg shadow-xs flex items-center justify-center shrink-0">
+                      <span className="p-2 rounded-xl bg-amber-400 text-amber-950 font-bold shadow-xs flex items-center justify-center shrink-0">
                         {icon}
                       </span>
                     )}
-                    <div>
+                    <div className="min-w-0 flex-1">
                       {subtitle && (
-                        <span className="text-[10px] font-mono tracking-wider font-bold text-amber-800 uppercase block">
+                        <span className="text-[10px] font-mono tracking-wider font-bold text-amber-800 uppercase block truncate">
                           {subtitle}
                         </span>
                       )}
                       {title && (
-                        <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">
+                        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug line-clamp-2">
                           {title}
                         </h2>
                       )}
@@ -187,7 +187,7 @@ export function BaseModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-amber-100/60 rounded-xl transition-colors cursor-pointer"
+                    className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-amber-100/60 rounded-xl transition-colors cursor-pointer shrink-0"
                     title="ปิดหน้าต่าง"
                     aria-label="ปิดหน้าต่าง"
                   >
@@ -198,7 +198,7 @@ export function BaseModal({
             )}
 
             {/* Modal Body / Scrollable Content */}
-            <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
               {children}
             </div>
           </motion.div>

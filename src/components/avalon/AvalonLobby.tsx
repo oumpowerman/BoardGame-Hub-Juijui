@@ -5,18 +5,15 @@ import {
   Crown,
   Play,
   Settings2,
-  Sparkles,
   Bot,
-  UserPlus,
   Trash2,
-  Shield,
   Layers,
   CheckCircle2,
   Info,
   ChevronDown,
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
-import { AVALON_QUEST_MATRIX, AVALON_ROLES_META } from '../../data/avalonRules';
+import { AVALON_QUEST_MATRIX } from '../../data/avalonRules';
 import { AvalonSettingsPayload } from '../../firebase/table/avalonService';
 import { AvalonRoleDetailModal } from './AvalonRoleDetailModal';
 import { AvalonRoleIcon } from './AvalonRoleIcon';
@@ -61,7 +58,6 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
   const [selectedTargetCount, setSelectedTargetCount] = useState<number>(() => {
     return currentRoom.avalonTargetPlayers || Math.min(10, Math.max(5, players.length));
   });
-  const [isAutoFilling, setIsAutoFilling] = useState<boolean>(false);
 
   const isHost = currentRoom.hostId === currentUid;
   const totalPlayers = players.length;
@@ -85,22 +81,6 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
 
   const targetCount = selectedTargetCount;
   const matrix = AVALON_QUEST_MATRIX[targetCount] || AVALON_QUEST_MATRIX[5];
-  const remainingNeeded = Math.max(0, targetCount - totalPlayers);
-
-  // Quick fill remaining slots with bots
-  const handleQuickFillBots = async () => {
-    if (!onAddBot || isAutoFilling || remainingNeeded <= 0) return;
-    setIsAutoFilling(true);
-    try {
-      for (let i = 0; i < remainingNeeded; i++) {
-        await onAddBot();
-      }
-    } catch {
-      // Handled in parent
-    } finally {
-      setIsAutoFilling(false);
-    }
-  };
 
   const roleMode = currentRoom.avalonRoleMode || 'auto';
   const enableMerlin = currentRoom.avalonEnableMerlin ?? true;
@@ -122,18 +102,22 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
   const minionsCount = Math.max(0, matrix.evilCount - specialEvilCount);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* 1. Player Ratio & Matrix Ribbon */}
-      <div className="p-5 bg-gradient-to-r from-emerald-100 via-white to-amber-100 border-2 border-emerald-300 rounded-3xl space-y-3.5 shadow-xs">
-        {/* Target Capacity Selector Tabs */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-emerald-200">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-            <span className="p-1 rounded-lg bg-emerald-100 text-emerald-800">🎯</span>
-            <span>กำหนดสัดส่วนโต๊ะเป้าหมาย:</span>
-            <span className="text-[11px] font-normal text-slate-500">(เลือกพรีวิวสัดส่วน 5–10 คน)</span>
+      <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-100 via-white to-amber-100 border-2 border-emerald-300 rounded-3xl space-y-3.5 shadow-xs">
+        {/* Target Capacity Selector */}
+        <div className="space-y-2 pb-3 border-b border-emerald-200">
+          <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span aria-hidden="true">🎯</span>
+              <span>สัดส่วนผู้เล่น (5–10 คน)</span>
+            </span>
+            <span className="text-emerald-900 font-mono tabular-nums shrink-0">
+              ในห้อง {totalPlayers}/{targetCount}
+            </span>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 bg-emerald-50/90 border border-emerald-200/90 rounded-2xl overflow-x-auto max-w-full">
+          <div className="grid grid-cols-6 gap-1.5 p-1 bg-emerald-50/90 border border-emerald-200/90 rounded-2xl w-full">
             {[5, 6, 7, 8, 9, 10].map((cnt) => {
               const isSelected = targetCount === cnt;
               return (
@@ -146,7 +130,7 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
                     setSelectedTargetCount(cnt);
                     if (isHost) onUpdateSettings({ targetPlayers: cnt });
                   }}
-                  className={`px-3 py-1 text-xs font-extrabold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
+                  className={`py-2 px-1 text-xs font-extrabold rounded-xl transition-colors cursor-pointer whitespace-nowrap tabular-nums text-center ${
                     isSelected
                       ? 'bg-emerald-700 text-white shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-emerald-100/70'
@@ -159,72 +143,38 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
           </div>
         </div>
 
-        {/* Faction Ratio & Quick Bot Top-Up */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 pb-3">
-          <div className="flex items-center gap-2">
-            <span className="p-1.5 bg-emerald-700 text-white rounded-xl text-base">
+        {/* Inline Faction Ratio */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 bg-emerald-700 text-white rounded-xl flex items-center justify-center text-sm shrink-0">
               ⚔️
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-black text-slate-900">
-                  สัดส่วนโต๊ะ {targetCount} คน
-                </h2>
-                <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
-                  ผู้เล่นในห้อง {totalPlayers}/{targetCount} คน
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 mt-0.5">
-                {remainingNeeded > 0
-                  ? `ขาดอีก ${remainingNeeded} คนเพื่อให้ครบสัดส่วนที่เลือกไว้`
-                  : `ผู้เล่นครบ ${targetCount} คนตามสัดส่วนแล้ว พร้อมเริ่มศึกอัศวินโต๊ะกลม!`}
-              </p>
-              {remainingNeeded > 0 && isHost && onAddBot && (
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.96 }}
-                  type="button"
-                  disabled={isLoading || isAutoFilling}
-                  onClick={handleQuickFillBots}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-extrabold text-amber-950 bg-amber-200/90 hover:bg-amber-300 border border-amber-300 rounded-xl transition-all cursor-pointer shadow-2xs mt-2"
-                >
-                  <Bot className="w-3.5 h-3.5 text-amber-800" />
-                  <span>
-                    {isAutoFilling
-                      ? 'กำลังเติมบอท...'
-                      : `+ เติมบอทให้ครบ ${targetCount} คน (ขาดอีก ${remainingNeeded} คน)`}
-                  </span>
-                </motion.button>
-              )}
-            </div>
+            <h2 className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
+              สัดส่วน {targetCount} คน
+            </h2>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-mono font-bold">
-            <span className="px-3 py-1 bg-emerald-700 text-white rounded-xl shadow-2xs">
-              💙 ฝ่ายอัศวิน (Good): {matrix.goodCount} คน
-            </span>
-            <span className="px-3 py-1 bg-rose-700 text-white rounded-xl shadow-2xs">
-              ❤️ ฝ่ายปีศาจ (Evil): {matrix.evilCount} คน
-            </span>
-          </div>
+          <span className="text-xs sm:text-sm font-extrabold text-slate-700 tabular-nums whitespace-nowrap">
+            อัศวิน {matrix.goodCount} · ปีศาจ {matrix.evilCount}
+          </span>
         </div>
 
         {/* Quest Team Sizes */}
         <div className="space-y-1.5">
           <span className="text-xs font-bold text-emerald-900 block">
-            จำนวนอัศวินทำภารกิจ 5 รอบประจำสัดส่วน {targetCount} คนนี้:
+            จำนวนคนทำภารกิจ 5 รอบ
           </span>
-          <div className="grid grid-cols-5 gap-2 text-center text-xs font-mono font-bold">
+          <div className="grid grid-cols-5 gap-1.5 sm:gap-2 text-center text-xs font-mono font-bold">
             {matrix.quests.map((q, idx) => (
               <div
                 key={idx}
-                className="p-2 bg-white border border-emerald-200 rounded-xl shadow-2xs"
+                className="p-2 bg-white border border-emerald-200 rounded-xl shadow-2xs tabular-nums"
               >
-                <div className="text-[10px] text-slate-500">รอบที่ {idx + 1}</div>
+                <div className="text-[10px] text-slate-500">รอบ {idx + 1}</div>
                 <div className="text-emerald-950 font-black">{q.teamSize} คน</div>
                 {q.requiredFails > 1 && (
                   <div className="text-[10px] text-rose-600 font-extrabold">
-                    ({q.requiredFails} Fails)
+                    ({q.requiredFails} Fail)
                   </div>
                 )}
               </div>
@@ -234,73 +184,66 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
       </div>
 
       {/* 2. Role Mode Switch (Auto vs Manual Physical Selection) */}
-      <div className="p-5 sm:p-6 bg-white border border-emerald-200 rounded-3xl space-y-4 shadow-sm">
-        <div className="flex items-center gap-2 border-b border-emerald-100 pb-3">
-          <Layers className="w-5 h-5 text-emerald-600" />
-          <div>
-            <h3 className="text-sm font-black text-slate-900">
-              โหมดการระบุบทบาท (Role Assignment Mode)
-            </h3>
-            <p className="text-xs text-slate-500">
-              เลือกวิธีการแจกหรือระบุบทบาทลับของผู้เล่นที่โต๊ะ
-            </p>
-          </div>
+      <div className="p-4 sm:p-5 bg-white border border-emerald-200 rounded-3xl space-y-3 shadow-sm">
+        <div className="flex items-center gap-2 border-b border-emerald-100 pb-2.5">
+          <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+          <h3 className="text-sm font-black text-slate-900">วิธีแจกบทบาท</h3>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <motion.button
-            whileHover={{ scale: 1.015, y: -2 }}
-            whileTap={{ scale: 0.97 }}
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
             type="button"
             disabled={!isHost || isLoading}
             onClick={() => {
               onPlayFlipSound?.();
               onUpdateSettings({ roleMode: 'auto' });
             }}
-            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+            className={`p-3.5 rounded-2xl border text-left cursor-pointer ${
               roleMode === 'auto'
                 ? 'bg-emerald-50/80 border-emerald-500 ring-2 ring-emerald-300/60 shadow-xs'
                 : 'bg-slate-50/60 border-slate-200 hover:border-emerald-300'
             }`}
           >
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                <span>🎲 1. แอปสุ่มแจกบทบาท (Auto Deal)</span>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-xs font-extrabold text-slate-900">
+                🎲 สุ่มแจกอัตโนมัติ
               </span>
               {roleMode === 'auto' && (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
             </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              ระบบดิจิทัลจะสลับไพ่และสุ่มแจกบทบาทให้ผู้เล่นทุกคนอัตโนมัติ ผู้เล่นแต่ละคนกดค้างบนหน้าจอมือถือเพื่อแอบส่องบทบาทของตนเอง
+            <p className="text-[11px] text-slate-600 leading-snug">
+              ระบบสุ่มแจกให้ทุกคน กดค้างบนหน้าจอเพื่อดูการ์ด
             </p>
           </motion.button>
 
           <motion.button
-            whileHover={{ scale: 1.015, y: -2 }}
-            whileTap={{ scale: 0.97 }}
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.98 }}
             type="button"
             disabled={!isHost || isLoading}
             onClick={() => {
               onPlayFlipSound?.();
               onUpdateSettings({ roleMode: 'manual' });
             }}
-            className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+            className={`p-3.5 rounded-2xl border text-left cursor-pointer ${
               roleMode === 'manual'
                 ? 'bg-emerald-50/80 border-emerald-500 ring-2 ring-emerald-300/60 shadow-xs'
                 : 'bg-slate-50/60 border-slate-200 hover:border-emerald-300'
             }`}
           >
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                <span>🃏 2. ผู้เล่นเลือกบทบาทเองตามไพ่จริง (Manual Pick)</span>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-xs font-extrabold text-slate-900">
+                🃏 เลือกเองตามไพ่จริง
               </span>
               {roleMode === 'manual' && (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
             </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              สำหรับโต๊ะที่แจกการ์ด Avalon ของจริงบนโต๊ะ ผู้เล่นแต่ละคนจะสามารถกดเลือกบทบาทที่ตนเองหยิบได้จริงเพื่อให้นิมิตและการโหวตทำงานแม่นยำ
+            <p className="text-[11px] text-slate-600 leading-snug">
+              ใช้คู่กับไพ่จริงบนโต๊ะ โดยเลือกบทบาทที่หยิบได้
             </p>
           </motion.button>
         </div>
@@ -315,42 +258,35 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
             onPlayFlipSound?.();
             setIsRolesExpanded((prev) => !prev);
           }}
-          className="w-full flex items-center justify-between text-left cursor-pointer group"
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
         >
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-emerald-100/90 text-emerald-800 rounded-2xl border border-emerald-300 shadow-2xs group-hover:scale-105 transition-transform">
-              <Settings2 className="w-5 h-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 bg-emerald-100/90 text-emerald-800 rounded-xl border border-emerald-300 shrink-0">
+              <Settings2 className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-black text-slate-900 group-hover:text-emerald-800 transition-colors">
-                  ตั้งค่าสำรับบทบาททั้ง 8 ตัวละคร (Roles Configuration)
-                </h3>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300">
-                  เปิด {specialGoodCount + specialEvilCount}/6 พิเศษ
-                </span>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-300">
-                  อัศวิน {matrix.goodCount} · ปีศาจ {matrix.evilCount}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+            <div className="min-w-0">
+              <h3 className="text-sm font-black text-slate-900 group-hover:text-emerald-800 transition-colors leading-snug">
+                ตั้งค่าบทบาท (8 ใบ)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums leading-snug">
+                เปิด {specialGoodCount + specialEvilCount}/6 พิเศษ ·{' '}
                 {isRolesExpanded
-                  ? (isHost
-                      ? 'ติ๊กเปิด-ปิดบทบาทพิเศษประจำโต๊ะ ระบบจะคำนวณจำนวนอัศวินรับใช้และลูกสมุนให้อัตโนมัติ'
-                      : 'โฮสต์กำลังตั้งค่าชุดบทบาทของโต๊ะ')
-                  : 'แตะเพื่อกางเปิด-ปิดบทบาทพิเศษและดูรายชื่อตัวละคร'}
+                  ? isHost
+                    ? 'เลือกเปิด-ปิดบทบาทพิเศษ'
+                    : 'โฮสต์เป็นผู้ตั้งค่า'
+                  : 'แตะเพื่อตั้งค่า'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-xs font-bold text-slate-500 hidden sm:inline">
-              {isRolesExpanded ? 'พับเก็บ' : 'กางออก'}
+              {isRolesExpanded ? 'พับ' : 'ตั้งค่า'}
             </span>
             <motion.div
               animate={{ rotate: isRolesExpanded ? 180 : 0 }}
               transition={{ duration: 0.2 }}
-              className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-emerald-100 text-slate-600 group-hover:text-emerald-800 flex items-center justify-center transition-colors"
+              className="w-8 h-8 rounded-full bg-slate-100 group-hover:bg-emerald-100 text-slate-600 group-hover:text-emerald-800 flex items-center justify-center"
             >
               <ChevronDown className="w-4 h-4" />
             </motion.div>
@@ -558,49 +494,34 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
       />
 
       {/* 4. Seated Players Grid & Bot Controls */}
-      <div className="p-5 sm:p-6 bg-white border border-emerald-200 rounded-3xl space-y-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-3">
+      <div className="p-4 sm:p-5 bg-white border border-emerald-200 rounded-3xl space-y-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-100 pb-2.5">
           <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-emerald-600" />
-            <h3 className="text-sm font-black text-slate-900">
-              ผู้เล่นที่นั่งประจำโต๊ะ ({players.length} / 10 คน)
+            <Users className="w-4 h-4 text-emerald-600 shrink-0" />
+            <h3 className="text-sm font-black text-slate-900 tabular-nums">
+              ผู้เล่นที่โต๊ะ ({players.length}/10)
             </h3>
           </div>
 
-          <div className="flex items-center gap-2">
-            {isHost && onAddBot && players.length < 10 && (
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
-                type="button"
-                disabled={isLoading}
-                onClick={() => {
-                  onPlayFlipSound?.();
-                  onAddBot();
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-100/90 hover:bg-amber-200 rounded-xl transition-all cursor-pointer shadow-2xs"
-              >
-                <Bot className="w-3.5 h-3.5 text-amber-700" />
-                <span>+ เพิ่มบอทซ้อมมือ</span>
-              </motion.button>
-            )}
-
-            {onOpenInviteModal && (
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.95 }}
-                type="button"
-                onClick={onOpenInviteModal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-800 bg-emerald-100/80 hover:bg-emerald-200 rounded-xl transition-all cursor-pointer shadow-2xs"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-emerald-700" />
-                <span>ดึงเพื่อนเข้าโต๊ะ</span>
-              </motion.button>
-            )}
-          </div>
+          {isHost && onAddBot && players.length < 10 && (
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.95 }}
+              type="button"
+              disabled={isLoading}
+              onClick={() => {
+                onPlayFlipSound?.();
+                onAddBot();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-100/90 hover:bg-amber-200 rounded-xl cursor-pointer shadow-2xs"
+            >
+              <Bot className="w-3.5 h-3.5 text-amber-700" />
+              <span>+ เพิ่มบอท</span>
+            </motion.button>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
           <AnimatePresence>
             {players.map((p, idx) => {
               const isPBot = p.id.startsWith('bot_');
@@ -613,7 +534,7 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.85 }}
                   transition={{ delay: idx * 0.04 }}
-                  className="p-3.5 bg-emerald-50/40 border border-emerald-200/80 rounded-2xl flex items-center justify-between gap-2 shadow-2xs"
+                  className="p-3 bg-emerald-50/40 border border-emerald-200/80 rounded-2xl flex items-center justify-between gap-2 shadow-2xs"
                 >
                   <div className="min-w-0">
                     <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate flex items-center gap-1">
@@ -622,10 +543,11 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
                       <span className="truncate">{p.name}</span>
                     </div>
                     <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                      <span>{isPHost ? 'หัวหน้าโต๊ะ' : isPBot ? 'บอทซ้อมมือ' : 'ผู้เล่นพร้อม'}</span>
+                      <span>{isPHost ? 'หัวหน้าโต๊ะ' : isPBot ? 'บอท' : 'พร้อม'}</span>
                       <SeatQuickAddFriendButton
                         seatPlayer={p}
                         currentUid={currentUid}
+                        friends={friends}
                       />
                     </div>
                   </div>
@@ -636,8 +558,9 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
                       whileTap={{ scale: 0.9 }}
                       type="button"
                       onClick={() => onRemovePlayer(p.id)}
-                      title="ลบผู้เล่นคนนี้ออกจากโต๊ะ"
-                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer transition-colors"
+                      title="ลบผู้เล่นออกจากโต๊ะ"
+                      aria-label={`ลบ ${p.name} ออกจากโต๊ะ`}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </motion.button>
@@ -650,28 +573,28 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
 
         {/* Start Game Action Bar */}
         {isHost ? (
-          <div className="pt-2">
+          <div className="pt-1">
             <motion.button
-              whileHover={{ scale: 1.015 }}
+              whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.98 }}
               type="button"
               disabled={isLoading}
               onClick={onStartGame}
-              className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-sm rounded-2xl transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
+              className="w-full min-h-[48px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-sm rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2 tabular-nums"
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-4 h-4 fill-current shrink-0" />
               <span>
                 {players.length < 5
-                  ? `เริ่มศึกอัศวินโต๊ะกลม (${players.length} คน · เสริมบอทให้ครบ ${Math.max(5, targetCount)} อัตโนมัติ) →`
+                  ? `เริ่มเกม · เติมบอทครบ ${Math.max(5, targetCount)} คน`
                   : roleMode === 'manual'
-                  ? 'ยืนยันจำนวนผู้เล่นและเปิดหน้าจอเลือกบทบาทตามไพ่จริง →'
-                  : `สุ่มแจกบทบาทและเริ่มศึกอัศวินโต๊ะกลม (${players.length} คน) →`}
+                  ? 'เลือกบทบาทตามไพ่จริง →'
+                  : `เริ่มเกม (${players.length} คน)`}
               </span>
             </motion.button>
           </div>
         ) : (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-center text-xs font-bold text-emerald-900">
-            ⏳ กำลังรอหัวหน้าโต๊ะ ({currentRoom.hostName}) กดเริ่มเกม...
+            รอหัวหน้าโต๊ะ ({currentRoom.hostName}) กดเริ่มเกม...
           </div>
         )}
       </div>

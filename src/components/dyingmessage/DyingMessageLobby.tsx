@@ -46,6 +46,7 @@ interface DyingMessageLobbyProps {
   onToggleIpadConnected: (connected: boolean) => void;
   onSwitchToIpadView: () => void;
   onOpenShareModal: () => void;
+  onOpenFriendModal?: () => void;
   onLeaveOrCloseRoom: () => void;
   onStartGame: () => void;
 }
@@ -63,6 +64,7 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
   onToggleIpadConnected,
   onSwitchToIpadView,
   onOpenShareModal,
+  onOpenFriendModal,
   onLeaveOrCloseRoom,
   onStartGame,
 }) => {
@@ -150,10 +152,10 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
       {/* COLLAPSED BY DEFAULT: iPad Central Evidence Board Pairing */}
       <CollapsibleLobbyDrawer
         theme={isIpadConnected ? 'emerald' : 'sky'}
-        title="จอ iPad กระดานกลางโต๊ะ (QR)"
+        title="จอ iPad กระดานกลางโต๊ะ"
         summaryText={
           isIpadConnected
-            ? 'ซ่อนข้อมูลซ้ำบนมือถือแล้ว · แตะเพื่อจัดการหรือดู QR'
+            ? 'ซ่อนข้อมูลซ้ำบนมือถือแล้ว · แตะเพื่อดู QR'
             : 'วาง iPad กลางวงเป็นกระดานหลักฐาน · แตะเพื่อดู QR'
         }
         icon={
@@ -531,6 +533,7 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
               seatedPlayerIds={players.map((p) => p.id)}
               maxPlayersReached={players.length >= 12}
               onPullFriend={onPullFriendToSeat}
+              onOpenFriendModal={onOpenFriendModal}
               accent="rose"
               title={`เพื่อนที่แอดแล้ว (${friends.length} คน)`}
             />

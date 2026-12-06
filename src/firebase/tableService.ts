@@ -11,6 +11,7 @@
  */
 
 export * from './table/types';
+export * from './table/roomEnvelopeAdapter';
 export * from './table/roomHelpers';
 export * from './table/leaderboardService';
 export * from './table/roomLifecycleService';
@@ -24,4 +25,7 @@ export * from './table/dyingMessageService';
 export * from './table/doraemonService';
 export * from './table/saboteurService';
 export * from './table/deadLastService';
+export * from './table/werewolfService';
+export * from './table/ayutthayaService';
+
 

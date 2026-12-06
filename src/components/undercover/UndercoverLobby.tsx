@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   QrCode,
-  UserPlus,
+  Copy,
+  Check,
   Users,
   Shield,
   Sparkles,
@@ -77,34 +78,50 @@ export const UndercoverLobby: React.FC<UndercoverLobbyProps> = ({
   onToggleReady,
   onStartGame,
 }) => {
+  const [copiedCode, setCopiedCode] = useState(false);
   const myPlayer = players.find((p) => p.id === currentUser.uid);
+
+  const handleCopyRoomCode = () => {
+    navigator.clipboard.writeText(currentRoom.roomCode);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 2000);
+  };
 
   return (
     <div className="space-y-5">
       {/* Room Code Announcement Banner */}
       <div className="p-5 bg-gradient-to-br from-violet-500 via-purple-500 to-indigo-500 text-white rounded-3xl text-center shadow-sm space-y-2">
         <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-violet-100 block">
-          STEP 1 · ห้องรอผู้เล่นสายลับสลับคำ (UNDERCOVER WAITING ROOM)
+          STEP 1 · ห้องรอผู้เล่นสายลับสลับคำ
         </span>
-        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-white select-all py-1">
+        <div className="text-4xl sm:text-5xl font-mono font-black tracking-widest text-white select-all py-1 tabular-nums">
           #{currentRoom.roomCode}
         </div>
         <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
           <button
             type="button"
             onClick={onOpenShareModal}
-            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white text-violet-700 hover:bg-violet-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate"
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white text-violet-700 hover:bg-violet-50 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap"
           >
             <QrCode className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">QR ชวนเพื่อน</span>
+            <span>QR ชวนเพื่อน</span>
           </button>
           <button
             type="button"
-            onClick={onOpenFriendModal}
-            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-violet-900/30 hover:bg-violet-900/50 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap truncate"
+            onClick={handleCopyRoomCode}
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-violet-900/30 hover:bg-violet-900/45 text-white border border-white/30 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap"
           >
-            <UserPlus className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">+ แอดเพื่อน</span>
+            {copiedCode ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-200 shrink-0" />
+                <span>คัดลอกแล้ว!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span>คัดลอก #{currentRoom.roomCode}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

@@ -8,6 +8,9 @@ import {
 } from 'firebase/firestore';
 import { db } from '../config';
 import { FirestorePlayer, FirestoreRoom } from './types';
+import { PlayableGameSlug } from '../../config/gameSlugs';
+import { buildDefaultLobbyWerewolfState } from '../../utils/werewolfEngine';
+import { buildDefaultLobbyAyutthayaState } from '../../utils/ayutthayaEngine';
 
 export const ROOM_INACTIVITY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours from last activity
 
@@ -18,6 +21,139 @@ export function buildRoomActivityTimestamps(nowMs: number = Date.now()) {
     expiresAt: new Date(expireMs).toISOString(),
     ttlExpireAt: Timestamp.fromMillis(expireMs),
   };
+}
+
+/**
+ * Returns only the initial default fields needed for the specific `gameId`
+ * being created, keeping the Firestore room document compact and free of
+ * unrelated fields from the other 9 games.
+ */
+export function buildInitialGameScopedRoomFields(
+  gameId: PlayableGameSlug,
+  hostUid: string
+): Partial<Omit<FirestoreRoom, 'id'>> {
+  switch (gameId) {
+    case 'cheese-thief':
+      return {
+        cheeseStolen: false,
+        enableFallMouse: false,
+        followerIds: [],
+        ctIpadConnected: false,
+        ctRoundNumber: 0,
+        ctScores: { [hostUid]: 0 },
+        ctRoundScores: {},
+        ctWinsCount: { [hostUid]: 0 },
+        ctThiefCount: { [hostUid]: 0 },
+        ctSessionSummaryOpen: false,
+      };
+    case 'insider':
+      return {
+        wordCategory: 'all',
+        wordCategoryLabel: 'สุ่มทุกหมวดหมู่',
+        secretWord: '',
+        insiderEyesOpen: false,
+        quizDurationSeconds: 180,
+        elapsedQuizSeconds: 0,
+        guesserPlayerId: '',
+        guesserPlayerName: '',
+        masterLastSignal: '',
+        masterSignalCount: 0,
+        guesserVoteResult: '',
+        guesserYesVotes: 0,
+        guesserNoVotes: 0,
+      };
+    case 'undercover':
+      return {
+        undercoverCategory: 'all',
+        undercoverCategoryLabel: 'สุ่มทุกหมวดหมู่',
+        enableMrWhite: false,
+        clueDurationSeconds: 45,
+        undercoverRoundNumber: 1,
+      };
+    case 'detective-club':
+      return {
+        dcRoundNumber: 1,
+        dcCardRound: 1,
+        dcDiscussionDurationSeconds: 120,
+        dcScores: { [hostUid]: 0 },
+      };
+    case 'avalon':
+      return {
+        avalonTargetPlayers: 5,
+        avalonRoleMode: 'auto',
+        avalonEnableMerlin: true,
+        avalonEnableAssassin: true,
+        avalonEnablePercival: true,
+        avalonEnableMorgana: true,
+        avalonEnableMordred: false,
+        avalonEnableOberon: false,
+      };
+    case 'hues-cues':
+      return {
+        hcIpadConnected: false,
+        hcRoundNumber: 0,
+        hcGuesses: {},
+        hcScores: { [hostUid]: 0 },
+        hcRoundScores: {},
+      };
+    case 'dying-message':
+      return {
+        dmIpadConnected: false,
+        dmSpeakerMode: 'ipad',
+        dmRoundNumber: 1,
+        dmCategory: 'all',
+        dmEnableDetective: true,
+        dmEnableDoctor: true,
+        dmEnableAccomplice: true,
+        dmDebateDurationSeconds: 180,
+        dmEvidenceRounds: [],
+        dmDoctorSkillUsed: false,
+        dmScores: { [hostUid]: 0 },
+      };
+    case 'saboteur':
+      return {
+        sabIpadConnected: false,
+        sabSpeakerMode: 'ipad',
+        sabTotalRounds: 3,
+        sabEnableBoss: true,
+        sabEnableProfiteer: true,
+        sabEnableGeologist: true,
+        sabRoundNumber: 1,
+        sabGoldScores: { [hostUid]: 0 },
+      };
+    case 'dead-last':
+      return {
+        dlIpadConnected: false,
+        dlSpeakerMode: 'ipad',
+        dlCollusionDurationSeconds: 90,
+        dlRoundNumber: 0,
+        dlScores: { [hostUid]: 0 },
+      };
+    case 'doraemon':
+      return {
+        doraemonTurnIndex: 0,
+        doraemonTotalDrawnCount: 0,
+      };
+    case 'werewolf-night':
+      return {
+        ipadConnected: false,
+        speakerMode: 'ipad',
+        gameState: buildDefaultLobbyWerewolfState(
+          5,
+          0,
+          5
+        ) as unknown as Record<string, unknown>,
+      };
+    case 'catan-frontier':
+      return {
+        ipadConnected: false,
+        speakerMode: 'ipad',
+        gameState: buildDefaultLobbyAyutthayaState(
+          1,
+          Math.floor(Math.random() * 9000000) + 1000000
+        ) as unknown as Record<string, unknown>,
+      };
+  }
 }
 
 export function getRoomLastActivityMs(room: Partial<FirestoreRoom>): number {

@@ -1,3 +1,5 @@
+import { CatalogGameSlug } from '../config/gameSlugs';
+
 export type GameCategoryId = 'all' | 'social-deduction' | 'bluffing' | 'strategy' | 'party';
 
 export interface GameCategory {
@@ -9,19 +11,7 @@ export interface GameCategory {
 
 export interface BoardGame {
   id: string;
-  slug:
-    | 'cheese-thief'
-    | 'insider'
-    | 'undercover'
-    | 'detective-club'
-    | 'avalon'
-    | 'hues-cues'
-    | 'dying-message'
-    | 'doraemon'
-    | 'saboteur'
-    | 'dead-last'
-    | 'werewolf-night'
-    | 'catan-frontier';
+  slug: CatalogGameSlug;
   titleTh: string;
   titleEn: string;
   categoryId: Exclude<GameCategoryId, 'all'>;

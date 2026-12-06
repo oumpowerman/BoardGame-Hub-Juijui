@@ -5,11 +5,10 @@ import {
   BookOpen,
   History,
   Settings,
-  Volume2,
-  VolumeX,
   Minimize2,
   Maximize2,
 } from 'lucide-react';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 export interface DoraemonTopBarProps {
   roomCode?: string;
@@ -20,8 +19,11 @@ export interface DoraemonTopBarProps {
   onOpenHistory: () => void;
   totalDrawn: number;
   onBackToSetup: () => void;
-  isSoundEnabled: boolean;
-  onToggleSound: () => void;
+  isVoiceEnabled: boolean;
+  onToggleVoice: () => void;
+  isSfxEnabled: boolean;
+  onToggleSfx: () => void;
+  onReplayGm?: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onHideHeader?: () => void;
@@ -36,19 +38,22 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
   onOpenHistory,
   totalDrawn,
   onBackToSetup,
-  isSoundEnabled,
-  onToggleSound,
+  isVoiceEnabled,
+  onToggleVoice,
+  isSfxEnabled,
+  onToggleSfx,
+  onReplayGm,
   isFullscreen,
   onToggleFullscreen,
   onHideHeader,
 }) => {
   return (
-    <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-2 pb-3">
-      <div className="flex items-center gap-2">
+    <div className="max-w-4xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2 pb-3">
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <button
           type="button"
           onClick={onBackToCatalog}
-          className="py-2 px-3 rounded-xl bg-white border border-slate-200 text-xs font-bold hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+          className="py-2 px-3 rounded-xl bg-white border border-slate-200 text-xs font-bold hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
         >
           ← กลับ
         </button>
@@ -56,7 +61,7 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
           <button
             type="button"
             onClick={onCopyRoomCode}
-            className="py-1.5 px-3 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-950 text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="py-1.5 px-2.5 sm:px-3 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-950 text-xs font-extrabold flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
             title="คัดลอกรหัสห้อง"
           >
             <span>#{roomCode}</span>
@@ -69,7 +74,7 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
         <button
           type="button"
           onClick={onOpenRules}
@@ -94,18 +99,16 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
         >
           <Settings className="w-4 h-4" />
         </button>
-        <button
-          type="button"
-          onClick={onToggleSound}
-          className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs cursor-pointer"
-          title={isSoundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
-        >
-          {isSoundEnabled ? (
-            <Volume2 className="w-4 h-4" />
-          ) : (
-            <VolumeX className="w-4 h-4" />
-          )}
-        </button>
+        <TabletopAudioControlBar
+          isVoiceEnabled={isVoiceEnabled}
+          onToggleVoice={onToggleVoice}
+          isSfxEnabled={isSfxEnabled}
+          onToggleSfx={onToggleSfx}
+          onReplayGm={onReplayGm}
+          tone="light"
+          size="sm"
+          showLabels="responsive"
+        />
         <button
           type="button"
           onClick={onToggleFullscreen}

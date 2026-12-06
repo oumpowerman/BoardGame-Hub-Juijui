@@ -23,12 +23,17 @@ import { UserProfile } from '../userService';
 import { FirestoreRoom, FirestorePlayer } from './types';
 import {
   BOT_NAMES,
+  buildInitialGameScopedRoomFields,
   buildRoomActivityTimestamps,
   generate4DigitCode,
   isRoomExpired,
   syncRoomPlayerCount,
 } from './roomHelpers';
 import { recordFriendPlayedWith } from '../../utils/friendSortUtils';
+import {
+  PlayableGameSlug,
+  buildDefaultTableRoomName,
+} from '../../config/gameSlugs';
 
 const cleaningRoomIds = new Set<string>();
 
@@ -93,19 +98,10 @@ export async function leaveOrCloseTableRoom(
   }
 }
 
-// 1. Create a Table Room (Supports 4-10 players across Cheese Thief, Insider, Detective Club, Hues & Cues, Dying Message, etc.)
+// 1. Create a Table Room (Core Room Envelope + Game-Scoped Initial Defaults)
 export async function createTableRoom(
   hostName: string,
-  gameId:
-    | 'cheese-thief'
-    | 'insider'
-    | 'undercover'
-    | 'detective-club'
-    | 'avalon'
-    | 'hues-cues'
-    | 'dying-message'
-    | 'saboteur'
-    | 'dead-last' = 'cheese-thief',
+  gameId: PlayableGameSlug = 'cheese-thief',
   customRoomName?: string,
   maxPlayers: number = 8
 ): Promise<FirestoreRoom> {
@@ -120,24 +116,7 @@ export async function createTableRoom(
   const cleanHost = hostName.trim() || 'โฮสต์โต๊ะ';
   const clampedMax = Math.min(12, Math.max(3, maxPlayers));
 
-  const defaultName =
-    gameId === 'dead-last'
-      ? `โต๊ะ Dead Last สมคบคิดชิงทอง ของ ${cleanHost}`
-      : gameId === 'saboteur'
-      ? `โต๊ะซาโบทัว 2 (Saboteur 2) ของ ${cleanHost}`
-      : gameId === 'dying-message'
-      ? `โต๊ะเบาะแสมรณะ (Dying Message) ของ ${cleanHost}`
-      : gameId === 'hues-cues'
-      ? `โต๊ะทายสีจากคำใบ้ (Hues & Cues) ของ ${cleanHost}`
-      : gameId === 'avalon'
-      ? `โต๊ะศึกอัศวินโต๊ะกลม (Avalon) ของ ${cleanHost}`
-      : gameId === 'detective-club'
-      ? `โต๊ะสมาคมนักสืบ (Detective Club) ของ ${cleanHost}`
-      : gameId === 'undercover'
-      ? `โต๊ะสายลับสลับคำ (Undercover) ของ ${cleanHost}`
-      : gameId === 'insider'
-      ? `โต๊ะจอมบงการคำใบ้ (Insider) ของ ${cleanHost}`
-      : `โต๊ะชีสหนูอยู่ไหนของ ${cleanHost}`;
+  const defaultName = buildDefaultTableRoomName(gameId, cleanHost);
 
   const roomData: Omit<FirestoreRoom, 'id'> = {
     roomCode,
@@ -148,61 +127,11 @@ export async function createTableRoom(
     status: 'lobby',
     nightHour: 0,
     stolenHour: 0,
-    cheeseStolen: false,
-    enableFallMouse: false,
-    followerIds: [],
-    ctIpadConnected: false,
-    ctRoundNumber: 0,
-    ctScores: { [user.uid]: 0 },
-    ctRoundScores: {},
-    ctWinsCount: { [user.uid]: 0 },
-    ctThiefCount: { [user.uid]: 0 },
-    ctSessionSummaryOpen: false,
-    hcIpadConnected: false,
-    hcRoundNumber: 0,
-    hcGuesses: {},
-    hcScores: { [user.uid]: 0 },
-    hcRoundScores: {},
-    dmIpadConnected: false,
-    dmRoundNumber: 1,
-    dmCategory: 'all',
-    dmEnableDetective: true,
-    dmEnableDoctor: true,
-    dmEnableAccomplice: true,
-    dmDebateDurationSeconds: 180,
-    dmEvidenceRounds: [],
-    dmDoctorSkillUsed: false,
-    dmScores: { [user.uid]: 0 },
-    sabIpadConnected: false,
-    sabSpeakerMode: 'ipad',
-    sabTotalRounds: 3,
-    sabEnableBoss: true,
-    sabEnableProfiteer: true,
-    sabEnableGeologist: true,
-    sabRoundNumber: 1,
-    sabGoldScores: { [user.uid]: 0 },
-    dlIpadConnected: false,
-    dlSpeakerMode: 'ipad',
-    dlCollusionDurationSeconds: 90,
-    dlRoundNumber: 0,
-    dlScores: { [user.uid]: 0 },
-    wordCategory: 'all',
-    wordCategoryLabel: 'สุ่มทุกหมวดหมู่',
-    secretWord: '',
-    insiderEyesOpen: false,
-    quizDurationSeconds: 180,
-    elapsedQuizSeconds: 0,
-    guesserPlayerId: '',
-    guesserPlayerName: '',
-    masterLastSignal: '',
-    masterSignalCount: 0,
-    guesserVoteResult: '',
-    guesserYesVotes: 0,
-    guesserNoVotes: 0,
     winnerTeam: 'in_progress',
     playerCount: 1,
     maxPlayers: clampedMax,
     createdAt: new Date().toISOString(),
+    ...buildInitialGameScopedRoomFields(gameId, user.uid),
     ...buildRoomActivityTimestamps(),
   };
 
@@ -513,50 +442,74 @@ export async function deleteTableRoom(roomId: string): Promise<void> {
   }
 }
 
-// 9. Reset Room to Play Again (Back to Step 1 Lobby for both Cheese Thief & Insider)
+// 9. Reset Room to Play Again (Game-Scoped Reset back to Step 1 Lobby)
 export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
   const roomRef = doc(db, 'rooms', roomId);
   const playersRef = collection(db, 'rooms', roomId, 'players');
 
   try {
-    const playersSnap = await getDocs(playersRef);
+    const [roomSnap, playersSnap] = await Promise.all([
+      getDoc(roomRef),
+      getDocs(playersRef),
+    ]);
+    const roomData = roomSnap.data() as FirestoreRoom | undefined;
+    const gameId = roomData?.gameId ?? 'cheese-thief';
+
     for (const d of playersSnap.docs) {
-      await updateDoc(doc(db, 'rooms', roomId, 'players', d.id), {
+      const playerReset: Record<string, unknown> = {
         isReady: true,
-        isFollower: false,
         roleAcknowledged: false,
-        diceHour: 0,
-        secondaryDiceHour: 0,
-        rolledDicePair: [],
-        hasGrabbedCheese: false,
-        peekedTargetId: '',
-        peekedTargetName: '',
-        peekedDiceValue: 0,
-        guesserJudgmentVote: '',
         voteTargetId: '',
-      });
+      };
+      if (gameId === 'cheese-thief') {
+        Object.assign(playerReset, {
+          isFollower: false,
+          diceHour: 0,
+          secondaryDiceHour: 0,
+          rolledDicePair: [],
+          hasGrabbedCheese: false,
+          peekedTargetId: '',
+          peekedTargetName: '',
+          peekedDiceValue: 0,
+        });
+      } else if (gameId === 'insider') {
+        Object.assign(playerReset, {
+          guesserJudgmentVote: '',
+        });
+      }
+      await updateDoc(doc(db, 'rooms', roomId, 'players', d.id), playerReset);
     }
 
-    await updateDoc(roomRef, {
+    const roomReset: Record<string, unknown> = {
       status: 'lobby',
       nightHour: 0,
       stolenHour: 0,
-      cheeseStolen: false,
-      followerIds: [],
-      secretWord: '',
-      insiderEyesOpen: false,
-      elapsedQuizSeconds: 0,
-      guesserPlayerId: '',
-      guesserPlayerName: '',
-      masterLastSignal: '',
-      masterSignalCount: 0,
-      guesserVoteResult: '',
-      guesserYesVotes: 0,
-      guesserNoVotes: 0,
       winnerTeam: 'none',
       accusedPlayerId: '',
       ...buildRoomActivityTimestamps(),
-    });
+    };
+
+    if (gameId === 'cheese-thief') {
+      Object.assign(roomReset, {
+        cheeseStolen: false,
+        followerIds: [],
+      });
+    } else if (gameId === 'insider') {
+      Object.assign(roomReset, {
+        secretWord: '',
+        insiderEyesOpen: false,
+        elapsedQuizSeconds: 0,
+        guesserPlayerId: '',
+        guesserPlayerName: '',
+        masterLastSignal: '',
+        masterSignalCount: 0,
+        guesserVoteResult: '',
+        guesserYesVotes: 0,
+        guesserNoVotes: 0,
+      });
+    }
+
+    await updateDoc(roomRef, roomReset);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }

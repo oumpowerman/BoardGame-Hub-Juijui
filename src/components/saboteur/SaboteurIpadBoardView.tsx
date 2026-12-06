@@ -30,12 +30,15 @@ import {
   resolveSabRoleConfig,
 } from '../../utils/saboteurRoleConfig';
 import { SaboteurMineBoard } from './SaboteurMineBoard';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 interface SaboteurIpadBoardViewProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   isVoiceEnabled: boolean;
   setIsVoiceEnabled: (v: boolean) => void;
+  isSfxEnabled: boolean;
+  setIsSfxEnabled: (v: boolean) => void;
   ttsSnapshot: TtsStatusSnapshot;
   activeSpeakerMode: 'ipad' | 'host';
   isDesignatedSpeaker: boolean;
@@ -53,6 +56,8 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
   players,
   isVoiceEnabled,
   setIsVoiceEnabled,
+  isSfxEnabled,
+  setIsSfxEnabled,
   ttsSnapshot,
   activeSpeakerMode,
   isDesignatedSpeaker,
@@ -129,46 +134,17 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
 
         {/* Audio & Utility Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={onToggleSpeakerMode}
-            className="h-9 px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-bold text-stone-200 flex items-center gap-1.5 cursor-pointer"
-            title="สลับลำโพง GM ระหว่าง iPad กับเครื่องโฮสต์"
-            aria-label="สลับลำโพง GM"
-          >
-            <Radio className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden md:inline">
-              ลำโพง: {activeSpeakerMode === 'ipad' ? 'iPad' : 'โฮสต์'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onReplayGm}
-            className="h-9 w-9 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-amber-300 flex items-center justify-center cursor-pointer"
-            title="ฟังประกาศล่าสุดซ้ำ"
-            aria-label="ฟังประกาศล่าสุดซ้ำ"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
-            className={`h-9 w-9 rounded-xl border flex items-center justify-center cursor-pointer ${
-              isVoiceEnabled
-                ? 'bg-emerald-900/50 border-emerald-600/60 text-emerald-300'
-                : 'bg-stone-800 border-stone-700 text-stone-400'
-            }`}
-            title={isVoiceEnabled ? 'ปิดเสียง GM' : 'เปิดเสียง GM'}
-            aria-label={isVoiceEnabled ? 'ปิดเสียง GM' : 'เปิดเสียง GM'}
-          >
-            {isVoiceEnabled ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
-          </button>
+          <TabletopAudioControlBar
+            tone="dark"
+            isVoiceEnabled={isVoiceEnabled}
+            onToggleVoice={() => setIsVoiceEnabled(!isVoiceEnabled)}
+            isSfxEnabled={isSfxEnabled}
+            onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
+            onReplayGm={onReplayGm}
+            showSpeakerToggle
+            activeSpeakerMode={activeSpeakerMode}
+            onToggleSpeakerMode={onToggleSpeakerMode}
+          />
 
           <button
             type="button"

@@ -8,16 +8,17 @@ import {
   Plus,
   ArrowRight,
   Shuffle,
-  Volume2,
-  VolumeX,
   Minimize2,
   Maximize2,
 } from 'lucide-react';
+import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 
 export interface DoraemonSetupViewProps {
   onBackToCatalog: () => void;
-  isSoundEnabled: boolean;
-  onToggleSound: () => void;
+  isVoiceEnabled: boolean;
+  onToggleVoice: () => void;
+  isSfxEnabled: boolean;
+  onToggleSfx: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   initialKingCommand: string;
@@ -37,8 +38,10 @@ export interface DoraemonSetupViewProps {
 
 export const DoraemonSetupView: React.FC<DoraemonSetupViewProps> = ({
   onBackToCatalog,
-  isSoundEnabled,
-  onToggleSound,
+  isVoiceEnabled,
+  onToggleVoice,
+  isSfxEnabled,
+  onToggleSfx,
   isFullscreen,
   onToggleFullscreen,
   initialKingCommand,
@@ -56,29 +59,26 @@ export const DoraemonSetupView: React.FC<DoraemonSetupViewProps> = ({
   onStartGame,
 }) => {
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="w-full max-w-2xl mx-auto min-w-0 space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
         <button
           type="button"
           onClick={onBackToCatalog}
-          className="py-2 px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-bold hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+          className="py-2 px-3.5 rounded-xl bg-white border border-slate-200 text-xs font-bold hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer shrink-0"
         >
           ← กลับหน้ารวมเกม
         </button>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className="p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
-            title={isSoundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
-          >
-            {isSoundEnabled ? (
-              <Volume2 className="w-4 h-4" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <TabletopAudioControlBar
+            isVoiceEnabled={isVoiceEnabled}
+            onToggleVoice={onToggleVoice}
+            isSfxEnabled={isSfxEnabled}
+            onToggleSfx={onToggleSfx}
+            tone="light"
+            size="sm"
+            showLabels="responsive"
+          />
           <button
             type="button"
             onClick={onToggleFullscreen}

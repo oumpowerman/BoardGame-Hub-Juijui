@@ -6,9 +6,11 @@
 
 ## 1. กฎเหล็กระดับ Enterprise (Strict Enterprise Rules)
 
-1. **Strict File Modularization (< 800 บรรทัด)**:
-   - **ห้าม**ให้ไฟล์ใดๆ ในโปรเจกต์มีจำนวนบรรทัดเกิน 800 บรรทัดโดยเด็ดขาด
-   - หากคาดว่าไฟล์ใดจะมีความยาวเข้าใกล้ขีดจำกัด ให้ทำการสกัด (Extract) ออกเป็น Sub-components หรือ Custom Hooks ทันที
+1. **Strict File Modularization (< 800 บรรทัด) & Anti-Compression Rule**:
+   - **ห้าม**ให้ไฟล์ใดๆ ในโปรเจกต์ (ทั้ง UI Components, Custom Hooks, Services, Game Engines, Config และ Server) มีจำนวนบรรทัดเกิน **800 บรรทัด** โดยเด็ดขาด (เป้าหมายแนะนำคือ 150–450 บรรทัดต่อไฟล์)
+   - **ห้ามแก้ปัญหาด้วยการย่อหรือบีบอัดโค้ดเด็ดขาด**: ห้ามรวบหลายคำสั่งให้อยู่ในบรรทัดเดียว, ห้ามลบเว้นวรรค/การเว้นบรรทัดเพื่อความอ่านง่าย, ห้ามตัด Type Annotation หรือ JSDoc ที่มีประโยชน์ออกเพียงเพื่อให้จำนวนบรรทัดลดลง
+   - **ต้องแก้ด้วยการวางแผนแยก Sub-component / Sub-module ตามหน้าที่ความรับผิดชอบ (Domain Responsibility)**: สกัดส่วนย่อยออกเป็นไฟล์เฉพาะทางเพื่อให้รองรับการสเกล (Scale) และง่ายต่อการที่ทีมพัฒนาใหม่จะเข้ามาทำความเข้าใจและดูแลต่อ
+   - **ใช้ Barrel / Facade Pattern**: เมื่อแตกไฟล์ Service หรือ Component ที่ถูกเรียกใช้จากหลายที่ ให้คงไฟล์เดิมหรือ `index.ts` เป็นจุด Re-export กลาง เพื่อไม่ให้กระทบผู้เรียกใช้งานเดิม (Zero Breaking Changes)
 2. **Strict Portal Modal Rendering**:
    - Modal ทุกตัวต้องสร้างโดยสืบทอดจาก `src/components/common/BaseModal.tsx` หรือครอบด้วย `React.createPortal` เพื่อเรนเดอร์อยู่นอกสุดของ DOM Tree เสมอ แก้ปัญหา z-index ชนกับเลย์เอาต์หลัก 100%
    - จัดการแอนิเมชันเปิด/ปิดด้วย Framer Motion (`AnimatePresence`, `motion.div`)
@@ -24,25 +26,50 @@
 
 ---
 
-## 2. โครงสร้างโฟลเดอร์สำหรับเกมใหม่ (New Game Architecture)
+## 2. ระบบ Auto-Discover Game Plugin Architecture (การลงทะเบียนเกมใหม่)
 
-เมื่อเพิ่มเกมใหม่ (เช่น `avalon`, `couptable`, `codenames`) ให้สร้างโฟลเดอร์ไว้ที่ `src/components/<game-id>/` และแยก Sub-components ตามแพทเทิร์นมาตรฐานต่อไปนี้:
+ระบบลงทะเบียนเกมทั้งหมดใช้รูปแบบ **Auto-Discover Plugin** ผ่าน `import.meta.glob('./games/*.plugin.ts', { eager: true })` ใน `src/config/gameRegistry.ts` เพื่อให้เพิ่มเกมใหม่ได้โดยไม่ต้องแก้ไขไฟล์กลาง (`gameRegistry.ts`, `Navbar`, `GameCatalogGrid`, `LeaderboardSection`, `MinimalFooter`, `GameSceneTransition`)
+
+### โครงสร้างไฟล์ Config กลางของเกม
+```text
+src/config/
+├── gameSlugs.ts               (Layer 0 — Zero React: PLAYABLE_GAME_SLUGS, ชื่อโต๊ะเริ่มต้น, ตัวสร้าง ELO stats)
+├── gameRegistry.ts            (Auto-Discover Loader + Barrel Facade เรียงตาม `order` จากน้อยไปมาก)
+└── games/
+    ├── pluginTypes.ts         (Interface `GamePluginManifest`, `GameHubTheme`, `mapStandardScreenProps`)
+    ├── cheeseThief.plugin.ts  (order: 10)
+    ├── insider.plugin.ts      (order: 20)
+    └── <newGame>.plugin.ts    (order: 110 — วางไฟล์เพิ่มแล้วระบบค้นพบอัตโนมัติทันที!)
+```
+
+### ขั้นตอนลงทะเบียนเกมใหม่แบบ Zero-Boilerplate
+1. เพิ่ม slug เกมใหม่และคำนำหน้าชื่อโต๊ะเริ่มต้นลงใน `src/config/gameSlugs.ts` (`PLAYABLE_GAME_SLUGS` + `GAME_DEFAULT_ROOM_PREFIXES`) ซึ่งจะซิงค์ Type ไปยัง `BoardGame`, `FirestoreRoom`, `createTableRoom`, `TabletopGameShell`, และแผนผัง ELO โดยอัตโนมัติ
+2. สร้างไฟล์ `src/config/games/<camelName>.plugin.ts` ที่ `export default` ออบเจกต์ `GamePluginManifest` พร้อมระบุ:
+   - `order`: ลำดับการแสดงผลใน Navbar / Catalog / Leaderboard (แนะนำเว้นระยะทีละ 10 เช่น `110`, `120`)
+   - `LazyScreen`: โหลดคอมโพเนนต์หน้าจอเกมแบบ Lazy (`React.lazy`)
+   - `transitionPalette` & `hubTheme`: ธีมสีหน้าเปลี่ยนฉากและหน้า Game Hub
+   - `shellTheme` & `lobbyTheme` *(Optional)*: หากเกมใช้ `TabletopGameShell` + `TabletopLobbyTemplate` สามารถกำหนดสีเฉพาะของเกมไว้ในไฟล์ Plugin ได้ทันทีโดยไม่ต้องแก้ `TabletopShellThemes.ts` (หากไม่ระบุ ระบบจะใช้ธีม Light Pastel มาตรฐานให้อัตโนมัติ)
+3. เพิ่มข้อมูลการ์ดแสดงผลใน `src/data/seedData.ts` (ชื่อ, กติกาย่อ, บทบาท, ภาพปก)
+
+---
+
+## 3. โครงสร้างโฟลเดอร์สำหรับเกมใหม่ (New Game Architecture)
+
+เมื่อเพิ่มเกมใหม่ (เช่น `avalon`, `couptable`, `codenames`) ให้สร้างโฟลเดอร์ไว้ที่ `src/components/<game-id>/` โดยแนะนำให้ใช้ **`TabletopGameShell`** + **`TabletopLobbyTemplate`** เป็นโครงกลาง (สำหรับเกมที่มี iPad Central Board และเสียงพากย์ GM) และแยก Sub-components ตามแพทเทิร์นมาตรฐานต่อไปนี้:
 
 ```
 src/components/<game-id>/
-├── <GameName>Screen.tsx             (Core Orchestrator: ~400-650 บรรทัด)
-├── <GameName>TopBar.tsx             (Sticky Top Bar: ย้อนกลับ, ป้องกันยุบห้อง, QR, เพื่อน, โปรไฟล์)
-├── <GameName>ActiveRoomHeader.tsx   (แถบหัวห้องเล่นสด: รหัสห้อง, สวิตช์เสียง/แชร์ QR, ปุ่มยุบ/ออก)
-├── <GameName>InvitesBanner.tsx      (แถบแจ้งเตือนคำเชิญเข้าห้องเล่นจากเพื่อน)
-├── <GameName>SpeakerBar.tsx         (แถบลำโพง Game Master กลางโต๊ะ - สำหรับเกมที่มีเสียงพากย์)
-├── <GameName>Lobby.tsx              (หน้าห้องรอผู้เล่น: การตั้งค่ากติกา, บอทซ้อมมือ, ที่นั่งผู้เล่น)
-├── <GameName>Phases.tsx             (หน้ากระดานและขั้นตอนการเล่นเกมตามลำดับ Step)
+├── <GameName>Screen.tsx             (Core Orchestrator: ~250-450 บรรทัด)
+├── <GameName>Lobby.tsx              (หน้าห้องรอผู้เล่น: ครอบ TabletopLobbyTemplate + ช่องตั้งค่ากติกา)
+├── <GameName>PlayViews.tsx          (หน้าจอเล่นหลักบนมือถือแยกตาม Phase)
+├── <GameName>CentralBoard.tsx       (กระดานกลาง iPad สำหรับวางกลางโต๊ะ — แยก Sub-view ย่อยหากซับซ้อน)
+├── <GameName>RuleGuideModal.tsx     (Modal คู่มือกติกาผ่าน BaseModal Portal)
 └── use<GameName>GameMaster.ts       (Custom Hook: เสียงบรรยาย Game Master TTS, ตัวจับเวลานับถอยหลัง)
 ```
 
 ---
 
-## 3. หน้าที่และความรับผิดชอบของแต่ละโมดูล (Module Contracts)
+## 4. หน้าที่และความรับผิดชอบของแต่ละโมดูล (Module Contracts)
 
 ### A. `<GameName>Screen.tsx` (Orchestrator)
 - ทำหน้าที่เป็นศูนย์กลางเชื่อมโยง State และ Firestore Subscription:
@@ -101,9 +128,32 @@ src/components/<game-id>/
 
 ---
 
-## 4. Checklist ก่อนส่งมอบงานของ Agent (Pre-flight Checklist)
+## 5. โครงสร้างการแตกโมดูลสำหรับ Backend Services และ Business Logic
 
-- [ ] ทุกไฟล์ใน `src/components/<game-id>/` มีจำนวนบรรทัดต่ำกว่า 800 บรรทัด
+เพื่อให้ทีมพัฒนาใหม่ดูแลต่อได้ง่ายและไม่เกิดไฟล์ขนาดใหญ่เกิน 800 บรรทัดในชั้นบริการข้อมูล (`src/firebase/table/`, `src/utils/`, `server.ts`) ให้ยึดรูปแบบ **Domain Sub-Modules + Barrel Facade**:
+
+```text
+src/firebase/table/
+├── <gameName>Service.ts                (Barrel Facade: ส่งออกรวมทุกฟังก์ชัน/Type ~25–50 บรรทัด)
+└── <gameName>/
+    ├── <gameName>Helpers.ts            (ค่าคงที่, Types, ฟังก์ชันคำนวณ/จัดข้อมูลที่ใช้ร่วมกัน)
+    ├── <gameName>SetupService.ts       (การตั้งค่าห้อง, iPad, โหมดลำโพง, แจกบทบาท, เริ่มรอบ)
+    ├── <gameName>GameplayService.ts    (การเล่นเทิร์นหลัก เช่น ลงไพ่, โหวต, ทิ้งไพ่)
+    ├── <gameName>ActionCardService.ts  (ตัวจัดการแอ็กชันพิเศษ แยก Sub-handler ตามหมวด)
+    └── <gameName>EndgameService.ts     (คิดคะแนน, จบรอบ, ขึ้นรอบถัดไป, บันทึก ELO, รีเซ็ตห้อง)
+```
+
+### หลักการแบ่งหน้าที่เพื่อให้ทีมใหม่ Onboarding ได้เร็ว
+1. **1 ไฟล์ = 1 ช่วงวงจรหรือกลุ่มความรับผิดชอบชัดเจน** อ่านจบได้ภายใน 1–2 นาที (ประมาณ 120–400 บรรทัด)
+2. **Switch/Branch ขนาดใหญ่ให้แยกเป็น Pure Typed Sub-Handlers**: เช่น การ์ดแอ็กชันหลายชนิด หรือกฎจบเกมหลายแบบ ให้สกัดเป็นฟังก์ชันย่อยที่มี Input/Output ชัดเจนแทนการซ้อนอยู่ในฟังก์ชันยาวหลายร้อยบรรทัด
+3. **ห้ามแก้ไขซ้ำซ้อนข้ามไฟล์**: ค่าคงที่หรือการคำนวณที่ใช้หลายจุดต้องอยู่ใน `*Helpers.ts` ของโดเมนนั้นๆ เสมอ
+
+---
+
+## 6. Checklist ก่อนส่งมอบงานของ Agent (Pre-flight Checklist)
+
+- [ ] **ทุกไฟล์ในโปรเจกต์** (Components, Hooks, Services, Engines, Config, Server) มีจำนวนบรรทัดต่ำกว่า **800 บรรทัด** โดยไม่ได้เกิดจากการย่อหรือบีบอัดโค้ด
+- [ ] มีการแยก Sub-components / Sub-modules ตามหน้าที่และมี Barrel Re-export ครบถ้วนพร้อมใช้งานต่อทันที
 - [ ] Modal ทุกตัวใช้ Portal และแอนิเมชันของ Framer Motion ไม่ถูก z-index หน้าหลักบัง
 - [ ] มีระบบป้องกันโฮสต์เผลอกดออกจนห้องค้าง (`DisbandRoomConfirmModal`)
 - [ ] รันการตรวจสอบแบบคู่ขนาน:

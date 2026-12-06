@@ -1,64 +1,69 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Sparkles, Shield, AlertTriangle } from 'lucide-react';
-import { FirestoreRoom, AvalonQuestResult } from '../../firebase/tableService';
+import { Eye, History, Shield, Sparkles } from 'lucide-react';
+import {
+  AvalonQuestResult,
+  FirestoreRoom,
+} from '../../firebase/tableService';
 import { AVALON_QUEST_MATRIX } from '../../data/avalonRules';
 
 export interface AvalonQuestTrackerProps {
   currentRoom: FirestoreRoom;
   totalPlayers: number;
   onOpenQuestReveal: (result: AvalonQuestResult, questIndex: number) => void;
+  onOpenVoteHistory?: () => void;
+  onOpenSecretPeek?: () => void;
 }
 
 export const AvalonQuestTracker: React.FC<AvalonQuestTrackerProps> = ({
   currentRoom,
   totalPlayers,
   onOpenQuestReveal,
+  onOpenVoteHistory,
+  onOpenSecretPeek,
 }) => {
   const safePlayerCount = Math.min(10, Math.max(5, totalPlayers));
   const matrix = AVALON_QUEST_MATRIX[safePlayerCount] || AVALON_QUEST_MATRIX[5];
   const questIndex = currentRoom.avalonCurrentQuestIndex || 0;
   const rejectedCount = currentRoom.avalonRejectedTeamsCount || 0;
+  const voteHistoryCount = currentRoom.avalonVoteHistory?.length || 0;
 
   return (
     <div className="p-4 bg-white/95 backdrop-blur-xs border border-emerald-200 rounded-3xl space-y-3 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
         <div className="flex items-center gap-1.5">
           <Shield className="w-4 h-4 text-emerald-700" />
-          <span className="font-extrabold">ความก้าวหน้าภารกิจ 5 รอบ (QUEST PROGRESS)</span>
+          <span className="font-extrabold">ความก้าวหน้าภารกิจ 5 รอบ</span>
         </div>
 
         {/* Rejected Teams Danger Meter */}
-        <div className="flex items-center gap-1.5 text-xs font-mono font-bold">
-          <span className="text-slate-500">ปฏิเสธทีมสะสม:</span>
-          <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2 text-xs font-mono font-bold">
+          <span className="text-slate-500 font-sans">ปฏิเสธทีมสะสม</span>
+          <div className="flex items-center gap-1" aria-hidden="true">
             {[1, 2, 3, 4, 5].map((step) => {
               const isFilled = step <= rejectedCount;
               const isDanger = step >= 4;
 
               return (
-                <motion.span
+                <span
                   key={step}
-                  animate={isFilled && isDanger ? { scale: [1, 1.25, 1] } : {}}
-                  transition={{ repeat: Infinity, duration: 1.2 }}
-                  className={`w-3 h-3 rounded-full border transition-all ${
+                  className={`w-2.5 h-2.5 rounded-full border transition-all ${
                     isFilled
                       ? isDanger
-                        ? 'bg-rose-500 border-rose-600 shadow-rose-300 shadow-xs'
+                        ? 'bg-rose-500 border-rose-600'
                         : 'bg-amber-400 border-amber-500'
                       : 'bg-slate-100 border-slate-300'
                   }`}
-                  title={`ปฏิเสธทีมครั้งที่ ${step}${step === 5 ? ' (ครั้งที่ 5 ปีศาจชนะทันที)' : ''}`}
                 />
               );
             })}
           </div>
           <span
-            className={`text-[11px] px-1.5 py-0.2 rounded font-black ${
+            className={`text-xs font-black tabular-nums ${
               rejectedCount >= 4
-                ? 'bg-rose-100 text-rose-800'
+                ? 'text-rose-700'
                 : rejectedCount > 0
-                ? 'bg-amber-100 text-amber-900'
+                ? 'text-amber-800'
                 : 'text-slate-500'
             }`}
           >
@@ -67,18 +72,21 @@ export const AvalonQuestTracker: React.FC<AvalonQuestTrackerProps> = ({
         </div>
       </div>
 
-      {/* 5 Quest Circles Grid */}
+      {/* 5 Quest Progress Cards */}
       <div className="grid grid-cols-5 gap-2 text-center text-xs font-mono font-bold">
         {matrix.quests.map((q, idx) => {
-          const result = currentRoom.avalonQuestResults?.find((r) => r.questIndex === idx);
-          const isCurrent = questIndex === idx && currentRoom.status !== 'avalon_scoring';
+          const result = currentRoom.avalonQuestResults?.find(
+            (r) => r.questIndex === idx
+          );
+          const isCurrent =
+            questIndex === idx && currentRoom.status !== 'avalon_scoring';
 
           return (
             <motion.button
               key={idx}
               type="button"
-              whileHover={{ y: -2, scale: 1.02 }}
-              whileTap={{ scale: 0.96 }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.97 }}
               onClick={() => {
                 if (result) {
                   onOpenQuestReveal(result, idx);
@@ -94,29 +102,26 @@ export const AvalonQuestTracker: React.FC<AvalonQuestTrackerProps> = ({
                   : 'bg-slate-50/70 border-slate-200 text-slate-500 cursor-default'
               }`}
             >
-              {/* Active Pulse indicator */}
-              {isCurrent && (
-                <motion.div
-                  animate={{ opacity: [0.3, 0.7, 0.3] }}
-                  transition={{ repeat: Infinity, duration: 1.5 }}
-                  className="absolute inset-0 bg-amber-200/20 pointer-events-none"
-                />
-              )}
-
-              <div className="flex items-center justify-between text-[10px] uppercase font-bold">
+              <div className="flex items-center justify-between text-[10px] font-bold">
                 <span>รอบ {idx + 1}</span>
                 {result && <Sparkles className="w-2.5 h-2.5 opacity-60" />}
               </div>
 
-              <div className="text-xs sm:text-sm font-black my-0.5 truncate">
-                {result ? (result.passed ? '✓ PASSED' : '✕ FAILED') : `${q.teamSize} คน`}
+              <div className="text-xs sm:text-sm font-black my-0.5 truncate tabular-nums">
+                {result
+                  ? result.passed
+                    ? '✓ สำเร็จ'
+                    : '✕ ล้มเหลว'
+                  : `${q.teamSize} คน`}
               </div>
 
               <div className="flex items-center justify-between text-[10px] opacity-80">
-                <span>{q.requiredFails > 1 ? `(${q.requiredFails} Fails)` : '1 Fail'}</span>
+                <span>
+                  {q.requiredFails > 1 ? `${q.requiredFails} Fail` : '1 Fail'}
+                </span>
                 {result && (
-                  <span className="text-[9px] underline font-sans text-slate-600">
-                    ดูไพ่ 🎴
+                  <span className="text-[9px] underline font-sans text-slate-700">
+                    ดูไพ่
                   </span>
                 )}
               </div>
@@ -124,6 +129,33 @@ export const AvalonQuestTracker: React.FC<AvalonQuestTrackerProps> = ({
           );
         })}
       </div>
+
+      {/* Persistent Tabletop Utility Actions: Secret Role Peek & Vote History */}
+      {(onOpenSecretPeek || onOpenVoteHistory) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-emerald-100">
+          {onOpenSecretPeek && (
+            <button
+              type="button"
+              onClick={onOpenSecretPeek}
+              className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Eye className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span>แอบดูบทบาทและนิมิตของฉัน</span>
+            </button>
+          )}
+
+          {onOpenVoteHistory && (
+            <button
+              type="button"
+              onClick={onOpenVoteHistory}
+              className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap tabular-nums"
+            >
+              <History className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>ประวัติการโหวต ({voteHistoryCount})</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

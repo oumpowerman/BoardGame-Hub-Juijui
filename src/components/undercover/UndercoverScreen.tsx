@@ -1,61 +1,43 @@
-import React, { useState, useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { AlertCircle, X, CheckCircle2 } from 'lucide-react';
 import { UndercoverPhases } from './UndercoverPhases';
 import { UndercoverLobby } from './UndercoverLobby';
-import { UndercoverTopBar } from './UndercoverTopBar';
-import { UndercoverActiveRoomHeader } from './UndercoverActiveRoomHeader';
-import { UndercoverInvitesBanner } from './UndercoverInvitesBanner';
-import { ShareRoomModal } from '../common/ShareRoomModal';
-import { GameHubScreen } from '../common/GameHubScreen';
-import { DisbandRoomConfirmModal } from '../common/DisbandRoomConfirmModal';
-import { GameSceneTransition } from '../transitions/GameSceneTransition';
-import { useRoomTransition } from '../../hooks/useRoomTransition';
+import { UndercoverGuideModal } from './UndercoverGuideModal';
 import {
-  FirestoreRoom,
+  TabletopGameShell,
+  TabletopHubConfig,
+} from '../common/TabletopGameShell';
+import {
   FirestorePlayer,
+  FirestoreRoom,
   GamePhase,
-  createTableRoom,
-  findRoomByCode,
-  joinTableRoom,
-  togglePlayerReady,
-  addPracticeTablemate,
-  removePlayer,
-  deleteTableRoom,
+  acknowledgeUndercoverRole,
   addFriendToRoomSeat,
-  cleanupHostPreviousRooms,
-  leaveOrCloseTableRoom,
-  listenToRoom,
-  listenToRoomPlayers,
-  updateUndercoverLobbySettings,
+  addPracticeTablemate,
+  advanceToNextUndercoverRound,
+  forceAcknowledgeAllUndercoverRoles,
+  joinTableRoom,
+  rematchUndercoverGame,
+  removePlayer,
   setUndercoverWordPair,
   startUndercoverGameAndDealRoles,
-  acknowledgeUndercoverRole,
-  forceAcknowledgeAllUndercoverRoles,
+  submitMrWhiteGuess,
   submitUndercoverClue,
   submitUndercoverVote,
-  submitMrWhiteGuess,
-  advanceToNextUndercoverRound,
-  rematchUndercoverGame,
+  togglePlayerReady,
+  updateUndercoverLobbySettings,
 } from '../../firebase/tableService';
 import {
-  UserProfile,
   RoomInviteDoc,
+  UserProfile,
   sendRoomInviteToFriend,
-  dismissRoomInvite,
 } from '../../firebase/userService';
 import {
   UndercoverWordCategoryId,
   UndercoverWordPair,
 } from '../../data/undercoverWords';
 import { tableAudio } from '../../utils/tableAudio';
-import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
 import { useUndercoverGameMaster } from './useUndercoverGameMaster';
-import {
-  saveActiveRoomSession,
-  clearActiveRoomSession,
-} from '../../utils/activeRoomPersistence';
 
 export interface UndercoverScreenProps {
   currentUser: UserProfile;
@@ -98,48 +80,33 @@ const UNDERCOVER_PHASE_LABELS: Partial<
   },
 };
 
+const UNDERCOVER_HUB_CONFIG: TabletopHubConfig = {
+  emoji: '🕶️',
+  tagText: 'Word Spy Party · 4–10 คน · สายลับสลับคำ & Mr. White',
+  title: 'สายลับสลับคำ (Undercover)',
+  description:
+    'ทุกคนจะได้รับคำลับภาษาไทยที่คล้ายกัน ยกเว้นสายลับ (Undercover) ที่ได้คำต่างออกไป และ Mr. White ที่ไม่ได้คำอะไรเลย! ผลัดกันบอกคำใบ้ จับผิด และโหวตคัดออก',
+  createButtonLabel: '+ สร้างห้องใหม่ (โฮสต์โต๊ะ 4–10 คน)',
+  activeRoomsTitle: 'โต๊ะ Undercover ที่เปิดรอผู้เล่น',
+  emptyRoomsTitle: 'ยังไม่มีโต๊ะ Undercover ที่เปิดอยู่ขณะนี้',
+  emptyRoomsSubtitle:
+    'กดปุ่ม "+ สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาสนุกด้วยกันได้เลย',
+  guideButtonLabel: 'กติกา & บทบาท Undercover',
+  phaseLabels: UNDERCOVER_PHASE_LABELS,
+};
+
 export const UndercoverScreen: React.FC<UndercoverScreenProps> = ({
   currentUser,
   friends,
-  pendingFriendRequestsCount,
-  roomInvites,
   rooms,
   initialRoomCode = '',
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
 }) => {
-  const undercoverRooms = rooms.filter((r) => r.gameId === 'undercover');
-
-  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
-  const [currentRoom, setCurrentRoom] = useState<FirestoreRoom | null>(null);
+  const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [joinCodeInput, setJoinCodeInput] = useState<string>(initialRoomCode);
-  const [isShareModalOpen, setIsShareModalOpen] = useState<boolean>(false);
-  const [isDisbandModalOpen, setIsDisbandModalOpen] = useState<boolean>(false);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-
-  // Common Room Transition Hook
-  const {
-    transitionProps,
-    isCodeInputError,
-    clearCodeInputError,
-    runCreateRoomTransition,
-    runJoinRoomTransition,
-    runLeaveRoomTransition,
-    runStartGameTransition,
-  } = useRoomTransition('undercover');
-
-  // Thai Game Master Voice Narration Hook
-  useUndercoverGameMaster({
-    currentRoom,
-    players,
-    currentUid: currentUser.uid,
-    soundEnabled,
-  });
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
 
   // Lobby Settings Local States
   const [enableMrWhite, setEnableMrWhite] = useState<boolean>(true);
@@ -154,86 +121,49 @@ export const UndercoverScreen: React.FC<UndercoverScreenProps> = ({
   const [aiGeneratedPair, setAiGeneratedPair] =
     useState<UndercoverWordPair | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
+  const audio = useUndercoverGameMaster({
+    currentRoom: activeRoom,
+    players,
+    currentUid: currentUser.uid,
+  });
 
-  // Quick join if passed an initial code
+  // Sync local lobby configuration controls with Firestore room updates
   useEffect(() => {
-    if (initialRoomCode && initialRoomCode.trim()) {
-      handleJoinByCode(initialRoomCode.trim());
-    }
-  }, [initialRoomCode]);
-
-  // Clean up any stale lobby rooms previously hosted by current user
-  useEffect(() => {
-    const myHosted = rooms.filter(
-      (r) => r.hostId === currentUser.uid && r.status === 'lobby'
-    );
-    if (myHosted.length > 1) {
-      const keepId = selectedRoomId || myHosted[0].id;
-      cleanupHostPreviousRooms(currentUser.uid, keepId);
-    }
-  }, [rooms, currentUser.uid, selectedRoomId]);
-
-  // Real-time listener for current active room & players
-  useEffect(() => {
-    if (!selectedRoomId) {
-      setCurrentRoom(null);
-      setPlayers([]);
-      onActiveRoomChange?.(null);
+    if (!activeRoom) {
+      setAiGeneratedPair(null);
       return;
     }
-
-    const unsubRoom = listenToRoom(selectedRoomId, (updatedRoom) => {
-      setCurrentRoom(updatedRoom);
-      onActiveRoomChange?.(updatedRoom);
-      if (updatedRoom) {
-        saveActiveRoomSession({
-          roomId: updatedRoom.id,
-          roomCode: updatedRoom.roomCode,
-          gameId: 'undercover',
-        });
-        if (typeof updatedRoom.enableMrWhite === 'boolean') {
-          setEnableMrWhite(updatedRoom.enableMrWhite);
-        }
-        if (updatedRoom.undercoverCategory) {
-          setSelectedCategory(
-            updatedRoom.undercoverCategory as UndercoverWordCategoryId
-          );
-        }
-        if (updatedRoom.clueDurationSeconds) {
-          setClueTimerSeconds(updatedRoom.clueDurationSeconds);
-        }
-      } else {
-        clearActiveRoomSession();
-      }
-    });
-
-    const unsubPlayers = listenToRoomPlayers(selectedRoomId, (updatedPlayers) => {
-      setPlayers(updatedPlayers);
-    });
-
-    return () => {
-      unsubRoom();
-      unsubPlayers();
-    };
-  }, [selectedRoomId]);
+    if (typeof activeRoom.enableMrWhite === 'boolean') {
+      setEnableMrWhite(activeRoom.enableMrWhite);
+    }
+    if (activeRoom.undercoverCategory) {
+      setSelectedCategory(
+        activeRoom.undercoverCategory as UndercoverWordCategoryId
+      );
+    }
+    if (activeRoom.clueDurationSeconds) {
+      setClueTimerSeconds(activeRoom.clueDurationSeconds);
+    }
+  }, [
+    activeRoom?.id,
+    activeRoom?.enableMrWhite,
+    activeRoom?.undercoverCategory,
+    activeRoom?.clueDurationSeconds,
+  ]);
 
   // Game Over Fanfare & Confetti
   useEffect(() => {
-    if (currentRoom?.status === 'undercover_game_over') {
+    if (activeRoom?.status === 'undercover_game_over') {
       const myPlayer = players.find((p) => p.id === currentUser.uid);
       const isWinner =
-        (currentRoom.winnerTeam === 'civilians' &&
+        (activeRoom.winnerTeam === 'civilians' &&
           myPlayer?.role === 'undercover_civilian') ||
-        (currentRoom.winnerTeam === 'undercover' &&
+        (activeRoom.winnerTeam === 'undercover' &&
           myPlayer?.role === 'undercover_spy') ||
-        (currentRoom.winnerTeam === 'mr_white' &&
+        (activeRoom.winnerTeam === 'mr_white' &&
           myPlayer?.role === 'undercover_mrwhite');
 
-      if (soundEnabled) {
+      if (audio.isSfxEnabled) {
         tableAudio.playDramaticReveal(Boolean(isWinner));
       }
       confetti({
@@ -242,576 +172,244 @@ export const UndercoverScreen: React.FC<UndercoverScreenProps> = ({
         origin: { y: 0.6 },
       });
     }
-  }, [currentRoom?.status, currentRoom?.winnerTeam, players, currentUser.uid, soundEnabled]);
-
-  const isHost = currentRoom?.hostId === currentUser.uid;
-
-  // Create Room with Transition
-  const handleCreateTable = async () => {
-    if (isLoading) return;
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    await runCreateRoomTransition(async () => {
-      const created = await createTableRoom(
-        currentUser.accountName,
-        'undercover',
-        `โต๊ะสายลับของ ${currentUser.accountName}`,
-        10
-      );
-      setCurrentRoom(created);
-      setSelectedRoomId(created.id);
-      setPlayers([
-        {
-          id: currentUser.uid,
-          name: currentUser.accountName,
-          isHost: true,
-          isReady: true,
-          joinedAt: new Date().toISOString(),
-        },
-      ]);
-      onActiveRoomChange?.(created);
-      setAiGeneratedPair(null);
-      if (soundEnabled) tableAudio.playDiceRoll();
-      showToast(`เปิดห้อง #${created.roomCode} สำเร็จ! เข้าสู่ห้องรอผู้เล่นแล้ว`);
-      return created;
-    });
-
-    setIsLoading(false);
-  };
-
-  // Join existing room with Transition
-  const handleSelectAndJoinRoom = async (room: FirestoreRoom) => {
-    if (isLoading) return;
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    await runJoinRoomTransition(room.roomCode, async () => {
-      await joinTableRoom(room.id, currentUser.accountName);
-      setCurrentRoom(room);
-      setSelectedRoomId(room.id);
-      if (soundEnabled) tableAudio.playDiceRoll();
-      return room;
-    });
-
-    setIsLoading(false);
-  };
-
-  // Join by 4-Digit Code
-  const handleJoinByCode = async (codeToJoin?: string) => {
-    const clean = (codeToJoin ?? joinCodeInput).trim();
-    if (!clean || isLoading) return;
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    await runJoinRoomTransition(clean, async () => {
-      if (clean.startsWith('room_')) {
-        await joinTableRoom(clean, currentUser.accountName);
-        setSelectedRoomId(clean);
-        setJoinCodeInput('');
-        if (soundEnabled) tableAudio.playDiceRoll();
-        return { roomCode: clean };
-      }
-
-      if (clean.length !== 4) {
-        const msg = 'กรุณากรอกรหัสห้อง 4 หลักให้ครบถ้วน';
-        setErrorMessage(msg);
-        throw new Error(msg);
-      }
-
-      const foundRoom = await findRoomByCode(clean);
-      if (!foundRoom) {
-        const msg = `ไม่พบห้องรหัส "${clean}" กรุณาตรวจสอบรหัสห้องอีกครั้ง`;
-        setErrorMessage(msg);
-        throw new Error(msg);
-      }
-
-      await joinTableRoom(foundRoom.id, currentUser.accountName);
-      setCurrentRoom(foundRoom);
-      setSelectedRoomId(foundRoom.id);
-      setJoinCodeInput('');
-      if (soundEnabled) tableAudio.playDiceRoll();
-      return foundRoom;
-    });
-
-    setIsLoading(false);
-  };
-
-  const handleInviteFriendToRoom = async (friend: UserProfile) => {
-    if (!currentRoom) return;
-    setErrorMessage(null);
-    try {
-      await addFriendToRoomSeat(currentRoom.id, friend);
-      await sendRoomInviteToFriend(currentRoom, currentUser, friend.uid);
-      showToast(
-        `ดึงเพื่อน "${friend.accountName}" เข้าห้อง #${currentRoom.roomCode} เรียบร้อยแล้ว!`
-      );
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'ไม่สามารถชวนเพื่อนเข้าห้องได้'
-      );
-    }
-  };
-
-  const handleAcceptRoomInvite = async (invite: RoomInviteDoc) => {
-    await dismissRoomInvite(invite.id);
-    await handleJoinByCode(invite.roomCode);
-  };
-
-  const handleDeleteRoom = async (roomId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await deleteTableRoom(roomId);
-      if (selectedRoomId === roomId) {
-        setSelectedRoomId(null);
-      }
-    } catch (err) {
-      console.error('Failed to delete room:', err);
-    }
-  };
-
-  const handleToggleReady = async () => {
-    if (!currentRoom) return;
-    const myPlayer = players.find((p) => p.id === currentUser.uid);
-    try {
-      await togglePlayerReady(currentRoom.id, !myPlayer?.isReady);
-      if (soundEnabled) tableAudio.playDiceRoll();
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleAddBot = async () => {
-    if (!currentRoom) return;
-    try {
-      await addPracticeTablemate(currentRoom.id);
-      if (soundEnabled) tableAudio.playDiceRoll();
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'ไม่สามารถเพิ่มผู้เล่นบอทได้'
-      );
-    }
-  };
-
-  const handleRemovePlayer = async (playerId: string) => {
-    if (!currentRoom || !isHost) return;
-    try {
-      await removePlayer(currentRoom.id, playerId);
-    } catch {
-      // Ignore
-    }
-  };
-
-  // Leave / Close Room with Transition
-  const handleLeaveRoom = async () => {
-    if (!currentRoom) return;
-    const targetRoom = currentRoom;
-    const hostLeaving = targetRoom.hostId === currentUser.uid;
-
-    await runLeaveRoomTransition(targetRoom.roomCode, async () => {
-      clearActiveRoomSession();
-      setSelectedRoomId(null);
-      setCurrentRoom(null);
-      setPlayers([]);
-      try {
-        await leaveOrCloseTableRoom(targetRoom.id, targetRoom.hostId);
-        showToast(
-          hostLeaving
-            ? `ยุบห้อง #${targetRoom.roomCode} เรียบร้อยแล้ว`
-            : `ออกจากห้อง #${targetRoom.roomCode} แล้ว`
-        );
-      } catch {
-        // Ignore
-      }
-    });
-  };
-
-  // Safe Back to Catalog Intercept
-  const handleBackToCatalogClick = async () => {
-    if (!currentRoom) {
-      onBackToCatalog();
-      return;
-    }
-    if (currentRoom.hostId === currentUser.uid) {
-      setIsDisbandModalOpen(true);
-    } else {
-      await handleLeaveRoom();
-      onBackToCatalog();
-    }
-  };
-
-  const handleConfirmDisbandAndExit = async () => {
-    setIsDisbandModalOpen(false);
-    await handleLeaveRoom();
-    onBackToCatalog();
-  };
-
-  const handleSaveLobbySettings = async (
-    newMrWhite: boolean,
-    newCat: UndercoverWordCategoryId,
-    newTimer: number
-  ) => {
-    if (!currentRoom || !isHost) return;
-    try {
-      await updateUndercoverLobbySettings(
-        currentRoom.id,
-        newMrWhite,
-        newCat,
-        newTimer
-      );
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleGenerateAiWords = async () => {
-    if (!currentRoom || !isHost) return;
-    setIsGeneratingAiWords(true);
-    setErrorMessage(null);
-    try {
-      const res = await fetch('/api/undercover/generate-words', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          category: selectedCategory,
-          themePrompt: aiCustomTopic.trim(),
-        }),
-      });
-      if (!res.ok) throw new Error('API server returned error');
-      const data = (await res.json()) as UndercoverWordPair & {
-        isAiGenerated?: boolean;
-        errorDetail?: string;
-      };
-      setAiGeneratedPair(data);
-      await setUndercoverWordPair(currentRoom.id, data);
-      if (soundEnabled) tableAudio.playMorningGong();
-
-      if (data.isAiGenerated === false) {
-        setErrorMessage(
-          'ไม่พบ API Key หรือการเชื่อมต่อ Gemini ล่าช้า: สลับไปใช้คู่คำคลังระบบแทน'
-        );
-      } else {
-        showToast('สร้างคำคู่ภาษาไทยสดด้วย Gemini เรียบร้อยแล้ว!');
-      }
-    } catch {
-      setErrorMessage(
-        'การเชื่อมต่อ Gemini ล่าช้า สลับไปใช้คู่คำเริ่มต้นจากระบบแทน'
-      );
-    } finally {
-      setIsGeneratingAiWords(false);
-    }
-  };
-
-  // Start Game with Transition
-  const handleStartGame = async () => {
-    if (!currentRoom || !isHost || isLoading) return;
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    await runStartGameTransition(currentRoom.roomCode, async () => {
-      if (!players.some((p) => p.id === currentUser.uid)) {
-        await joinTableRoom(currentRoom.id, currentUser.accountName);
-      }
-      await startUndercoverGameAndDealRoles(currentRoom.id);
-      if (soundEnabled) tableAudio.playMorningGong();
-    });
-
-    setIsLoading(false);
-  };
-
-  const handleAcknowledgeRole = async () => {
-    if (!currentRoom) return;
-    setIsLoading(true);
-    try {
-      await acknowledgeUndercoverRole(currentRoom.id);
-      if (soundEnabled) tableAudio.playDiceRoll();
-    } catch {
-      // Ignore
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleSubmitClue = async (clueText: string) => {
-    if (!currentRoom) return;
-    try {
-      await submitUndercoverClue(currentRoom.id, clueText);
-      if (soundEnabled) tableAudio.playDiceRoll();
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleSubmitVote = async (targetId: string) => {
-    if (!currentRoom) return;
-    setIsLoading(true);
-    try {
-      await submitUndercoverVote(currentRoom.id, targetId);
-      if (soundEnabled) tableAudio.playDiceRoll();
-    } catch {
-      // Ignore
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleSubmitMrWhiteGuess = async (guessedWord: string) => {
-    if (!currentRoom) return;
-    setIsLoading(true);
-    try {
-      await submitMrWhiteGuess(currentRoom.id, guessedWord);
-    } catch {
-      // Ignore
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleAdvanceNextRound = async () => {
-    if (!currentRoom) return;
-    setIsLoading(true);
-    try {
-      await advanceToNextUndercoverRound(currentRoom.id);
-      if (soundEnabled) tableAudio.playMorningGong();
-    } catch {
-      // Ignore
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleRematch = async () => {
-    if (!currentRoom || !isHost) return;
-    setIsLoading(true);
-    try {
-      await rematchUndercoverGame(currentRoom.id);
-      setAiGeneratedPair(null);
-      if (soundEnabled) tableAudio.playMorningGong();
-    } catch {
-      // Ignore
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  }, [
+    activeRoom?.status,
+    activeRoom?.winnerTeam,
+    players,
+    currentUser.uid,
+    audio.isSfxEnabled,
+  ]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-violet-50/70 via-[#FDFBFF] to-indigo-50/40 text-slate-800 w-full max-w-full overflow-x-hidden">
-      {/* Common Portal Scene Transition for Create/Join/Leave/Start */}
-      <GameSceneTransition {...transitionProps} />
-
-      {/* Top Navigation Bar Subcomponent */}
-      <UndercoverTopBar
-        currentRoom={currentRoom}
-        currentUser={currentUser}
-        friendsCount={friends.length}
-        pendingFriendRequestsCount={pendingFriendRequestsCount}
-        onBackClick={handleBackToCatalogClick}
-        onOpenFriendModal={onOpenFriendModal}
-        onOpenShareModal={() => setIsShareModalOpen(true)}
-      />
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed bottom-5 right-5 z-40 px-4 py-3 bg-emerald-600 text-white rounded-2xl shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2"
-        >
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
+    <TabletopGameShell
+      themeVariant="undercover"
+      gameSlug="undercover"
+      gameDisplayTitle="สายลับสลับคำ (Undercover)"
+      headerTitlePrefix="🕶️ สายลับสลับคำ"
+      defaultShareRoomName="สายลับสลับคำ (Undercover)"
+      audioUnlockBannerText="แตะแถบนี้เพื่อเปิดเสียงพากย์ GM ภาษาไทยของเกมสายลับสลับคำ"
+      roomClosedToastText="ห้องเกมสายลับสลับคำถูกปิดลงแล้ว"
+      roomCreatedToastPrefix="เปิดโต๊ะสายลับสลับคำ"
+      wrongGameErrorText={(code) =>
+        `โต๊ะ #${code} ไม่ใช่ห้องเกมสายลับสลับคำ (Undercover)`
+      }
+      maxPlayersOnCreate={10}
+      currentUser={currentUser}
+      friends={friends}
+      rooms={rooms}
+      initialRoomCode={initialRoomCode}
+      hubConfig={UNDERCOVER_HUB_CONFIG}
+      activeRoom={activeRoom}
+      setActiveRoom={setActiveRoom}
+      players={players}
+      setPlayers={setPlayers}
+      isIpadBoardView={isIpadBoardView}
+      setIsIpadBoardView={setIsIpadBoardView}
+      audio={audio}
+      onRegisterIpadBoard={async () => {}}
+      onBackToCatalog={onBackToCatalog}
+      onOpenFriendModal={onOpenFriendModal}
+      onActiveRoomChange={onActiveRoomChange}
+      renderGuideModal={({ isOpen, onClose }) => (
+        <UndercoverGuideModal isOpen={isOpen} onClose={onClose} />
       )}
+      renderIpadBoardView={() => null}
+      renderActiveRoomContent={({
+        room,
+        players: seatedPlayers,
+        myPlayer,
+        isHost,
+        isLoading,
+        showToast,
+        setErrorMessage,
+        runAction,
+        runStartGameWithTransition,
+        openShareModal,
+      }) => {
+        const handleSaveLobbySettings = async (
+          newMrWhite: boolean,
+          newCat: UndercoverWordCategoryId,
+          newTimer: number
+        ) => {
+          if (!isHost) return;
+          await updateUndercoverLobbySettings(
+            room.id,
+            newMrWhite,
+            newCat,
+            newTimer
+          );
+        };
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Incoming Room Invites Banner Subcomponent */}
-        <UndercoverInvitesBanner
-          roomInvites={roomInvites}
-          onAcceptInvite={handleAcceptRoomInvite}
-          onDismissInvite={dismissRoomInvite}
-        />
+        const handleGenerateAiWords = async () => {
+          if (!isHost) return;
+          setIsGeneratingAiWords(true);
+          setErrorMessage(null);
+          try {
+            const res = await fetch('/api/undercover/generate-words', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                category: selectedCategory,
+                themePrompt: aiCustomTopic.trim(),
+              }),
+            });
+            if (!res.ok) throw new Error('API server returned error');
+            const data = (await res.json()) as UndercoverWordPair & {
+              isAiGenerated?: boolean;
+              errorDetail?: string;
+            };
+            setAiGeneratedPair(data);
+            await setUndercoverWordPair(room.id, data);
+            if (audio.isSfxEnabled) tableAudio.playMorningGong();
 
-        {/* Error Alert */}
-        {errorMessage && (
-          <div
-            role="alert"
-            className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl flex items-center gap-2 text-xs font-semibold text-rose-800"
-          >
-            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-            <span className="flex-1">{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="text-rose-500 hover:text-rose-800 p-1 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+            if (data.isAiGenerated === false) {
+              setErrorMessage(
+                'ไม่พบ API Key หรือการเชื่อมต่อ Gemini ล่าช้า: สลับไปใช้คู่คำคลังระบบแทน'
+              );
+            } else {
+              showToast('สร้างคำคู่ภาษาไทยสดด้วย Gemini เรียบร้อยแล้ว!');
+            }
+          } catch {
+            setErrorMessage(
+              'การเชื่อมต่อ Gemini ล่าช้า สลับไปใช้คู่คำเริ่มต้นจากระบบแทน'
+            );
+          } finally {
+            setIsGeneratingAiWords(false);
+          }
+        };
 
-        <AnimatePresence mode="wait">
-          {!currentRoom ? (
-            <GameHubScreen
-              key="undercover-hub"
-              variant="undercover"
-              emoji="🕶️"
-              tagText="Word Spy Party · 4–10 คน · สายลับสลับคำ & Mr. White"
-              title="สายลับสลับคำ (Undercover)"
-              description="ทุกคนจะได้รับคำลับภาษาไทยที่คล้ายกัน ยกเว้นสายลับ (Undercover) ที่ได้คำต่างออกไป และ Mr. White ที่ไม่ได้คำอะไรเลย! ผลัดกันบอกคำใบ้ จับผิด และโหวตคัดออก"
-              createButtonLabel="+ สร้างห้องใหม่ (โฮสต์โต๊ะ 4–10 คน)"
-              activeRoomsTitle="โต๊ะ Undercover ที่เปิดรอผู้เล่น"
-              emptyRoomsTitle="ยังไม่มีโต๊ะ Undercover ที่เปิดอยู่ขณะนี้"
-              emptyRoomsSubtitle='กดปุ่ม "+ สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาสนุกด้วยกันได้เลย'
-              rooms={undercoverRooms}
-              phaseLabels={UNDERCOVER_PHASE_LABELS}
-              currentUid={currentUser.uid}
-              friends={friends}
-              quickJoinCode={joinCodeInput}
-              isLoading={isLoading}
-              isCodeInputError={isCodeInputError}
-              onQuickJoinCodeChange={(val) => {
-                clearCodeInputError();
-                setJoinCodeInput(val);
-              }}
-              onCreateRoom={handleCreateTable}
-              onJoinByCode={(code) => handleJoinByCode(code)}
-              onSelectAndJoinRoom={handleSelectAndJoinRoom}
-              onDeleteRoom={handleDeleteRoom}
-              onOpenFriendModal={onOpenFriendModal}
-            />
-          ) : (
-            <motion.div
-              key={`undercover-room-${currentRoom.id}`}
-              initial={{ opacity: 0, y: 16, scale: 0.99 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12, scale: 0.99 }}
-              transition={{ duration: 0.26, ease: 'easeOut' }}
-              className="max-w-4xl mx-auto w-full bg-gradient-to-b from-violet-50/80 via-white to-indigo-50/40 border border-violet-200 rounded-3xl p-5 sm:p-7 shadow-sm space-y-5"
-            >
-              {/* Active Room Header Subcomponent */}
-              <UndercoverActiveRoomHeader
-                roomCode={currentRoom.roomCode}
-                roomName={currentRoom.roomName}
-                hostName={currentRoom.hostName}
+        const handleStartGame = async () => {
+          if (!isHost || isLoading) return;
+          await runStartGameWithTransition(async () => {
+            if (!seatedPlayers.some((p) => p.id === currentUser.uid)) {
+              await joinTableRoom(room.id, currentUser.accountName);
+            }
+            await startUndercoverGameAndDealRoles(room.id);
+            if (audio.isSfxEnabled) tableAudio.playMorningGong();
+          });
+        };
+
+        return (
+          <div className="bg-gradient-to-b from-violet-50/80 via-white to-indigo-50/40 border border-violet-200 rounded-3xl p-4 sm:p-6 shadow-sm">
+            {room.status === 'lobby' ? (
+              <UndercoverLobby
+                currentRoom={room}
+                players={seatedPlayers}
+                currentUser={currentUser}
+                friends={friends}
                 isHost={isHost}
-                soundEnabled={soundEnabled}
-                onToggleSound={() => {
-                  const next = !soundEnabled;
-                  setSoundEnabled(next);
-                  thaiGameMaster.setEnabled(next);
+                enableMrWhite={enableMrWhite}
+                selectedCategory={selectedCategory}
+                clueTimerSeconds={clueTimerSeconds}
+                aiCustomTopic={aiCustomTopic}
+                isGeneratingAiWords={isGeneratingAiWords}
+                aiGeneratedPair={aiGeneratedPair}
+                isLoading={isLoading}
+                onOpenShareModal={openShareModal}
+                onOpenFriendModal={onOpenFriendModal}
+                onInviteFriend={async (friend) => {
+                  await runAction(async () => {
+                    await addFriendToRoomSeat(room.id, friend);
+                    await sendRoomInviteToFriend(room, currentUser, friend.uid);
+                    showToast(
+                      `ดึงเพื่อน "${friend.accountName}" เข้าห้อง #${room.roomCode} เรียบร้อยแล้ว!`
+                    );
+                  }, 'ไม่สามารถชวนเพื่อนเข้าห้องได้');
                 }}
-                onTestVoice={() => thaiGameMaster.testUndercoverVoice()}
-                onOpenShareModal={() => setIsShareModalOpen(true)}
-                onLeaveRoom={handleLeaveRoom}
+                onToggleMrWhite={(enabled) => {
+                  setEnableMrWhite(enabled);
+                  void handleSaveLobbySettings(
+                    enabled,
+                    selectedCategory,
+                    clueTimerSeconds
+                  );
+                }}
+                onSelectCategory={(cat) => {
+                  setSelectedCategory(cat);
+                  void handleSaveLobbySettings(
+                    enableMrWhite,
+                    cat,
+                    clueTimerSeconds
+                  );
+                }}
+                onSelectClueTimer={(sec) => {
+                  setClueTimerSeconds(sec);
+                  void handleSaveLobbySettings(
+                    enableMrWhite,
+                    selectedCategory,
+                    sec
+                  );
+                }}
+                onAiCustomTopicChange={setAiCustomTopic}
+                onGenerateAiWords={() => void handleGenerateAiWords()}
+                onAddBot={() =>
+                  void runAction(async () => {
+                    await addPracticeTablemate(room.id);
+                    if (audio.isSfxEnabled) tableAudio.playDiceRoll();
+                  }, 'ไม่สามารถเพิ่มผู้เล่นบอทได้')
+                }
+                onRemovePlayer={(playerId) =>
+                  void removePlayer(room.id, playerId)
+                }
+                onToggleReady={() =>
+                  void runAction(async () => {
+                    await togglePlayerReady(room.id, !myPlayer?.isReady);
+                    if (audio.isSfxEnabled) tableAudio.playDiceRoll();
+                  }, 'ไม่สามารถเปลี่ยนสถานะความพร้อมได้')
+                }
+                onStartGame={() => void handleStartGame()}
               />
-
-              <AnimatePresence mode="wait">
-                {currentRoom.status === 'lobby' ? (
-                  <motion.div
-                    key="undercover-lobby-step"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    <UndercoverLobby
-                      currentRoom={currentRoom}
-                      players={players}
-                      currentUser={currentUser}
-                      friends={friends}
-                      isHost={isHost}
-                      enableMrWhite={enableMrWhite}
-                      selectedCategory={selectedCategory}
-                      clueTimerSeconds={clueTimerSeconds}
-                      aiCustomTopic={aiCustomTopic}
-                      isGeneratingAiWords={isGeneratingAiWords}
-                      aiGeneratedPair={aiGeneratedPair}
-                      isLoading={isLoading}
-                      onOpenShareModal={() => setIsShareModalOpen(true)}
-                      onOpenFriendModal={onOpenFriendModal}
-                      onInviteFriend={handleInviteFriendToRoom}
-                      onToggleMrWhite={(enabled) => {
-                        setEnableMrWhite(enabled);
-                        handleSaveLobbySettings(
-                          enabled,
-                          selectedCategory,
-                          clueTimerSeconds
-                        );
-                      }}
-                      onSelectCategory={(cat) => {
-                        setSelectedCategory(cat);
-                        handleSaveLobbySettings(
-                          enableMrWhite,
-                          cat,
-                          clueTimerSeconds
-                        );
-                      }}
-                      onSelectClueTimer={(sec) => {
-                        setClueTimerSeconds(sec);
-                        handleSaveLobbySettings(
-                          enableMrWhite,
-                          selectedCategory,
-                          sec
-                        );
-                      }}
-                      onAiCustomTopicChange={setAiCustomTopic}
-                      onGenerateAiWords={handleGenerateAiWords}
-                      onAddBot={handleAddBot}
-                      onRemovePlayer={handleRemovePlayer}
-                      onToggleReady={handleToggleReady}
-                      onStartGame={handleStartGame}
-                    />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key={`undercover-phase-${currentRoom.status}`}
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.22 }}
-                  >
-                    <UndercoverPhases
-                      currentRoom={currentRoom}
-                      players={players}
-                      currentUid={currentUser.uid}
-                      isLoading={isLoading}
-                      onAcknowledgeRole={handleAcknowledgeRole}
-                      onForceAcknowledgeRoles={() =>
-                        forceAcknowledgeAllUndercoverRoles(currentRoom.id)
-                      }
-                      onSubmitClue={handleSubmitClue}
-                      onSubmitVote={handleSubmitVote}
-                      onSubmitMrWhiteGuess={handleSubmitMrWhiteGuess}
-                      onAdvanceNextRound={handleAdvanceNextRound}
-                      onRematch={handleRematch}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </main>
-
-      {/* Share Room Modal & Disband Confirmation */}
-      {currentRoom && (
-        <>
-          <ShareRoomModal
-            isOpen={isShareModalOpen}
-            onClose={() => setIsShareModalOpen(false)}
-            roomId={currentRoom.id}
-            roomCode={currentRoom.roomCode}
-            roomName={currentRoom.roomName || 'สายลับสลับคำ (Undercover)'}
-          />
-          <DisbandRoomConfirmModal
-            isOpen={isDisbandModalOpen}
-            roomCode={currentRoom.roomCode}
-            gameTitle="สายลับสลับคำ (Undercover)"
-            isLoading={isLoading}
-            onConfirmDisband={handleConfirmDisbandAndExit}
-            onClose={() => setIsDisbandModalOpen(false)}
-          />
-        </>
-      )}
-    </div>
+            ) : (
+              <UndercoverPhases
+                currentRoom={room}
+                players={seatedPlayers}
+                currentUid={currentUser.uid}
+                isLoading={isLoading}
+                onAcknowledgeRole={() =>
+                  runAction(async () => {
+                    await acknowledgeUndercoverRole(room.id);
+                    if (audio.isSfxEnabled) tableAudio.playDiceRoll();
+                  }, 'ไม่สามารถยืนยันบทบาทได้')
+                }
+                onForceAcknowledgeRoles={() =>
+                  forceAcknowledgeAllUndercoverRoles(room.id)
+                }
+                onSubmitClue={(clueText) =>
+                  runAction(async () => {
+                    await submitUndercoverClue(room.id, clueText);
+                    if (audio.isSfxEnabled) tableAudio.playDiceRoll();
+                  }, 'ไม่สามารถส่งคำใบ้ได้')
+                }
+                onSubmitVote={(targetId) =>
+                  runAction(async () => {
+                    await submitUndercoverVote(room.id, targetId);
+                    if (audio.isSfxEnabled) tableAudio.playDiceRoll();
+                  }, 'ไม่สามารถส่งผลโหวตได้')
+                }
+                onSubmitMrWhiteGuess={(guessedWord) =>
+                  runAction(
+                    () => submitMrWhiteGuess(room.id, guessedWord),
+                    'ไม่สามารถส่งคำทายได้'
+                  )
+                }
+                onAdvanceNextRound={() =>
+                  runAction(async () => {
+                    await advanceToNextUndercoverRound(room.id);
+                    if (audio.isSfxEnabled) tableAudio.playMorningGong();
+                  }, 'ไม่สามารถเริ่มรอบถัดไปได้')
+                }
+                onRematch={() =>
+                  runAction(async () => {
+                    await rematchUndercoverGame(room.id);
+                    setAiGeneratedPair(null);
+                    if (audio.isSfxEnabled) tableAudio.playMorningGong();
+                  }, 'ไม่สามารถรีเซ็ตเกมได้')
+                }
+              />
+            )}
+          </div>
+        );
+      }}
+    />
   );
 };

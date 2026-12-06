@@ -28,6 +28,7 @@ interface QueueSegment {
   pitch: number;
 }
 
+const VOICE_STORAGE_KEY = 'boardgame_tabletop_voice_enabled';
 const MAX_PENDING_QUEUE_SEGMENTS = 4;
 
 class ThaiGameMasterTTS {
@@ -47,6 +48,14 @@ class ThaiGameMasterTTS {
 
   constructor() {
     if (typeof window !== 'undefined') {
+      try {
+        const saved = window.localStorage.getItem(VOICE_STORAGE_KEY);
+        if (saved === 'false') {
+          this.enabled = false;
+        }
+      } catch {
+        // Ignore storage errors
+      }
       if ('speechSynthesis' in window) {
         this.initVoice();
         window.speechSynthesis.onvoiceschanged = () => {
@@ -156,6 +165,13 @@ class ThaiGameMasterTTS {
 
   public setEnabled(val: boolean) {
     this.enabled = val;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(VOICE_STORAGE_KEY, String(val));
+      } catch {
+        // Ignore storage error
+      }
+    }
     if (!val) {
       this.cancel();
     }

@@ -1,14 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
   CheckCircle2,
   Clock,
   Eye,
+  Loader2,
   Lock,
   ShieldAlert,
   Skull,
   Swords,
+  Trophy,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
@@ -56,6 +58,14 @@ export const DeadLastMobileController: React.FC<
   const [selectedVoteDraft, setSelectedVoteDraft] = useState<string | null>(
     null
   );
+  const [selectedShowdownDraft, setSelectedShowdownDraft] =
+    useState<DeadLastShowdownChoice | null>(null);
+
+  // Clear local drafts whenever phase, round, or vote turn changes to prevent stale votes for eliminated players
+  useEffect(() => {
+    setSelectedVoteDraft(null);
+    setSelectedShowdownDraft(null);
+  }, [room.id, room.status, room.dlRoundNumber, room.dlVoteTurnNumber]);
 
   const aliveSet = new Set(room.dlAliveIds || []);
   const isAlive = myPlayer ? aliveSet.has(myPlayer.id) : false;
@@ -71,10 +81,24 @@ export const DeadLastMobileController: React.FC<
   const myAmbushPending = (room.dlPendingAmbushers || []).find(
     (a) => a.ambusherId === myPlayer?.id
   );
+  const myAmbushLiveVoters = (myAmbushPending?.voterIds || []).filter((vid) =>
+    aliveSet.has(vid)
+  );
   const lastVote = room.dlLastVoteResult;
+  const isTiebreakerRound = Boolean(room.dlIsTiebreakerShowdown);
 
   const myLockedVote = myPlayer?.dlVoteTargetId || null;
-  const effectiveSelection = selectedVoteDraft ?? myLockedVote;
+  const safeVoteDraft =
+    selectedVoteDraft === 'AMBUSH' ||
+    (selectedVoteDraft &&
+      selectedVoteDraft !== myPlayer?.id &&
+      aliveSet.has(selectedVoteDraft))
+      ? selectedVoteDraft
+      : null;
+  const effectiveSelection = safeVoteDraft ?? myLockedVote;
+
+  const myLockedShowdown = myPlayer?.dlShowdownChoice || null;
+  const effectiveShowdownSelection = selectedShowdownDraft ?? myLockedShowdown;
 
   return (
     <div className="space-y-4 pb-8">
@@ -112,7 +136,13 @@ export const DeadLastMobileController: React.FC<
                 isAlive ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
-              {isAlive ? 'ยังมีชีวิตรอด' : 'ตกรอบนี้แล้ว'}
+              {isAlive
+                ? isTiebreakerRound
+                  ? 'ผู้เข้าชิงไทเบรกเกอร์'
+                  : 'ยังมีชีวิตรอด'
+                : isTiebreakerRound
+                ? 'ผู้ชมรอบไทเบรกเกอร์'
+                : 'ตกรอบนี้แล้ว'}
             </div>
           </div>
         </div>
@@ -145,14 +175,27 @@ export const DeadLastMobileController: React.FC<
       {/* ========================================================= */}
       {room.status === 'dl_collusion' && (
         <div className="space-y-4">
+          {isTiebreakerRound && (
+            <div className="rounded-2xl bg-amber-500/15 border border-amber-400/50 px-3.5 py-2.5 text-xs font-bold text-amber-200 flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>
+                รอบไทเบรกเกอร์! เฉพาะกลุ่มผู้เล่นแต้มนำที่เสมอกันเท่านั้นที่ลงดวลตัดสินแชมป์
+              </span>
+            </div>
+          )}
+
           {!isAlive ? (
             <div className="rounded-3xl bg-zinc-900/80 border border-zinc-800 p-6 text-center space-y-2">
               <Skull className="w-10 h-10 text-zinc-500 mx-auto" />
               <h3 className="text-base font-black text-white">
-                คุณถูกกำจัดออกจากรอบนี้แล้ว
+                {isTiebreakerRound
+                  ? 'รอบไทเบรกเกอร์ตัดสินกลุ่มผู้นำ'
+                  : 'คุณถูกกำจัดออกจากรอบนี้แล้ว'}
               </h3>
               <p className="text-xs text-zinc-400">
-                รอเชียร์เพื่อนในรอบนี้ได้เลย! หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี
+                {isTiebreakerRound
+                  ? 'รอชมการดวลระหว่างกลุ่มผู้เล่นที่แต้มนำเสมอกัน (รอบตัดสินไม่มีการแจกทองปลอบใจให้ผู้ชม)'
+                  : 'รอเชียร์เพื่อนในรอบนี้ได้เลย! หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี'}
               </p>
               <div className="text-xs font-bold text-amber-300 pt-1 tabular-nums">
                 ล็อกการ์ดแล้ว {lockedVoteCount}/{livingPlayers.length} คน
@@ -248,7 +291,11 @@ export const DeadLastMobileController: React.FC<
               {/* Confirm Lock Button */}
               <button
                 type="button"
-                disabled={!effectiveSelection || isBusy}
+                disabled={
+                  !effectiveSelection ||
+                  isBusy ||
+                  (myLockedVote !== null && myLockedVote === effectiveSelection)
+                }
                 onClick={() => {
                   if (!effectiveSelection) return;
                   onSubmitVote(effectiveSelection);
@@ -256,8 +303,14 @@ export const DeadLastMobileController: React.FC<
                 }}
                 className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
               >
-                <CheckCircle2 className="w-5 h-5" />
-                {myLockedVote && myLockedVote === effectiveSelection
+                {isBusy ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5" />
+                )}
+                {isBusy
+                  ? 'กำลังล็อกการ์ด...'
+                  : myLockedVote && myLockedVote === effectiveSelection
                   ? 'ล็อกการ์ดเรียบร้อย (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนเปิด)'
                   : effectiveSelection === 'AMBUSH'
                   ? 'ยืนยันล็อกการ์ด AMBUSH!'
@@ -277,9 +330,13 @@ export const DeadLastMobileController: React.FC<
               type="button"
               disabled={isBusy}
               onClick={onForceRevealVotes}
-              className="w-full min-h-[46px] rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-amber-500/40 text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] rounded-2xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-amber-500/40 text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Eye className="w-4 h-4" />
+              {isBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
               โฮสต์: ปิดโหวตและเปิดการ์ดทุกคนทันที ({lockedVoteCount}/
               {livingPlayers.length})
             </button>
@@ -297,13 +354,13 @@ export const DeadLastMobileController: React.FC<
             AMBUSH SUCCESS · สิทธิ์สวนกลับ!
           </div>
 
-          {myAmbushPending ? (
+          {myAmbushPending && myAmbushLiveVoters.length > 0 ? (
             <>
               <h3 className="text-base font-black text-white">
                 คุณซุ่มโจมตีสำเร็จและรอดตาย! เลือกคนที่โหวตคุณ 1 คนเพื่อกำจัดทันที:
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {myAmbushPending.voterIds.map((vid) => {
+                {myAmbushLiveVoters.map((vid) => {
                   const voter = players.find((p) => p.id === vid);
                   if (!voter) return null;
                   const col = getDeadLastColorMeta(voter.dlColorId);
@@ -313,7 +370,7 @@ export const DeadLastMobileController: React.FC<
                       type="button"
                       disabled={isBusy}
                       onClick={() => onExecuteAmbushRevenge(vid)}
-                      className="min-h-[56px] p-3 rounded-2xl bg-zinc-900 hover:bg-rose-900/60 border border-rose-500/70 flex items-center justify-between gap-2 cursor-pointer"
+                      className="min-h-[56px] p-3 rounded-2xl bg-zinc-900 hover:bg-rose-900/60 disabled:opacity-50 border border-rose-500/70 flex items-center justify-between gap-2 cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
@@ -326,7 +383,7 @@ export const DeadLastMobileController: React.FC<
                         </span>
                       </div>
                       <span className="text-xs font-black text-rose-300 shrink-0">
-                        กำจัดคนนี้!
+                        {isBusy ? 'กำลังกำจัด...' : 'กำจัดคนนี้!'}
                       </span>
                     </button>
                   );
@@ -335,7 +392,15 @@ export const DeadLastMobileController: React.FC<
             </>
           ) : (
             <div className="text-sm font-bold text-rose-100">
-              รอผู้ที่ซุ่มโจมตีสำเร็จเลือกเหยื่อสวนกลับ...
+              รอ{' '}
+              {(room.dlPendingAmbushers || [])
+                .map(
+                  (a) =>
+                    players.find((p) => p.id === a.ambusherId)?.name ||
+                    'ผู้ซุ่มโจมตี'
+                )
+                .join(' และ ')}{' '}
+              เลือกเหยื่อสวนกลับ...
             </div>
           )}
         </div>
@@ -424,10 +489,19 @@ export const DeadLastMobileController: React.FC<
               type="button"
               disabled={isBusy}
               onClick={onProceedAfterReveal}
-              className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+              className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
             >
-              ดำเนินการต่อ (เหลือรอด {livingPlayers.length} คน)
-              <ArrowRight className="w-5 h-5" />
+              {isBusy ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  กำลังไปขั้นตอนถัดไป...
+                </>
+              ) : (
+                <>
+                  ดำเนินการต่อ (เหลือรอด {livingPlayers.length} คน)
+                  <ArrowRight className="w-5 h-5" />
+                </>
+              )}
             </button>
           ) : (
             <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs font-bold text-zinc-400">
@@ -438,7 +512,7 @@ export const DeadLastMobileController: React.FC<
       )}
 
       {/* ========================================================= */}
-      {/* PHASE 4: FINAL SHOWDOWN (SHARE / STEAL / GRAB)            */}
+      {/* PHASE 4: FINAL SHOWDOWN (2-STEP SHARE / STEAL / GRAB)     */}
       {/* ========================================================= */}
       {room.status === 'dl_showdown' && (
         <div className="space-y-4">
@@ -446,34 +520,39 @@ export const DeadLastMobileController: React.FC<
             <div className="rounded-3xl bg-zinc-900/90 border border-amber-500/35 p-6 text-center space-y-2">
               <Swords className="w-10 h-10 text-amber-400 mx-auto" />
               <h3 className="text-base font-black text-white">
-                ศึกวัดใจ Final Showdown กำลังดำเนินอยู่!
+                {isTiebreakerRound
+                  ? 'ศึกตัดสินไทเบรกเกอร์ Final Showdown!'
+                  : 'ศึกวัดใจ Final Showdown กำลังดำเนินอยู่!'}
               </h3>
               <p className="text-xs text-zinc-400">
-                ลุ้นให้ทั้งสองคนเลือก <strong>หักหลังขโมยพร้อมกัน</strong> — ถ้าเกิด Double Steal คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!
+                {isTiebreakerRound
+                  ? 'รอชม 2 ผู้ชิงแชมป์ตัดสินด้วยการ์ดวัดใจ (รอบไทเบรกเกอร์ไม่มีทองปลอบใจสำหรับผู้ชม)'
+                  : 'ลุ้นให้ทั้งสองคนเลือกหักหลังขโมยพร้อมกัน — ถ้าเกิด Double Steal คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!'}
               </p>
             </div>
           ) : (
             <div className="space-y-3">
               <div className="rounded-2xl bg-amber-500/10 border border-amber-500/40 p-3.5 text-xs font-bold text-amber-200">
-                {room.dlIsTiebreakerShowdown
-                  ? '🏆 รอบตัดสินไทเบรกเกอร์! เจรจากับคู่แข่งแล้วแอบเลือกการ์ด 1 ใบด้านล่าง:'
-                  : '⚔️ คุณคือ 1 ใน 2 ผู้รอดชีวิตสุดท้าย! คุยเจรจากันให้ดี แล้วแตะเลือกการ์ดวัดใจ 1 ใบ:'}
+                {isTiebreakerRound
+                  ? '🏆 รอบตัดสินไทเบรกเกอร์! แตะเลือกการ์ดด้านล่างแล้วกดปุ่มยืนยันเพื่อล็อกคำตอบ:'
+                  : '⚔️ คุณคือ 1 ใน 2 ผู้รอดชีวิตสุดท้าย! แตะเลือกการ์ดด้านล่างแล้วกดปุ่มยืนยันเพื่อล็อก:'}
               </div>
 
               <div className="space-y-2.5">
                 {(['share', 'steal', 'grab'] as DeadLastShowdownChoice[]).map(
                   (choiceId) => {
                     const card = DEAD_LAST_SHOWDOWN_CARDS[choiceId];
-                    const isPicked = myPlayer?.dlShowdownChoice === choiceId;
+                    const isSelected = effectiveShowdownSelection === choiceId;
+                    const isLockedOnThis = myLockedShowdown === choiceId;
                     return (
                       <motion.button
                         key={choiceId}
                         type="button"
                         whileTap={{ scale: 0.98 }}
                         disabled={isBusy}
-                        onClick={() => onSubmitShowdownChoice(choiceId)}
+                        onClick={() => setSelectedShowdownDraft(choiceId)}
                         className={`w-full min-h-[76px] p-4 rounded-2xl border-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                          isPicked
+                          isSelected
                             ? 'bg-amber-500/20 border-amber-400 shadow-lg'
                             : 'bg-zinc-900 border-zinc-800 hover:border-amber-500/50'
                         }`}
@@ -492,16 +571,52 @@ export const DeadLastMobileController: React.FC<
                             </div>
                           </div>
                         </div>
-                        {isPicked && (
-                          <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-                        )}
+                        {isLockedOnThis ? (
+                          <Lock className="w-5 h-5 text-emerald-400 shrink-0" />
+                        ) : isSelected ? (
+                          <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />
+                        ) : null}
                       </motion.button>
                     );
                   }
                 )}
               </div>
 
-              {myPlayer?.dlShowdownChoice && (
+              {/* Explicit 2-Step Confirm CTA Button in Thumb Zone */}
+              <button
+                type="button"
+                disabled={
+                  !effectiveShowdownSelection ||
+                  isBusy ||
+                  (myLockedShowdown !== null &&
+                    myLockedShowdown === effectiveShowdownSelection)
+                }
+                onClick={() => {
+                  if (!effectiveShowdownSelection) return;
+                  onSubmitShowdownChoice(effectiveShowdownSelection);
+                  setSelectedShowdownDraft(null);
+                }}
+                className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+              >
+                {isBusy ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-5 h-5" />
+                )}
+                {isBusy
+                  ? 'กำลังล็อกการ์ดวัดใจ...'
+                  : myLockedShowdown &&
+                    myLockedShowdown === effectiveShowdownSelection
+                  ? 'ล็อกการ์ดวัดใจแล้ว (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนอีกฝ่ายล็อก)'
+                  : effectiveShowdownSelection
+                  ? `ยืนยันล็อกการ์ด: ${
+                      DEAD_LAST_SHOWDOWN_CARDS[effectiveShowdownSelection]
+                        .nameTh
+                    }`
+                  : 'แตะเลือกการ์ดวัดใจด้านบนก่อนยืนยัน'}
+              </button>
+
+              {myLockedShowdown && (
                 <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-600/50 text-center text-xs font-bold text-emerald-200">
                   ✓ ล็อกการ์ดวัดใจเรียบร้อย รออีกฝ่ายตัดสินใจเพื่อเปิดพร้อมกัน!
                 </div>
