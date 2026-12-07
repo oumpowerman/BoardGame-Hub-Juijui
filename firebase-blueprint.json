@@ -29,6 +29,33 @@
           "maxLength": 16,
           "description": "Short searchable friend code"
         },
+        "email": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Authenticated email address (used for Super Admin verification)"
+        },
+        "isSuperAdmin": {
+          "type": "boolean",
+          "description": "Whether this account has Super Admin privileges"
+        },
+        "licenseKey": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Assigned package license key for group seat quota"
+        },
+        "packageTier": {
+          "type": "string",
+          "enum": ["starter_4", "party_8", "vip_12", "custom", "super_admin"],
+          "description": "Commercial package tier"
+        },
+        "customSeatLimit": {
+          "type": "number",
+          "description": "Custom seat quota override assigned by Super Admin"
+        },
+        "isBanned": {
+          "type": "boolean",
+          "description": "Whether this account is suspended by Super Admin"
+        },
         "friends": {
           "type": "array",
           "description": "List of accepted friend UIDs"
@@ -380,6 +407,120 @@
         }
       },
       "required": ["playerName", "overallElo", "matchesPlayed", "wins"]
+    },
+    "CommercialConfig": {
+      "title": "CommercialConfig",
+      "description": "Global commercial seat quota settings, Super Admin allowlist, and upgrade storefront configuration",
+      "type": "object",
+      "properties": {
+        "enforceGlobalQuota": {
+          "type": "boolean"
+        },
+        "baseMaxSeats": {
+          "type": "number"
+        },
+        "excludeIpadFromQuota": {
+          "type": "boolean"
+        },
+        "activeSeatUids": {
+          "type": "array"
+        },
+        "activeSeatNames": {
+          "type": "object"
+        },
+        "leaderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "adminEmails": {
+          "type": "array"
+        },
+        "adminPinHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gateHeadline": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "gateMessage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "contactLineId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "contactUrl": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "paymentPromptPayId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "pricingTiersJson": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["enforceGlobalQuota", "baseMaxSeats", "activeSeatUids", "adminEmails"]
+    },
+    "LicensePackage": {
+      "title": "LicensePackage",
+      "description": "Customer group package license key with seat quota and active member tracking",
+      "type": "object",
+      "properties": {
+        "licenseKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "packageName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["starter_4", "party_8", "vip_12", "custom"]
+        },
+        "maxSeats": {
+          "type": "number"
+        },
+        "activeMemberUids": {
+          "type": "array"
+        },
+        "activeMemberNames": {
+          "type": "object"
+        },
+        "leaderUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "customerNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["licenseKey", "packageName", "tier", "maxSeats", "activeMemberUids", "isActive"]
     }
   },
   "firestore": {
@@ -406,6 +547,14 @@
     "/leaderboard/{playerId}": {
       "schema": "LeaderboardEntry",
       "description": "Global persistent rankings and player records"
+    },
+    "/system_settings/{configId}": {
+      "schema": "CommercialConfig",
+      "description": "Global commercial quota settings and Super Admin configuration"
+    },
+    "/license_packages/{licenseId}": {
+      "schema": "LicensePackage",
+      "description": "Customer group package license keys and active seat assignments"
     }
   }
 }

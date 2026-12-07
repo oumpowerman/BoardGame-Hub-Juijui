@@ -3,7 +3,7 @@ import {
   doc,
   getDocs,
   runTransaction,
-} from 'firebase/firestore';
+} from '../../../services/roomPersistenceBridge';
 import {
   db,
   handleFirestoreError,

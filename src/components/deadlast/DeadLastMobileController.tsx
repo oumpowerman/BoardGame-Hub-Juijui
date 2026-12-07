@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   ArrowRight,
   CheckCircle2,
   Clock,
   Eye,
+  LayoutGrid,
   Loader2,
-  Lock,
   ShieldAlert,
   Skull,
+  Smartphone,
   Swords,
   Trophy,
 } from 'lucide-react';
@@ -19,6 +19,11 @@ import {
   getDeadLastColorMeta,
 } from '../../data/deadLastData';
 import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
+import {
+  DeadLastShowdownFanDeck,
+  DeadLastVoteFanDeck,
+} from './DeadLastFanDeckHand';
+import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
 
 interface DeadLastMobileControllerProps {
   room: FirestoreRoom;
@@ -60,8 +65,17 @@ export const DeadLastMobileController: React.FC<
   );
   const [selectedShowdownDraft, setSelectedShowdownDraft] =
     useState<DeadLastShowdownChoice | null>(null);
+  // Card-Only Companion Mode: auto-activates when iPad central board is connected
+  const [isCardOnlyMode, setIsCardOnlyMode] = useState<boolean>(
+    Boolean(room.ipadConnected)
+  );
 
-  // Clear local drafts whenever phase, round, or vote turn changes to prevent stale votes for eliminated players
+  useEffect(() => {
+    if (room.ipadConnected) {
+      setIsCardOnlyMode(true);
+    }
+  }, [room.ipadConnected]);
+
   useEffect(() => {
     setSelectedVoteDraft(null);
     setSelectedShowdownDraft(null);
@@ -101,67 +115,86 @@ export const DeadLastMobileController: React.FC<
   const effectiveShowdownSelection = selectedShowdownDraft ?? myLockedShowdown;
 
   return (
-    <div className="space-y-4 pb-8">
-      {/* Personal Color Identity Card (Big, Bold, Color-Blind Safe) */}
+    <div className="space-y-3.5 pb-8">
+      {/* 1. Personal Color Identity Header + Card-Only Companion Toggle */}
       {myPlayer && (
         <div
-          className="rounded-3xl p-4 border-2 shadow-xl flex items-center justify-between gap-3"
+          className="flex items-center justify-between gap-3 rounded-3xl border-2 p-3.5 shadow-xl"
           style={{
-            backgroundColor: `${myColor.hex}1A`,
+            backgroundColor: `${myColor.hex}1F`,
             borderColor: myColor.hex,
           }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex min-w-0 items-center gap-3">
             <div
-              className={`w-12 h-12 rounded-2xl flex items-center justify-center text-2xl font-black shrink-0 shadow-md border border-white/25 ${myColor.bgClass} ${myColor.badgeTextClass}`}
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/25 text-2xl font-black shadow-md ${myColor.bgClass} ${myColor.badgeTextClass}`}
             >
               {myColor.symbol}
             </div>
             <div className="min-w-0">
-              <div className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
-                สีประจำตัวของคุณ
+              <div className="text-[11px] font-black tracking-wider text-zinc-300 uppercase">
+                สีประจำตัวของคุณ · ★ {myScore}/{targetScore} แต้ม
               </div>
-              <div className="text-base font-black text-white truncate">
+              <div className="truncate text-base font-black text-white">
                 {myColor.nameTh} · {myPlayer.name}
               </div>
             </div>
           </div>
 
-          <div className="text-right shrink-0 tabular-nums">
-            <div className="text-xs font-black text-amber-300">
-              {myScore}/{targetScore} แต้ม
-            </div>
-            <div
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <button
+              type="button"
+              onClick={() => setIsCardOnlyMode((v) => !v)}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-black ${
+                isCardOnlyMode
+                  ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                  : 'border-zinc-700 bg-zinc-900/90 text-zinc-200'
+              }`}
+              title="สลับโหมดเฉพาะไพ่คู่จอ iPad"
+            >
+              {isCardOnlyMode ? (
+                <>
+                  <LayoutGrid className="h-3.5 w-3.5 text-amber-300" />
+                  <span>โหมดเต็ม</span>
+                </>
+              ) : (
+                <>
+                  <Smartphone className="h-3.5 w-3.5 text-amber-300" />
+                  <span>โหมดเฉพาะไพ่</span>
+                </>
+              )}
+            </button>
+            <span
               className={`text-[11px] font-bold ${
                 isAlive ? 'text-emerald-400' : 'text-rose-400'
               }`}
             >
-              {isAlive
-                ? isTiebreakerRound
-                  ? 'ผู้เข้าชิงไทเบรกเกอร์'
-                  : 'ยังมีชีวิตรอด'
-                : isTiebreakerRound
-                ? 'ผู้ชมรอบไทเบรกเกอร์'
-                : 'ตกรอบนี้แล้ว'}
-            </div>
+              {isAlive ? '● รอดชีวิต' : '✕ ตกรอบนี้'}
+            </span>
           </div>
         </div>
       )}
 
-      {/* Gold Pot & Phase Status Bar */}
-      <div className="rounded-2xl bg-zinc-900/90 border border-zinc-800 px-4 py-3 flex items-center justify-between gap-2 text-xs">
+      {/* 2. Compact Gold Pot & Countdown Bar (Hidden in Card-Only Mode when iPad is on the table, except timer) */}
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5 text-xs">
         <div className="font-bold text-amber-300 tabular-nums">
-          💰 กองกลาง: {room.dlCenterPot?.length ?? 0} แท่งทอง · รอบที่{' '}
-          {room.dlRoundNumber || 1}
+          {isCardOnlyMode ? (
+            <span>📱 โหมดเฉพาะไพ่คู่จอ iPad · ล็อกแล้ว {lockedVoteCount}/{livingPlayers.length}</span>
+          ) : (
+            <span>
+              💰 กองกลาง {room.dlCenterPot?.length ?? 0} แท่งทอง · รอบที่{' '}
+              {room.dlRoundNumber || 1}
+            </span>
+          )}
         </div>
         {room.status === 'dl_collusion' && remainingSeconds !== null ? (
           <div
-            className={`font-mono font-black text-sm tabular-nums flex items-center gap-1 ${
+            className={`flex items-center gap-1 font-mono text-sm font-black tabular-nums ${
               remainingSeconds <= 10 ? 'text-rose-400' : 'text-white'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
-            {formatTimer(remainingSeconds)}
+            <Clock className="h-3.5 w-3.5" />
+            <span>{formatTimer(remainingSeconds)}</span>
           </div>
         ) : (
           <div className="font-bold text-zinc-400 tabular-nums">
@@ -171,122 +204,37 @@ export const DeadLastMobileController: React.FC<
       </div>
 
       {/* ========================================================= */}
-      {/* PHASE 1: COLLUSION & SECRET VOTE / AMBUSH SELECTION       */}
+      {/* PHASE 1: COLLUSION & FAN-DECK VOTE / AMBUSH               */}
       {/* ========================================================= */}
       {room.status === 'dl_collusion' && (
         <div className="space-y-4">
           {isTiebreakerRound && (
-            <div className="rounded-2xl bg-amber-500/15 border border-amber-400/50 px-3.5 py-2.5 text-xs font-bold text-amber-200 flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>
-                รอบไทเบรกเกอร์! เฉพาะกลุ่มผู้เล่นแต้มนำที่เสมอกันเท่านั้นที่ลงดวลตัดสินแชมป์
-              </span>
+            <div className="flex items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2.5 text-xs font-bold text-amber-200">
+              <Trophy className="h-4 w-4 shrink-0 text-amber-300" />
+              <span>รอบไทเบรกเกอร์ตัดสินกลุ่มผู้นำที่แต้มเสมอกัน!</span>
             </div>
           )}
 
           {!isAlive ? (
-            <div className="rounded-3xl bg-zinc-900/80 border border-zinc-800 p-6 text-center space-y-2">
-              <Skull className="w-10 h-10 text-zinc-500 mx-auto" />
+            <div className="space-y-2 rounded-3xl border border-zinc-800 bg-zinc-900/80 p-6 text-center">
+              <Skull className="mx-auto h-10 w-10 text-zinc-500" />
               <h3 className="text-base font-black text-white">
-                {isTiebreakerRound
-                  ? 'รอบไทเบรกเกอร์ตัดสินกลุ่มผู้นำ'
-                  : 'คุณถูกกำจัดออกจากรอบนี้แล้ว'}
+                คุณตกรอบนี้แล้ว · รอชมผลบนจอกลาง iPad
               </h3>
               <p className="text-xs text-zinc-400">
-                {isTiebreakerRound
-                  ? 'รอชมการดวลระหว่างกลุ่มผู้เล่นที่แต้มนำเสมอกัน (รอบตัดสินไม่มีการแจกทองปลอบใจให้ผู้ชม)'
-                  : 'รอเชียร์เพื่อนในรอบนี้ได้เลย! หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี'}
+                หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี!
               </p>
-              <div className="text-xs font-bold text-amber-300 pt-1 tabular-nums">
-                ล็อกการ์ดแล้ว {lockedVoteCount}/{livingPlayers.length} คน
-              </div>
             </div>
           ) : (
             <>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-black text-white">
-                    เลือกการ์ดสีเป้าหมายที่จะโหวตออก
-                  </h3>
-                  <span className="text-[11px] font-bold text-zinc-400 tabular-nums">
-                    ล็อกแล้ว {lockedVoteCount}/{livingPlayers.length}
-                  </span>
-                </div>
-
-                {/* Target Color Cards Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {livingPlayers
-                    .filter((p) => p.id !== myPlayer?.id)
-                    .map((p) => {
-                      const col = getDeadLastColorMeta(p.dlColorId);
-                      const isSelected = effectiveSelection === p.id;
-                      const isLockedOnThis = myLockedVote === p.id;
-                      return (
-                        <motion.button
-                          key={p.id}
-                          type="button"
-                          whileTap={{ scale: 0.97 }}
-                          disabled={isBusy}
-                          onClick={() => setSelectedVoteDraft(p.id)}
-                          className={`min-h-[72px] p-3 rounded-2xl border-2 text-left flex flex-col justify-between gap-1.5 cursor-pointer ${
-                            isSelected
-                              ? 'bg-amber-500/20 border-amber-400 shadow-lg'
-                              : 'bg-zinc-900 border-zinc-800 hover:border-zinc-600'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span
-                              className={`w-8 h-8 rounded-xl flex items-center justify-center text-base font-black shrink-0 border border-white/20 ${col.bgClass} ${col.badgeTextClass}`}
-                            >
-                              {col.symbol}
-                            </span>
-                            {isLockedOnThis && (
-                              <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-black text-white truncate">
-                              {p.name}
-                            </div>
-                            <div className="text-[11px] text-zinc-400 truncate tabular-nums">
-                              {col.nameTh} · {scores[p.id] ?? 0} แต้ม
-                            </div>
-                          </div>
-                        </motion.button>
-                      );
-                    })}
-                </div>
-              </div>
-
-              {/* AMBUSH Card (Own Color) */}
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.98 }}
-                disabled={isBusy}
-                onClick={() => setSelectedVoteDraft('AMBUSH')}
-                className={`w-full min-h-[68px] p-3.5 rounded-2xl border-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                  effectiveSelection === 'AMBUSH'
-                    ? 'bg-rose-950/70 border-rose-500 shadow-lg'
-                    : 'bg-zinc-900 border-rose-900/60 hover:border-rose-600/70'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
-                    <ShieldAlert className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-black text-rose-200">
-                      ลงการ์ดซุ่มโจมตี (AMBUSH)
-                    </div>
-                    <div className="text-[11px] text-rose-300/80">
-                      หากคุณถูกโหวตสูงสุด จะรอดตายและสวนกลับกำจัดคนโหวตคุณ 1 คน!
-                    </div>
-                  </div>
-                </div>
-                {myLockedVote === 'AMBUSH' && (
-                  <Lock className="w-5 h-5 text-emerald-400 shrink-0" />
-                )}
-              </motion.button>
+              <DeadLastVoteFanDeck
+                candidates={livingPlayers.filter((p) => p.id !== myPlayer?.id)}
+                scores={scores}
+                effectiveSelection={effectiveSelection}
+                myLockedVote={myLockedVote}
+                isBusy={isBusy}
+                onSelectDraft={(val) => setSelectedVoteDraft(val)}
+              />
 
               {/* Confirm Lock Button */}
               <button
@@ -301,44 +249,47 @@ export const DeadLastMobileController: React.FC<
                   onSubmitVote(effectiveSelection);
                   setSelectedVoteDraft(null);
                 }}
-                className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+                className="flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-black text-zinc-950 shadow-xl hover:bg-amber-400 disabled:opacity-45 sm:text-base"
               >
                 {isBusy ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
-                  <CheckCircle2 className="w-5 h-5" />
+                  <CheckCircle2 className="h-5 w-5" />
                 )}
-                {isBusy
-                  ? 'กำลังล็อกการ์ด...'
-                  : myLockedVote && myLockedVote === effectiveSelection
-                  ? 'ล็อกการ์ดเรียบร้อย (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนเปิด)'
-                  : effectiveSelection === 'AMBUSH'
-                  ? 'ยืนยันล็อกการ์ด AMBUSH!'
-                  : effectiveSelection
-                  ? `ยืนยันโหวต ${
-                      players.find((x) => x.id === effectiveSelection)?.name ||
-                      'เป้าหมาย'
-                    }`
-                  : 'แตะเลือกเป้าหมายหรือ AMBUSH ด้านบน'}
+                <span>
+                  {isBusy
+                    ? 'กำลังล็อกไพ่...'
+                    : myLockedVote && myLockedVote === effectiveSelection
+                    ? '🔒 ล็อกไพ่เรียบร้อย (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนเปิด)'
+                    : effectiveSelection === 'AMBUSH'
+                    ? '⚡ ยืนยันล็อกไพ่ AMBUSH!'
+                    : effectiveSelection
+                    ? `🎯 ยืนยันโหวต ${
+                        players.find((x) => x.id === effectiveSelection)
+                          ?.name || 'เป้าหมาย'
+                      }`
+                    : 'แตะเลือกไพ่ในพัดด้านบน'}
+                </span>
               </button>
             </>
           )}
 
-          {/* Host Manual Reveal Trigger */}
           {isHost && (
             <button
               type="button"
               disabled={isBusy}
               onClick={onForceRevealVotes}
-              className="w-full min-h-[46px] rounded-2xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-amber-500/40 text-amber-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+              className="flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-amber-500/40 bg-zinc-900 text-xs font-black text-amber-300 hover:bg-zinc-800 disabled:opacity-50"
             >
               {isBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Eye className="w-4 h-4" />
+                <Eye className="h-4 w-4" />
               )}
-              โฮสต์: ปิดโหวตและเปิดการ์ดทุกคนทันที ({lockedVoteCount}/
-              {livingPlayers.length})
+              <span>
+                โฮสต์: เปิดไพ่โหวตทุกคนทันที ({lockedVoteCount}/
+                {livingPlayers.length})
+              </span>
             </button>
           )}
         </div>
@@ -348,18 +299,18 @@ export const DeadLastMobileController: React.FC<
       {/* PHASE 2: AMBUSH REVENGE SELECTION                         */}
       {/* ========================================================= */}
       {room.status === 'dl_ambush_revenge' && (
-        <div className="rounded-3xl bg-rose-950/40 border-2 border-rose-500 p-4 sm:p-5 space-y-4">
-          <div className="flex items-center gap-2 text-rose-300 text-xs font-black">
-            <ShieldAlert className="w-5 h-5" />
-            AMBUSH SUCCESS · สิทธิ์สวนกลับ!
+        <div className="space-y-4 rounded-3xl border-2 border-rose-500 bg-rose-950/45 p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-xs font-black text-rose-300">
+            <ShieldAlert className="h-5 w-5" />
+            <span>AMBUSH COUNTER-STRIKE · สิทธิ์สวนกลับ!</span>
           </div>
 
           {myAmbushPending && myAmbushLiveVoters.length > 0 ? (
             <>
               <h3 className="text-base font-black text-white">
-                คุณซุ่มโจมตีสำเร็จและรอดตาย! เลือกคนที่โหวตคุณ 1 คนเพื่อกำจัดทันที:
+                คุณรอดตาย! แตะเลือกคนที่โหวตคุณ 1 คนเพื่อกำจัดทันที:
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {myAmbushLiveVoters.map((vid) => {
                   const voter = players.find((p) => p.id === vid);
                   if (!voter) return null;
@@ -370,20 +321,20 @@ export const DeadLastMobileController: React.FC<
                       type="button"
                       disabled={isBusy}
                       onClick={() => onExecuteAmbushRevenge(vid)}
-                      className="min-h-[56px] p-3 rounded-2xl bg-zinc-900 hover:bg-rose-900/60 disabled:opacity-50 border border-rose-500/70 flex items-center justify-between gap-2 cursor-pointer"
+                      className="flex min-h-[56px] cursor-pointer items-center justify-between gap-2 rounded-2xl border border-rose-500/70 bg-zinc-900 p-3 hover:bg-rose-900/60 disabled:opacity-50"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex min-w-0 items-center gap-2.5">
                         <span
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm font-black shrink-0 ${col.bgClass} ${col.badgeTextClass}`}
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm font-black ${col.bgClass} ${col.badgeTextClass}`}
                         >
                           {col.symbol}
                         </span>
-                        <span className="text-sm font-black text-white truncate">
+                        <span className="truncate text-sm font-black text-white">
                           {voter.name}
                         </span>
                       </div>
-                      <span className="text-xs font-black text-rose-300 shrink-0">
-                        {isBusy ? 'กำลังกำจัด...' : 'กำจัดคนนี้!'}
+                      <span className="shrink-0 text-xs font-black text-rose-300">
+                        ⚡ กำจัดคนนี้!
                       </span>
                     </button>
                   );
@@ -392,15 +343,7 @@ export const DeadLastMobileController: React.FC<
             </>
           ) : (
             <div className="text-sm font-bold text-rose-100">
-              รอ{' '}
-              {(room.dlPendingAmbushers || [])
-                .map(
-                  (a) =>
-                    players.find((p) => p.id === a.ambusherId)?.name ||
-                    'ผู้ซุ่มโจมตี'
-                )
-                .join(' และ ')}{' '}
-              เลือกเหยื่อสวนกลับ...
+              รอผู้ซุ่มโจมตีเลือกเหยื่อสวนกลับบนจอกลาง...
             </div>
           )}
         </div>
@@ -411,77 +354,64 @@ export const DeadLastMobileController: React.FC<
       {/* ========================================================= */}
       {room.status === 'dl_vote_reveal' && lastVote && (
         <div className="space-y-4">
-          <div className="rounded-3xl bg-[#16131c] border border-amber-500/45 p-4 sm:p-5 space-y-3">
+          <div className="space-y-3 rounded-3xl border border-amber-500/45 bg-[#16131c] p-4">
             <div className="text-xs font-black text-amber-400">
-              ผลการเปิดการ์ดโหวต เทิร์นที่ {lastVote.turnNumber}
+              ผลเปิดไพ่โหวต เทิร์นที่ {lastVote.turnNumber}
             </div>
-            <p className="text-sm font-black text-white leading-snug">
+            <p className="text-sm font-black text-white">
               {lastVote.summaryTh}
             </p>
 
-            <div className="space-y-2 pt-1">
-              {Object.entries(lastVote.votes).map(([voterId, voteVal]) => {
-                const voter = players.find((p) => p.id === voterId);
-                if (!voter) return null;
-                const vCol = getDeadLastColorMeta(voter.dlColorId);
-                const target =
-                  voteVal !== 'AMBUSH'
-                    ? players.find((p) => p.id === voteVal)
-                    : undefined;
-                const tCol = target
-                  ? getDeadLastColorMeta(target.dlColorId)
-                  : undefined;
-                const elimEntry = lastVote.eliminated.find(
-                  (e) => e.playerId === voterId
-                );
-
-                return (
-                  <div
-                    key={voterId}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
-                      elimEntry
-                        ? 'bg-rose-950/35 border-rose-800/70'
-                        : 'bg-zinc-900 border-zinc-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`w-6 h-6 rounded-lg inline-flex items-center justify-center text-xs font-black shrink-0 ${vCol.bgClass} ${vCol.badgeTextClass}`}
-                      >
-                        {vCol.symbol}
-                      </span>
-                      <span className="font-bold text-white truncate">
-                        {voter.name}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {voteVal === 'AMBUSH' ? (
-                        <span className="font-black text-rose-400">AMBUSH</span>
-                      ) : target && tCol ? (
-                        <span className="font-bold text-zinc-300 flex items-center gap-1">
-                          →
-                          <span
-                            className={`w-4 h-4 rounded inline-flex items-center justify-center text-[10px] font-black ${tCol.bgClass} ${tCol.badgeTextClass}`}
-                          >
-                            {tCol.symbol}
-                          </span>
-                          <span className="max-w-[78px] truncate">
-                            {target.name}
-                          </span>
+            {/* Show detailed vote list only when not in Card-Only Mode */}
+            {!isCardOnlyMode && (
+              <div className="space-y-1.5 pt-1">
+                {Object.entries(lastVote.votes).map(([voterId, voteVal]) => {
+                  const voter = players.find((p) => p.id === voterId);
+                  if (!voter) return null;
+                  const vCol = getDeadLastColorMeta(voter.dlColorId);
+                  const target =
+                    voteVal !== 'AMBUSH'
+                      ? players.find((p) => p.id === voteVal)
+                      : undefined;
+                  const elimEntry = lastVote.eliminated.find(
+                    (e) => e.playerId === voterId
+                  );
+                  return (
+                    <div
+                      key={voterId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900 p-2 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[10px] font-black ${vCol.bgClass} ${vCol.badgeTextClass}`}
+                        >
+                          {vCol.symbol}
                         </span>
-                      ) : null}
-
-                      {elimEntry && (
-                        <span className="text-[10px] font-black text-rose-300">
-                          ({getEliminationReasonLabelTh(elimEntry.reason)})
+                        <span className="truncate font-bold text-white">
+                          {voter.name}
                         </span>
-                      )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {voteVal === 'AMBUSH' ? (
+                          <span className="font-black text-rose-400">
+                            ⚡ AMBUSH
+                          </span>
+                        ) : (
+                          <span className="font-bold text-zinc-300">
+                            → {target?.name || '-'}
+                          </span>
+                        )}
+                        {elimEntry && (
+                          <span className="text-[10px] font-black text-rose-300">
+                            ({getEliminationReasonLabelTh(elimEntry.reason)})
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {isHost ? (
@@ -489,22 +419,13 @@ export const DeadLastMobileController: React.FC<
               type="button"
               disabled={isBusy}
               onClick={onProceedAfterReveal}
-              className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-black text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+              className="flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-500 text-base font-black text-zinc-950 shadow-xl hover:bg-amber-400 disabled:opacity-50"
             >
-              {isBusy ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  กำลังไปขั้นตอนถัดไป...
-                </>
-              ) : (
-                <>
-                  ดำเนินการต่อ (เหลือรอด {livingPlayers.length} คน)
-                  <ArrowRight className="w-5 h-5" />
-                </>
-              )}
+              <span>ดำเนินการต่อ (รอด {livingPlayers.length} คน)</span>
+              <ArrowRight className="h-5 w-5" />
             </button>
           ) : (
-            <div className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs font-bold text-zinc-400">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3.5 text-center text-xs font-bold text-zinc-400">
               รอโฮสต์ ({room.hostName}) กดไปขั้นตอนถัดไป...
             </div>
           )}
@@ -512,77 +433,35 @@ export const DeadLastMobileController: React.FC<
       )}
 
       {/* ========================================================= */}
-      {/* PHASE 4: FINAL SHOWDOWN (2-STEP SHARE / STEAL / GRAB)     */}
+      {/* PHASE 4: FINAL SHOWDOWN 3D FAN-DECK                       */}
       {/* ========================================================= */}
       {room.status === 'dl_showdown' && (
         <div className="space-y-4">
           {!isAlive ? (
-            <div className="rounded-3xl bg-zinc-900/90 border border-amber-500/35 p-6 text-center space-y-2">
-              <Swords className="w-10 h-10 text-amber-400 mx-auto" />
+            <div className="space-y-2 rounded-3xl border border-amber-500/35 bg-zinc-900/90 p-6 text-center">
+              <Swords className="mx-auto h-10 w-10 text-amber-400" />
               <h3 className="text-base font-black text-white">
-                {isTiebreakerRound
-                  ? 'ศึกตัดสินไทเบรกเกอร์ Final Showdown!'
-                  : 'ศึกวัดใจ Final Showdown กำลังดำเนินอยู่!'}
+                ศึกวัดใจ Final Showdown กำลังปะทะบนจอ iPad!
               </h3>
               <p className="text-xs text-zinc-400">
-                {isTiebreakerRound
-                  ? 'รอชม 2 ผู้ชิงแชมป์ตัดสินด้วยการ์ดวัดใจ (รอบไทเบรกเกอร์ไม่มีทองปลอบใจสำหรับผู้ชม)'
-                  : 'ลุ้นให้ทั้งสองคนเลือกหักหลังขโมยพร้อมกัน — ถ้าเกิด Double Steal คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!'}
+                หากทั้งคู่เลือกหักหลังขโมยชนกัน (Double Steal) คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/40 p-3.5 text-xs font-bold text-amber-200">
-                {isTiebreakerRound
-                  ? '🏆 รอบตัดสินไทเบรกเกอร์! แตะเลือกการ์ดด้านล่างแล้วกดปุ่มยืนยันเพื่อล็อกคำตอบ:'
-                  : '⚔️ คุณคือ 1 ใน 2 ผู้รอดชีวิตสุดท้าย! แตะเลือกการ์ดด้านล่างแล้วกดปุ่มยืนยันเพื่อล็อก:'}
+            <div className="space-y-3.5">
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 text-center text-xs font-bold text-amber-200">
+                ⚔️ ศึกดวลวัดใจ 2 คนสุดท้าย! เลือกไพ่ในพัดด้านล่างแล้วกดล็อกคำตอบ:
               </div>
 
-              <div className="space-y-2.5">
-                {(['share', 'steal', 'grab'] as DeadLastShowdownChoice[]).map(
-                  (choiceId) => {
-                    const card = DEAD_LAST_SHOWDOWN_CARDS[choiceId];
-                    const isSelected = effectiveShowdownSelection === choiceId;
-                    const isLockedOnThis = myLockedShowdown === choiceId;
-                    return (
-                      <motion.button
-                        key={choiceId}
-                        type="button"
-                        whileTap={{ scale: 0.98 }}
-                        disabled={isBusy}
-                        onClick={() => setSelectedShowdownDraft(choiceId)}
-                        className={`w-full min-h-[76px] p-4 rounded-2xl border-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                          isSelected
-                            ? 'bg-amber-500/20 border-amber-400 shadow-lg'
-                            : 'bg-zinc-900 border-zinc-800 hover:border-amber-500/50'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="text-3xl shrink-0">{card.emoji}</span>
-                          <div className="min-w-0">
-                            <div className="text-sm font-black text-white">
-                              {card.nameTh}{' '}
-                              <span className="text-xs font-bold text-zinc-400">
-                                ({card.nameEn})
-                              </span>
-                            </div>
-                            <div className="text-xs text-zinc-400 mt-0.5">
-                              {card.shortRuleTh}
-                            </div>
-                          </div>
-                        </div>
-                        {isLockedOnThis ? (
-                          <Lock className="w-5 h-5 text-emerald-400 shrink-0" />
-                        ) : isSelected ? (
-                          <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />
-                        ) : null}
-                      </motion.button>
-                    );
-                  }
-                )}
-              </div>
+              <DeadLastShowdownFanDeck
+                effectiveShowdownSelection={effectiveShowdownSelection}
+                myLockedShowdown={myLockedShowdown}
+                isBusy={isBusy}
+                onSelectShowdownDraft={(choice) =>
+                  setSelectedShowdownDraft(choice)
+                }
+              />
 
-              {/* Explicit 2-Step Confirm CTA Button in Thumb Zone */}
               <button
                 type="button"
                 disabled={
@@ -596,35 +475,32 @@ export const DeadLastMobileController: React.FC<
                   onSubmitShowdownChoice(effectiveShowdownSelection);
                   setSelectedShowdownDraft(null);
                 }}
-                className="w-full min-h-[54px] rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl"
+                className="flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-500 text-sm font-black text-zinc-950 shadow-xl hover:bg-amber-400 disabled:opacity-45 sm:text-base"
               >
                 {isBusy ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
-                  <CheckCircle2 className="w-5 h-5" />
+                  <CheckCircle2 className="h-5 w-5" />
                 )}
-                {isBusy
-                  ? 'กำลังล็อกการ์ดวัดใจ...'
-                  : myLockedShowdown &&
-                    myLockedShowdown === effectiveShowdownSelection
-                  ? 'ล็อกการ์ดวัดใจแล้ว (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนอีกฝ่ายล็อก)'
-                  : effectiveShowdownSelection
-                  ? `ยืนยันล็อกการ์ด: ${
-                      DEAD_LAST_SHOWDOWN_CARDS[effectiveShowdownSelection]
-                        .nameTh
-                    }`
-                  : 'แตะเลือกการ์ดวัดใจด้านบนก่อนยืนยัน'}
+                <span>
+                  {myLockedShowdown &&
+                  myLockedShowdown === effectiveShowdownSelection
+                    ? '🔒 ล็อกไพ่วัดใจแล้ว (แตะใบอื่นเพื่อเปลี่ยนได้ก่อนอีกฝ่ายล็อก)'
+                    : effectiveShowdownSelection
+                    ? `ยืนยันล็อกไพ่: ${
+                        DEAD_LAST_SHOWDOWN_CARDS[effectiveShowdownSelection]
+                          .nameTh
+                      }`
+                    : 'แตะเลือกไพ่วัดใจในพัดด้านบน'}
+                </span>
               </button>
-
-              {myLockedShowdown && (
-                <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-600/50 text-center text-xs font-bold text-emerald-200">
-                  ✓ ล็อกการ์ดวัดใจเรียบร้อย รออีกฝ่ายตัดสินใจเพื่อเปิดพร้อมกัน!
-                </div>
-              )}
             </div>
           )}
         </div>
       )}
+
+      {/* Cinematic AMBUSH & Showdown Clash Overlays on Mobile as well */}
+      <DeadLastCinematicOverlays room={room} players={players} />
     </div>
   );
 };

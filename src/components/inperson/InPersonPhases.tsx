@@ -8,6 +8,10 @@ import { NightTimelineStep } from './phases/NightTimelineStep';
 import { FollowerStep } from './phases/FollowerStep';
 import { MorningVoteStep } from './phases/MorningVoteStep';
 import { GameOverVerdictStep } from './phases/GameOverVerdictStep';
+import {
+  CheeseThiefCinematicCutscenes,
+  CheeseThiefNightDecoyRhythmBar,
+} from '../cheesethief/CheeseThiefFamilyAndCutscenes';
 
 export interface InPersonPhasesProps {
   currentRoom: FirestoreRoom;
@@ -196,24 +200,29 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
 
         {/* STEP 4A: NIGHT PHASE (1:00 - 6:00 AM) */}
         {currentRoom.status === 'night_phases' && (
-          <NightTimelineStep
-            currentRoom={currentRoom}
-            players={players}
-            currentUid={currentUid}
-            myPlayer={myPlayer}
-            thiefPlayer={thiefPlayer}
-            isFourPlayerDualDice={isFourPlayerDualDice}
-            myWakeHour={myWakeHour}
-            mySecondHour={mySecondHour}
-            isMyHour={isMyHour}
-            coAwakeWithMeNow={coAwakeWithMeNow}
-            hourSecondsLeft={hourSecondsLeft}
-            onGrabCheese={onGrabCheese}
-            onPeekPlayerCup={onPeekPlayerCup}
-            onAdvanceNightHour={onAdvanceNightHour}
-            onToggleNightPause={onToggleNightPause}
-            onChangeNightDuration={onChangeNightDuration}
-          />
+          <div className="space-y-3">
+            <CheeseThiefNightDecoyRhythmBar
+              currentHour={currentRoom.nightHour || 1}
+            />
+            <NightTimelineStep
+              currentRoom={currentRoom}
+              players={players}
+              currentUid={currentUid}
+              myPlayer={myPlayer}
+              thiefPlayer={thiefPlayer}
+              isFourPlayerDualDice={isFourPlayerDualDice}
+              myWakeHour={myWakeHour}
+              mySecondHour={mySecondHour}
+              isMyHour={isMyHour}
+              coAwakeWithMeNow={coAwakeWithMeNow}
+              hourSecondsLeft={hourSecondsLeft}
+              onGrabCheese={onGrabCheese}
+              onPeekPlayerCup={onPeekPlayerCup}
+              onAdvanceNightHour={onAdvanceNightHour}
+              onToggleNightPause={onToggleNightPause}
+              onChangeNightDuration={onChangeNightDuration}
+            />
+          </div>
         )}
 
         {/* STEP 4B: FOLLOWER PHASE (5-8 PLAYERS) */}
@@ -261,6 +270,9 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
           />
         )}
       </AnimatePresence>
+
+      {/* Suspenseful Framer Motion Cutscenes (Midnight Chime, Dawn Rooster Alarm, 3-2-1 Suspect Flip) */}
+      <CheeseThiefCinematicCutscenes room={currentRoom} players={players} />
     </div>
   );
 };

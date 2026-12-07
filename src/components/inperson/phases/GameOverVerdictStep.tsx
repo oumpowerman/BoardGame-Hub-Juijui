@@ -9,6 +9,10 @@ import {
   ExpandableVerdictRow,
   VerdictTheme,
 } from '../../common/MinimalVerdict';
+import {
+  CheeseThiefFamilyPenaltyCard,
+  getPlayerFamilyFunTitle,
+} from '../../cheesethief/CheeseThiefFamilyAndCutscenes';
 
 interface GameOverVerdictStepProps {
   currentRoom: FirestoreRoom;
@@ -50,11 +54,11 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
     return (roundScoresMap[p.id] || 0) > 0;
   };
 
-  // Count votes received per player
   const voteCounts: Record<string, number> = {};
   players.forEach((voter) => {
     if (voter.voteTargetId) {
-      voteCounts[voter.voteTargetId] = (voteCounts[voter.voteTargetId] || 0) + 1;
+      voteCounts[voter.voteTargetId] =
+        (voteCounts[voter.voteTargetId] || 0) + 1;
     }
   });
 
@@ -63,7 +67,9 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
     playerNameById[p.id] = p.name;
   });
 
-  const accusedPlayer = players.find((p) => p.id === currentRoom.accusedPlayerId);
+  const accusedPlayer = players.find(
+    (p) => p.id === currentRoom.accusedPlayerId
+  );
   const thiefPlayer = players.find((p) => p.role === 'cheese_thief');
   const myPlayer = players.find((p) => p.id === currentUid);
   const myWon = myPlayer ? isPlayerWinner(myPlayer) : false;
@@ -78,7 +84,6 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
     ? getShortRoleLabel(myPlayer.role, myIsFollower)
     : '';
 
-  // Sort players so winners appear first, then round points, then accused
   const sortedPlayers = [...players].sort((a, b) => {
     const aWin = isPlayerWinner(a) ? 1 : 0;
     const bWin = isPlayerWinner(b) ? 1 : 0;
@@ -133,7 +138,7 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.2, ease: 'easeOut' }}
-      className="space-y-3"
+      className="space-y-3.5"
     >
       {/* 1. Glanceable Top Summary */}
       <CompactVerdictHeader
@@ -146,7 +151,12 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
           myPlayer && myRoleInfo
             ? {
                 won: myWon,
-                label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${myRoleInfo.emoji} ${myShortRole}`,
+                label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${
+                  myRoleInfo.emoji
+                } ${myShortRole} (${getPlayerFamilyFunTitle(
+                  myPlayer,
+                  currentRoom
+                )})`,
                 pointsText: myRoundPts > 0 ? `+${myRoundPts} แต้ม` : '0 แต้ม',
               }
             : undefined
@@ -157,13 +167,17 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
               ? `🧀 จอมโจร (ตี ${currentRoom.stolenHour}:00 น.)`
               : '🧀 จอมโจรชีส',
             value: thiefPlayer ? thiefPlayer.name : '-',
-            sub: thiefPlayer ? `รวม ${scoresMap[thiefPlayer.id] || 0} แต้ม` : undefined,
+            sub: thiefPlayer
+              ? `รวม ${scoresMap[thiefPlayer.id] || 0} แต้ม`
+              : undefined,
           },
           {
             label: '🎯 ถูกโหวตมากที่สุด',
             value: accusedPlayer ? accusedPlayer.name : 'ไม่มี',
             sub: accusedPlayer
-              ? `${voteCounts[accusedPlayer.id] || 0} โหวต · ${getShortRoleLabel(
+              ? `${
+                  voteCounts[accusedPlayer.id] || 0
+                } โหวต · ${getShortRoleLabel(
                   accusedPlayer.role,
                   accusedIsFollower
                 )}`
@@ -172,8 +186,11 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
         ]}
       />
 
-      {/* 2. Minimal 1-Row-Per-Player Expandable Table */}
-      <CompactVerdictRoster title={`รายชื่อผู้เล่น (${players.length} คน)`}>
+      {/* 2. Interactive Family Cute Penalty Spinner Card */}
+      <CheeseThiefFamilyPenaltyCard lightTheme />
+
+      {/* 3. Minimal 1-Row-Per-Player Expandable Table with Family Fun Titles */}
+      <CompactVerdictRoster title={`รายชื่อและฉายาประจำบ้าน (${players.length} คน)`}>
         {sortedPlayers.map((p) => {
           const isAccused = currentRoom.accusedPlayerId === p.id;
           const isFollower =
@@ -187,12 +204,16 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
           const votedForName = p.voteTargetId
             ? playerNameById[p.voteTargetId]
             : undefined;
+          const funTitle = getPlayerFamilyFunTitle(p, currentRoom);
 
-          const statusNotes: string[] = [];
-          if (won) statusNotes.push('ชนะ');
+          const statusNotes: string[] = [funTitle];
           if (isAccused) statusNotes.push(`โดนโหวต (${votesReceived})`);
 
           const details = [
+            {
+              label: 'ฉายาประจำรอบ',
+              value: funTitle,
+            },
             {
               label: 'เต๋าใต้ถ้วย',
               value: p.secondaryDiceHour
@@ -202,10 +223,6 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
             {
               label: 'โหวตให้',
               value: votedForName || 'ไม่ได้โหวต',
-            },
-            {
-              label: 'บทบาทเต็ม',
-              value: roleInfo.titleTh,
             },
             {
               label: 'คะแนนสะสม',
@@ -242,15 +259,15 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
         })}
       </CompactVerdictRoster>
 
-      {/* 3. Action Buttons */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+      {/* 4. Action Buttons */}
+      <div className="grid grid-cols-1 gap-2.5 pt-0.5 sm:grid-cols-2">
         <button
           type="button"
           disabled={isLoading}
           onClick={onPlayAgain}
-          className="w-full py-3 px-4 font-extrabold text-sm bg-amber-400 hover:bg-amber-300 text-amber-950 rounded-2xl shadow-xs transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+          className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-400 px-4 py-3 text-sm font-extrabold text-amber-950 shadow-xs transition-all hover:bg-amber-300 active:scale-[0.98]"
         >
-          <RotateCcw className="w-4 h-4 shrink-0" />
+          <RotateCcw className="h-4 w-4 shrink-0" />
           <span>เล่นรอบใหม่ทันที (สะสมแต้มต่อ)</span>
         </button>
 
@@ -258,9 +275,9 @@ export const GameOverVerdictStep: React.FC<GameOverVerdictStepProps> = ({
           <button
             type="button"
             onClick={onOpenScoreModal}
-            className="w-full py-3 px-4 font-extrabold text-sm bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl shadow-xs transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
+            className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-xs transition-all hover:bg-emerald-500 active:scale-[0.98]"
           >
-            <Trophy className="w-4 h-4 shrink-0" />
+            <Trophy className="h-4 w-4 shrink-0" />
             <span>จบเกม & สรุปคะแนนโต๊ะนี้</span>
           </button>
         )}

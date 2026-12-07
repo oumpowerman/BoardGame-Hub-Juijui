@@ -26,11 +26,61 @@ service cloud.firestore {
              data.accountName.size() <= 50 &&
              (!('accountNameLower' in data) || (data.accountNameLower is string && data.accountNameLower.size() > 0 && data.accountNameLower.size() <= 50)) &&
              (!('pinHash' in data) || (data.pinHash is string && data.pinHash.size() > 0 && data.pinHash.size() <= 128)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('isSuperAdmin' in data) || data.isSuperAdmin is bool) &&
+             (!('licenseKey' in data) || (data.licenseKey is string && data.licenseKey.size() <= 64)) &&
+             (!('packageTier' in data) || data.packageTier in ['starter_4', 'party_8', 'vip_12', 'custom', 'super_admin']) &&
+             (!('customSeatLimit' in data) || (data.customSeatLimit is number && data.customSeatLimit >= 1 && data.customSeatLimit <= 500)) &&
+             (!('isBanned' in data) || data.isBanned is bool) &&
              data.friendCode is string &&
              data.friendCode.size() > 0 &&
              data.friendCode.size() <= 16 &&
              data.friends is list &&
              data.friends.size() <= 200;
+    }
+
+    // Validation for CommercialConfig documents
+    function isValidCommercialConfig(data) {
+      return data.enforceGlobalQuota is bool &&
+             data.baseMaxSeats is number &&
+             data.baseMaxSeats >= 1 &&
+             data.baseMaxSeats <= 500 &&
+             (!('excludeIpadFromQuota' in data) || data.excludeIpadFromQuota is bool) &&
+             data.activeSeatUids is list &&
+             data.activeSeatUids.size() <= 500 &&
+             (!('activeSeatNames' in data) || data.activeSeatNames is map) &&
+             (!('leaderUid' in data) || (data.leaderUid is string && data.leaderUid.size() <= 128)) &&
+             data.adminEmails is list &&
+             data.adminEmails.size() >= 1 &&
+             data.adminEmails.size() <= 50 &&
+             (!('adminPinHash' in data) || (data.adminPinHash is string && data.adminPinHash.size() <= 128)) &&
+             (!('gateHeadline' in data) || (data.gateHeadline is string && data.gateHeadline.size() <= 160)) &&
+             (!('gateMessage' in data) || (data.gateMessage is string && data.gateMessage.size() <= 500)) &&
+             (!('contactLineId' in data) || (data.contactLineId is string && data.contactLineId.size() <= 80)) &&
+             (!('contactUrl' in data) || (data.contactUrl is string && data.contactUrl.size() <= 200)) &&
+             (!('paymentPromptPayId' in data) || (data.paymentPromptPayId is string && data.paymentPromptPayId.size() <= 80)) &&
+             (!('pricingTiersJson' in data) || (data.pricingTiersJson is string && data.pricingTiersJson.size() <= 1500));
+    }
+
+    // Validation for LicensePackage documents
+    function isValidLicensePackage(data) {
+      return data.licenseKey is string &&
+             data.licenseKey.size() >= 2 &&
+             data.licenseKey.size() <= 64 &&
+             data.packageName is string &&
+             data.packageName.size() >= 1 &&
+             data.packageName.size() <= 80 &&
+             data.tier in ['starter_4', 'party_8', 'vip_12', 'custom'] &&
+             data.maxSeats is number &&
+             data.maxSeats >= 1 &&
+             data.maxSeats <= 500 &&
+             data.activeMemberUids is list &&
+             data.activeMemberUids.size() <= 500 &&
+             (!('activeMemberNames' in data) || data.activeMemberNames is map) &&
+             (!('leaderUid' in data) || (data.leaderUid is string && data.leaderUid.size() <= 128)) &&
+             (!('customerNote' in data) || (data.customerNote is string && data.customerNote.size() <= 200)) &&
+             data.isActive is bool &&
+             (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64));
     }
 
     // Validation for FriendRequest documents
@@ -123,7 +173,21 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if true;
       allow create, update: if isValidId(userId) && isValidUserProfile(incoming());
+      allow delete: if true;
+    }
+
+    // Commercial Global Settings Collection
+    match /system_settings/{configId} {
+      allow read: if true;
+      allow create, update: if isValidId(configId) && isValidCommercialConfig(incoming());
       allow delete: if false;
+    }
+
+    // License Packages Collection
+    match /license_packages/{licenseId} {
+      allow read: if true;
+      allow create, update: if isValidId(licenseId) && isValidLicensePackage(incoming());
+      allow delete: if isValidId(licenseId);
     }
 
     // Friend Requests Collection

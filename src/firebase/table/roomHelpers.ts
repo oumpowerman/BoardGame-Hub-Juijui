@@ -5,7 +5,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
-} from 'firebase/firestore';
+} from '../../services/roomPersistenceBridge';
 import { db } from '../config';
 import { FirestorePlayer, FirestoreRoom } from './types';
 import { PlayableGameSlug } from '../../config/gameSlugs';

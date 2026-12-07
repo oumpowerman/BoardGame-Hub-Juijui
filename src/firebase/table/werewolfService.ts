@@ -1,4 +1,4 @@
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc } from '../../services/roomPersistenceBridge';
 import { db, handleFirestoreError, OperationType } from '../config';
 import { FirestorePlayer, FirestoreRoom } from './types';
 import {

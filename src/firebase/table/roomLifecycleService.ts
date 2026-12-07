@@ -12,7 +12,7 @@ import {
   limit,
   onSnapshot,
   Unsubscribe,
-} from 'firebase/firestore';
+} from '../../services/roomPersistenceBridge';
 import {
   db,
   handleFirestoreError,

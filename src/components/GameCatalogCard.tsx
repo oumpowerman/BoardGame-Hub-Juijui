@@ -13,6 +13,7 @@ import {
   Dice5,
   ArrowRight,
   Link,
+  Lock,
 } from 'lucide-react';
 import { BoardGame } from '../types/boardgame';
 import { parseGoogleDriveUrl } from '../utils/googleDriveMedia';
@@ -43,6 +44,8 @@ export interface GameCatalogCardProps {
   onQuickOpenRules: () => void;
   onEnterGame: (slug: PlayableGameSlug) => void;
   onOpenGameSubForum: (gameSlug: BoardGame['slug']) => void;
+  lockedInfo?: { requiredTierName: string } | null;
+  onLockedGameClick?: (slug: PlayableGameSlug, requiredTierName: string) => void;
 }
 
 export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
@@ -67,8 +70,19 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   onQuickOpenRules,
   onEnterGame,
   onOpenGameSubForum,
+  lockedInfo = null,
+  onLockedGameClick,
 }) => {
   const isCompact = viewMode === 'compact';
+  const isLocked = Boolean(plugin && lockedInfo);
+  const handlePrimaryPlayClick = () => {
+    if (!plugin) return;
+    if (lockedInfo && onLockedGameClick) {
+      onLockedGameClick(plugin.slug, lockedInfo.requiredTierName);
+      return;
+    }
+    onEnterGame(plugin.slug);
+  };
 
   const activeCoverSource = customCoverUrl || game.coverImage;
   const parsedMedia = parseGoogleDriveUrl(activeCoverSource);
@@ -182,6 +196,28 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             >
               <Link className="w-3 h-3 text-amber-300" />
               <span>GDrive</span>
+            </button>
+          )}
+
+          {/* Locked Game Cover Indicator */}
+          {isLocked && lockedInfo && !isEditingCover && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handlePrimaryPlayClick();
+              }}
+              className="absolute inset-0 z-10 bg-slate-950/40 hover:bg-slate-950/50 transition-colors flex flex-col items-center justify-center p-2 cursor-pointer"
+              title={`ปลดล็อกเกมนี้ที่แพ็กเกจ ${lockedInfo.requiredTierName}`}
+            >
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-amber-400/40 text-amber-200 text-[10px] sm:text-xs font-bold shadow-md backdrop-blur-xs">
+                <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  {columnCount === 3
+                    ? lockedInfo.requiredTierName
+                    : `ปลดล็อกที่ ${lockedInfo.requiredTierName}`}
+                </span>
+              </span>
             </button>
           )}
 
@@ -400,13 +436,33 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             {plugin ? (
               <button
                 type="button"
-                onClick={() => onEnterGame(plugin.slug)}
-                aria-label={`เข้าสู่โต๊ะ ${game.titleTh}`}
-                title="เข้าสู่โต๊ะ"
-                className={`h-6 sm:h-8 px-1 md:px-2.5 rounded-md sm:rounded-xl border font-bold text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 shadow-2xs active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap min-w-0 ${plugin.catalogCtaClass}`}
+                onClick={handlePrimaryPlayClick}
+                aria-label={
+                  isLocked && lockedInfo
+                    ? `ปลดล็อก ${game.titleTh} ที่แพ็กเกจ ${lockedInfo.requiredTierName}`
+                    : `เข้าสู่โต๊ะ ${game.titleTh}`
+                }
+                title={
+                  isLocked && lockedInfo
+                    ? `ปลดล็อกที่ ${lockedInfo.requiredTierName}`
+                    : 'เข้าสู่โต๊ะ'
+                }
+                className={`h-6 sm:h-8 px-1 md:px-2.5 rounded-md sm:rounded-xl border font-bold text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 shadow-2xs active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                  isLocked
+                    ? 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-800'
+                    : plugin.catalogCtaClass
+                }`}
               >
-                <Play className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
-                <span className="hidden md:inline truncate">เข้าสู่โต๊ะ</span>
+                {isLocked ? (
+                  <Lock className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
+                ) : (
+                  <Play className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
+                )}
+                <span className="hidden md:inline truncate">
+                  {isLocked && lockedInfo
+                    ? `ปลดล็อก (${lockedInfo.requiredTierName})`
+                    : 'เข้าสู่โต๊ะ'}
+                </span>
               </button>
             ) : (
               <button
@@ -437,13 +493,31 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             {plugin ? (
               <button
                 type="button"
-                onClick={() => onEnterGame(plugin.slug)}
-                aria-label={`เข้าสู่โต๊ะ ${game.titleTh}`}
-                className={`h-8 sm:h-9 px-2 sm:px-3 rounded-xl border font-bold text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 shadow-2xs active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap min-w-0 ${plugin.catalogCtaClass}`}
+                onClick={handlePrimaryPlayClick}
+                aria-label={
+                  isLocked && lockedInfo
+                    ? `ปลดล็อก ${game.titleTh} ที่แพ็กเกจ ${lockedInfo.requiredTierName}`
+                    : `เข้าสู่โต๊ะ ${game.titleTh}`
+                }
+                className={`h-8 sm:h-9 px-2 sm:px-3 rounded-xl border font-bold text-[11px] sm:text-xs inline-flex items-center justify-center gap-1 shadow-2xs active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap min-w-0 ${
+                  isLocked
+                    ? 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-800'
+                    : plugin.catalogCtaClass
+                }`}
               >
-                <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
-                <span className="sm:hidden">เล่น</span>
-                <span className="hidden sm:inline truncate">เข้าสู่โต๊ะ</span>
+                {isLocked ? (
+                  <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
+                ) : (
+                  <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current shrink-0" />
+                )}
+                <span className="sm:hidden">
+                  {isLocked ? 'ปลดล็อก' : 'เล่น'}
+                </span>
+                <span className="hidden sm:inline truncate">
+                  {isLocked && lockedInfo
+                    ? `ปลดล็อก (${lockedInfo.requiredTierName})`
+                    : 'เข้าสู่โต๊ะ'}
+                </span>
               </button>
             ) : (
               <button
@@ -472,11 +546,23 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             {plugin ? (
               <button
                 type="button"
-                onClick={() => onEnterGame(plugin.slug)}
-                className={`h-9 sm:h-10 px-4 sm:px-5 rounded-xl border font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-2xs hover:scale-[1.01] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 ${plugin.catalogCtaClass}`}
+                onClick={handlePrimaryPlayClick}
+                className={`h-9 sm:h-10 px-4 sm:px-5 rounded-xl border font-extrabold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-2xs hover:scale-[1.01] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  isLocked
+                    ? 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-800'
+                    : plugin.catalogCtaClass
+                }`}
               >
-                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                <span>เข้าสู่โต๊ะ</span>
+                {isLocked ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                )}
+                <span>
+                  {isLocked && lockedInfo
+                    ? `ปลดล็อก (${lockedInfo.requiredTierName})`
+                    : 'เข้าสู่โต๊ะ'}
+                </span>
               </button>
             ) : (
               <button
@@ -512,36 +598,66 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
           {plugin ? (
             <button
               type="button"
-              onClick={() => onEnterGame(plugin.slug)}
-              aria-label={plugin.catalogCtaLabel}
+              onClick={handlePrimaryPlayClick}
+              aria-label={
+                isLocked && lockedInfo
+                  ? `ปลดล็อก ${game.titleTh} ที่แพ็กเกจ ${lockedInfo.requiredTierName}`
+                  : plugin.catalogCtaLabel
+              }
               className={`inline-flex items-center justify-center gap-1 font-extrabold border shadow-xs hover:scale-[1.01] active:scale-[0.98] transition-all whitespace-nowrap cursor-pointer min-w-0 ${
                 columnCount === 3
                   ? 'h-6 sm:h-8 px-1.5 md:px-2.5 rounded-md sm:rounded-xl text-[11px] sm:text-xs'
                   : columnCount === 2
                   ? 'h-8 sm:h-10 px-2 sm:px-4 rounded-xl text-[11px] sm:text-sm sm:shrink-0'
                   : 'h-10 px-4 sm:px-5 rounded-xl text-xs sm:text-sm shrink-0'
-              } ${plugin.catalogCtaClass}`}
+              } ${
+                isLocked
+                  ? 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-800'
+                  : plugin.catalogCtaClass
+              }`}
             >
-              <Play
-                className={`${
-                  columnCount === 3
-                    ? 'w-2.5 h-2.5 sm:w-3.5 sm:h-3.5'
-                    : 'w-3.5 h-3.5'
-                } fill-current shrink-0`}
-              />
+              {isLocked ? (
+                <Lock
+                  className={`${
+                    columnCount === 3
+                      ? 'w-2.5 h-2.5 sm:w-3.5 sm:h-3.5'
+                      : 'w-3.5 h-3.5'
+                  } text-amber-400 shrink-0`}
+                />
+              ) : (
+                <Play
+                  className={`${
+                    columnCount === 3
+                      ? 'w-2.5 h-2.5 sm:w-3.5 sm:h-3.5'
+                      : 'w-3.5 h-3.5'
+                  } fill-current shrink-0`}
+                />
+              )}
               {columnCount === 3 ? (
-                <span className="hidden md:inline truncate">เข้าสู่โต๊ะ</span>
+                <span className="hidden md:inline truncate">
+                  {isLocked && lockedInfo
+                    ? `ปลดล็อก (${lockedInfo.requiredTierName})`
+                    : 'เข้าสู่โต๊ะ'}
+                </span>
               ) : columnCount === 2 ? (
                 <>
-                  <span className="sm:hidden">เล่น</span>
+                  <span className="sm:hidden">
+                    {isLocked ? 'ปลดล็อก' : 'เล่น'}
+                  </span>
                   <span className="hidden sm:inline truncate">
-                    {plugin.catalogCtaLabel}
+                    {isLocked && lockedInfo
+                      ? `ปลดล็อกที่ ${lockedInfo.requiredTierName}`
+                      : plugin.catalogCtaLabel}
                   </span>
                 </>
               ) : (
                 <>
-                  <span>{plugin.catalogCtaLabel}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isLocked && lockedInfo
+                      ? `ปลดล็อกที่แพ็กเกจ ${lockedInfo.requiredTierName}`
+                      : plugin.catalogCtaLabel}
+                  </span>
+                  {!isLocked && <ArrowRight className="w-4 h-4 shrink-0" />}
                 </>
               )}
             </button>

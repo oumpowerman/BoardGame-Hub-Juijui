@@ -1,0 +1,147 @@
+{
+  "config": {
+    "id": "commercial_config",
+    "baseMaxSeats": 4,
+    "enforceGlobalQuota": true,
+    "excludeIpadFromQuota": true,
+    "activeSeatUids": [],
+    "activeSeatNames": {},
+    "leaderUid": "",
+    "adminEmails": [
+      "jengwaachanel@gmail.com"
+    ],
+    "gateHeadline": "โควตาที่นั่งแพ็กเกจเต็มแล้ว",
+    "announcement": "แพ็กเกจพื้นฐานรองรับ 4 แอคเคาท์พร้อมกัน หากต้องการเพิ่มเพื่อนคนที่ 5 ขึ้นไป สามารถขอหัวหน้ากลุ่มสลับที่นั่ง หรือกรอกรหัส License Key เพื่อปลดล็อกแพ็กเกจเสริมได้ทันที",
+    "contactLine": "@tabletopnexus",
+    "contactUrl": "https://line.me",
+    "promptPayInfo": "พร้อมเพย์ 08X-XXX-XXXX (แจ้งสลิปทาง LINE เพื่อรับรหัส License Key ทันที)",
+    "packageTiers": [
+      {
+        "id": "plus",
+        "name": "Plus",
+        "maxSeats": 4,
+        "priceLabel": "เริ่มต้น / ฟรี",
+        "badgeText": "4 คน · เกมปาร์ตี้พื้นฐาน",
+        "description": "เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด 4 คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ",
+        "allowedGames": [
+          "cheese-thief",
+          "insider",
+          "undercover",
+          "hues-cues",
+          "doraemon"
+        ],
+        "allowAllGames": false,
+        "highlight": false
+      },
+      {
+        "id": "pro",
+        "name": "Pro",
+        "maxSeats": 6,
+        "priceLabel": "199 ฿ / เดือน",
+        "badgeText": "6 คน · ปลดล็อกเกมเพิ่ม",
+        "description": "อัปเกรดวงเพื่อนสูงสุด 6 คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที",
+        "allowedGames": [
+          "cheese-thief",
+          "insider",
+          "undercover",
+          "hues-cues",
+          "doraemon",
+          "detective-club",
+          "dying-message",
+          "saboteur",
+          "dead-last"
+        ],
+        "allowAllGames": false,
+        "highlight": true
+      },
+      {
+        "id": "ultra",
+        "name": "Ultra",
+        "maxSeats": 10,
+        "priceLabel": "399 ฿ / เดือน",
+        "badgeText": "10 คน · ปลดล็อกครบทุกเกม",
+        "description": "จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด 10 คน ปลดล็อกครบทุกบอร์ดเกมในคลังทั้ง Avalon, คืนหมาป่า และอโยธยา",
+        "allowedGames": [
+          "cheese-thief",
+          "insider",
+          "undercover",
+          "detective-club",
+          "avalon",
+          "hues-cues",
+          "dying-message",
+          "doraemon",
+          "saboteur",
+          "dead-last",
+          "werewolf-night",
+          "catan-frontier"
+        ],
+        "allowAllGames": true,
+        "highlight": false
+      },
+      {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "maxSeats": 20,
+        "priceLabel": "790 ฿ / เดือน",
+        "badgeText": "20 คน · ร้านบอร์ดเกม & อีเวนต์",
+        "description": "รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด 20 คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ",
+        "allowedGames": [
+          "cheese-thief",
+          "insider",
+          "undercover",
+          "detective-club",
+          "avalon",
+          "hues-cues",
+          "dying-message",
+          "doraemon",
+          "saboteur",
+          "dead-last",
+          "werewolf-night",
+          "catan-frontier"
+        ],
+        "allowAllGames": true,
+        "highlight": false
+      }
+    ],
+    "howToPlayCards": [
+      {
+        "id": "htp-step-1-choose-game",
+        "stepLabel": "ขั้นตอนที่ 01",
+        "title": "เลือกจาก 12 บอร์ดเกมภาษาไทย",
+        "caption": "กดสร้างห้องเกมที่ชอบ ตั้งชื่อโต๊ะและจำนวนผู้เล่น พร้อมเริ่มได้ทันทีไม่ต้องเซ็ตการ์ดจริง",
+        "mediaType": "image",
+        "mediaUrl": "/images/game_cheese_thief_1794065328864.jpg"
+      },
+      {
+        "id": "htp-step-2-share-code",
+        "stepLabel": "ขั้นตอนที่ 02",
+        "title": "แชร์รหัสห้อง 4 หลักหรือสแกน QR",
+        "caption": "เพื่อนเปิดเบราว์เซอร์บนมือถือแล้วกรอกรหัสเข้าโต๊ะได้ใน 10 วินาที ไม่ต้องดาวน์โหลดแอป",
+        "mediaType": "image",
+        "mediaUrl": "/images/game_detective_club.jpg"
+      },
+      {
+        "id": "htp-step-3-ipad-center",
+        "stepLabel": "โหมด iPad กลางโต๊ะ",
+        "title": "วาง iPad กลางวงพร้อมเสียงพากย์ GM",
+        "caption": "ใช้ iPad แสดงกระดานกลางและจับเวลา ส่วนผู้เล่นแต่ละคนแอบดูบทบาทลับบนมือถือของตัวเอง",
+        "mediaType": "image",
+        "mediaUrl": "/images/game_avalon_knights_1794065329379.jpg"
+      },
+      {
+        "id": "htp-step-4-host-shares",
+        "stepLabel": "สิทธิ์โฮสต์แชร์ทั้งวง",
+        "title": "โฮสต์ปลดล็อกคนเดียว เพื่อนเล่นฟรีทุกคน",
+        "caption": "เพียงคนเปิดห้องมีแพ็กเกจ Pro, Ultra หรือ Enterprise เพื่อนร่วมโต๊ะทุกคนเข้าเล่นด้วยได้ฟรีทันที",
+        "mediaType": "image",
+        "mediaUrl": "/images/game_werewolf_village_1794065330493.jpg"
+      }
+    ],
+    "updatedAt": "2026-12-07T11:47:00.371Z"
+  },
+  "adminPinHash": "",
+  "users": {},
+  "licenses": {},
+  "seatClaims": [],
+  "auditLogs": []
+}

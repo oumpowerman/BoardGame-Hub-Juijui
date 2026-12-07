@@ -1,0 +1,531 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Eye } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { PLAYABLE_GAME_SLUGS } from '../../config/gameSlugs';
+import { PricingTierCard } from '../../firebase/commercialService';
+import {
+  CorePackageTierId,
+  normalizeCoreTierId,
+} from '../../utils/packageEntitlement';
+import {
+  AnimatedPriceText,
+  LANDING_EASE,
+  ScrollReveal,
+} from './LandingMotionPrimitives';
+import {
+  ComparisonFeatureKey,
+  FeatureRowIconSvg,
+  GameDeckMeterSvg,
+  InclusionSealSvg,
+  SeatTableGaugeSvg,
+  TierCrestSvg,
+} from './PricingSvgPrimitives';
+
+export interface ComparisonRowItem {
+  key: ComparisonFeatureKey;
+  label: string;
+  kind: 'seats' | 'games' | 'bool';
+  values: Array<number | boolean>;
+}
+
+interface PricingComparisonMatrixProps {
+  tiers: PricingTierCard[];
+  comparisonRows: ComparisonRowItem[];
+  onSelectTier: (tier: PricingTierCard) => void;
+  onInspectTierGames: (tierId: string) => void;
+}
+
+const TOTAL_GAMES = PLAYABLE_GAME_SLUGS.length;
+
+function getTierCtaLabel(coreId: CorePackageTierId, name: string): string {
+  if (coreId === 'plus') return 'เริ่มเล่นฟรี';
+  return `เลือก ${name}`;
+}
+
+function getTierAudienceShort(
+  coreId: CorePackageTierId,
+  tier: PricingTierCard
+): string {
+  switch (coreId) {
+    case 'plus':
+      return 'วงเพื่อนเริ่มต้น · เล่นฟรี';
+    case 'pro':
+      return 'เพิ่มเกมบลัฟและสืบสวน';
+    case 'ultra':
+      return 'คุ้มที่สุดสำหรับแก๊งใหญ่';
+    case 'enterprise':
+      return 'ร้านบอร์ดเกม & อีเวนต์';
+  }
+  return tier.badgeText || '';
+}
+
+export function computePerPersonCostLabel(tier: PricingTierCard): string {
+  const coreId = normalizeCoreTierId(tier.id);
+  if (coreId === 'plus') return 'ฟรี 0 ฿ / คน';
+  const match = String(tier.priceLabel || '').match(/(\d[\d,]*)/);
+  if (!match) return 'คุ้มค่าทั้งโต๊ะ';
+  const totalBaht = Number(match[1].replace(/,/g, ''));
+  const seats = Math.max(1, Number(tier.maxSeats) || 4);
+  if (!Number.isFinite(totalBaht) || totalBaht <= 0) return 'ฟรี 0 ฿ / คน';
+  const perPerson = Math.max(1, Math.round(totalBaht / seats));
+  return `หารกัน ~${perPerson} ฿ / คน`;
+}
+
+export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = ({
+  tiers,
+  comparisonRows,
+  onSelectTier,
+  onInspectTierGames,
+}) => {
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  const recommendedTierId = useMemo(() => {
+    const rec = tiers.find(
+      (t) => normalizeCoreTierId(t.id) === 'ultra' || Boolean(t.highlight)
+    );
+    return rec ? rec.id : tiers[0]?.id || 'ultra';
+  }, [tiers]);
+
+  const [hoveredTierId, setHoveredTierId] = useState<string | null>(null);
+  const [hoveredRowKey, setHoveredRowKey] =
+    useState<ComparisonFeatureKey | null>(null);
+
+  const [mobileLeftId, setMobileLeftId] = useState<string>(
+    () => tiers[0]?.id || 'plus'
+  );
+  const [mobileRightId, setMobileRightId] = useState<string>(
+    () => recommendedTierId
+  );
+
+  const activeDesktopTierId = hoveredTierId ?? recommendedTierId;
+
+  const mobileLeftTier = useMemo(
+    () => tiers.find((t) => t.id === mobileLeftId) || tiers[0],
+    [tiers, mobileLeftId]
+  );
+  const mobileRightTier = useMemo(
+    () => tiers.find((t) => t.id === mobileRightId) || tiers[2] || tiers[1],
+    [tiers, mobileRightId]
+  );
+
+  const handlePickMobileLeft = (tierId: string) => {
+    if (tierId === mobileRightId) {
+      setMobileRightId(mobileLeftId);
+    }
+    setMobileLeftId(tierId);
+  };
+
+  const handlePickMobileRight = (tierId: string) => {
+    if (tierId === mobileLeftId) {
+      setMobileLeftId(mobileRightId);
+    }
+    setMobileRightId(tierId);
+  };
+
+  const renderCellGraphic = (
+    row: ComparisonRowItem,
+    colIdx: number,
+    tier: PricingTierCard,
+    isHighlighted: boolean
+  ) => {
+    const val = row.values[colIdx];
+    const coreId = normalizeCoreTierId(tier.id);
+    const isRecommended = coreId === 'ultra' || Boolean(tier.highlight);
+
+    if (row.kind === 'seats') {
+      return (
+        <SeatTableGaugeSvg
+          seats={Number(val)}
+          tierId={coreId}
+          isHighlighted={isHighlighted}
+          delayIndex={colIdx}
+        />
+      );
+    }
+
+    if (row.kind === 'games') {
+      return (
+        <div className="flex flex-col items-center gap-1.5">
+          <GameDeckMeterSvg
+            unlocked={Number(val)}
+            total={TOTAL_GAMES}
+            tierId={coreId}
+            isHighlighted={isHighlighted}
+            delayIndex={colIdx}
+          />
+          <button
+            type="button"
+            onClick={() => onInspectTierGames(tier.id)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200/90 text-[11px] font-bold text-amber-900 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 shrink-0" />
+            <span>ดูรายชื่อเกม</span>
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <InclusionSealSvg
+        included={Boolean(val)}
+        isRecommended={isRecommended}
+        isHighlighted={isHighlighted}
+        delayIndex={colIdx}
+      />
+    );
+  };
+
+  return (
+    <ScrollReveal
+      yOffset={18}
+      delay={0.05}
+      amount={0.08}
+      className="bg-white border-2 border-amber-700/25 rounded-3xl overflow-hidden shadow-[0_24px_60px_-20px_rgba(30,41,59,0.12)]"
+    >
+      {/* Unified Matrix Title Bar */}
+      <div className="px-5 sm:px-7 py-5 border-b border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-[#FAF5EB] via-white to-[#FAF5EB]">
+        <div>
+          <span className="text-[11px] font-mono uppercase tracking-[0.14em] font-bold text-amber-800 block">
+            All-In-One SVG Comparison Matrix
+          </span>
+          <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
+            ตารางเปรียบเทียบสิทธิ์และราคาทั้ง {tiers.length} แพ็กเกจ
+          </h3>
+          <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
+            ดูจำนวนที่นั่งรอบโต๊ะ รายชื่อบอร์ดเกมที่ปลดล็อก และราคาหารต่อคนครบจบในตารางเดียว
+          </p>
+        </div>
+        <span className="text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0">
+          กด “ดูรายชื่อเกม” เพื่อเช็กเกมในแต่ละแพ็กเกจได้ทันที
+        </span>
+      </div>
+
+      {/* Desktop & Tablet Full 4-Column SVG Interactive Grid */}
+      <div
+        className="hidden lg:block relative"
+        onMouseLeave={() => {
+          setHoveredTierId(null);
+          setHoveredRowKey(null);
+        }}
+      >
+        {/* Gliding Full-Height Column Spotlight Backdrop */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))]"
+        >
+          <div />
+          {tiers.map((tier) => {
+            const isActive = activeDesktopTierId === tier.id;
+            return (
+              <div key={`spotlight-${tier.id}`} className="relative h-full">
+                {isActive && (
+                  <motion.div
+                    layoutId="pricing-column-spotlight"
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { type: 'spring', stiffness: 360, damping: 32 }
+                    }
+                    className="absolute inset-0 bg-[#FAF5EB]/85 border-x border-amber-300/70"
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Tier Column Header Row */}
+        <div className="relative z-10 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] border-b border-stone-200 bg-stone-50/40">
+          <div className="py-5 px-6 flex flex-col justify-end">
+            <span className="text-xs font-mono uppercase tracking-[0.12em] text-stone-500 font-semibold">
+              สิทธิ์และอุปกรณ์ในโต๊ะ
+            </span>
+            <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+              โฮสต์ปลดล็อกคนเดียว เพื่อนร่วมโต๊ะเล่นฟรีทุกคน
+            </p>
+          </div>
+
+          {tiers.map((tier, idx) => {
+            const coreId = normalizeCoreTierId(tier.id);
+            const isRecommended = coreId === 'ultra' || Boolean(tier.highlight);
+            const isActive = activeDesktopTierId === tier.id;
+            const splitLabel = computePerPersonCostLabel(tier);
+            const audienceLabel = getTierAudienceShort(coreId, tier);
+
+            return (
+              <div
+                key={`head-${tier.id}`}
+                onMouseEnter={() => setHoveredTierId(tier.id)}
+                className="py-5 px-3 text-center flex flex-col items-center justify-end cursor-default"
+              >
+                <TierCrestSvg
+                  tierId={coreId}
+                  isActive={isActive}
+                  isRecommended={isRecommended}
+                />
+                <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                  <span className="text-base sm:text-lg font-extrabold text-slate-900">
+                    {tier.name}
+                  </span>
+                </div>
+                <div className="text-sm font-mono tabular-nums text-slate-900 font-extrabold mt-0.5 whitespace-nowrap">
+                  <AnimatedPriceText
+                    label={tier.priceLabel}
+                    durationMs={780}
+                    delayMs={idx * 60}
+                  />
+                </div>
+                <div className="mt-1 text-[11px] font-mono tabular-nums font-bold text-amber-800 whitespace-nowrap">
+                  {splitLabel}
+                </div>
+                <div
+                  title={tier.description || audienceLabel}
+                  className="mt-1 text-[11px] font-medium text-stone-500 truncate max-w-full"
+                >
+                  {audienceLabel}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Feature Rows */}
+        <div className="relative z-10 divide-y divide-stone-200/75">
+          {comparisonRows.map((row) => {
+            const isRowHovered = hoveredRowKey === row.key;
+            return (
+              <div
+                key={row.key}
+                onMouseEnter={() => setHoveredRowKey(row.key)}
+                className={`grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] items-center ${
+                  isRowHovered ? 'bg-stone-50/60' : ''
+                }`}
+              >
+                <div className="py-4 px-6 flex items-center gap-3.5 min-w-0">
+                  <FeatureRowIconSvg
+                    iconKey={row.key}
+                    isHovered={isRowHovered}
+                  />
+                  <span
+                    className={`text-sm font-semibold leading-snug ${
+                      isRowHovered ? 'text-slate-950' : 'text-stone-700'
+                    }`}
+                  >
+                    {row.label}
+                  </span>
+                </div>
+
+                {tiers.map((tier, colIdx) => {
+                  const isActive = activeDesktopTierId === tier.id;
+                  return (
+                    <div
+                      key={`${row.key}-${tier.id}`}
+                      onMouseEnter={() => setHoveredTierId(tier.id)}
+                      className="py-4 px-3 flex items-center justify-center"
+                    >
+                      {renderCellGraphic(row, colIdx, tier, isActive)}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Footer Direct Selection CTA Row (Preserved at Bottom) */}
+        <div className="relative z-10 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] border-t border-stone-200 bg-stone-50/45 items-center">
+          <div className="py-4 px-6 text-xs text-stone-500 leading-relaxed">
+            เริ่มเล่นฟรีได้ทันที หรือเลือกแพ็กเกจเพื่อรับรหัสคูปองเปิดสิทธิ์โฮสต์
+          </div>
+
+          {tiers.map((tier) => {
+            const coreId = normalizeCoreTierId(tier.id);
+            const isFree = coreId === 'plus';
+            const isRecommended = coreId === 'ultra' || Boolean(tier.highlight);
+            const isActive = activeDesktopTierId === tier.id;
+
+            return (
+              <div
+                key={`cta-${tier.id}`}
+                onMouseEnter={() => setHoveredTierId(tier.id)}
+                className="py-4 px-3 flex items-center justify-center"
+              >
+                <motion.button
+                  type="button"
+                  onClick={() => onSelectTier(tier)}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                    isRecommended
+                      ? 'bg-amber-800 text-white hover:bg-amber-900'
+                      : isFree
+                      ? 'bg-white text-slate-900 border border-stone-300 hover:bg-stone-100'
+                      : isActive
+                      ? 'bg-slate-900 text-white hover:bg-slate-800'
+                      : 'bg-slate-900/90 text-white hover:bg-slate-900'
+                  }`}
+                >
+                  <span>{getTierCtaLabel(coreId, tier.name)}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </motion.button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Mobile & Compact Tablet Two-Tier Side-by-Side SVG Comparator (< lg) */}
+      <div className="lg:hidden p-4 sm:p-5 space-y-5">
+        <div className="grid grid-cols-2 gap-3">
+          {/* Slot A Selector */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold">
+              เทียบแพ็กเกจซ้าย
+            </span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-xl">
+              {tiers.map((tier) => {
+                const selected = mobileLeftTier?.id === tier.id;
+                return (
+                  <button
+                    key={`m-left-${tier.id}`}
+                    type="button"
+                    onClick={() => handlePickMobileLeft(tier.id)}
+                    className={`min-h-[38px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      selected
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-stone-600'
+                    }`}
+                  >
+                    {tier.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Slot B Selector */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-mono uppercase tracking-wider text-amber-800 font-semibold">
+              เทียบแพ็กเกจขวา
+            </span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-amber-50/90 border border-amber-200/70 rounded-xl">
+              {tiers.map((tier) => {
+                const selected = mobileRightTier?.id === tier.id;
+                return (
+                  <button
+                    key={`m-right-${tier.id}`}
+                    type="button"
+                    onClick={() => handlePickMobileRight(tier.id)}
+                    className={`min-h-[38px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      selected
+                        ? 'bg-amber-800 text-white'
+                        : 'text-amber-900/75'
+                    }`}
+                  >
+                    {tier.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {mobileLeftTier && mobileRightTier && (
+          <motion.div
+            key={`${mobileLeftTier.id}-${mobileRightTier.id}`}
+            initial={prefersReducedMotion ? false : { opacity: 0.4, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.24, ease: LANDING_EASE }}
+            className="border border-stone-200 rounded-xl overflow-hidden divide-y divide-stone-200/75"
+          >
+            {/* Mobile Side-by-Side Header Crests */}
+            <div className="grid grid-cols-2 bg-stone-50/70 divide-x divide-stone-200/80">
+              {[mobileLeftTier, mobileRightTier].map((tier, idx) => {
+                const coreId = normalizeCoreTierId(tier.id);
+                const isRecommended =
+                  coreId === 'ultra' || Boolean(tier.highlight);
+                return (
+                  <div
+                    key={`m-head-${tier.id}-${idx}`}
+                    className={`p-4 text-center ${
+                      idx === 1 ? 'bg-[#FAF5EB]/90' : ''
+                    }`}
+                  >
+                    <TierCrestSvg
+                      tierId={coreId}
+                      isActive={idx === 1}
+                      isRecommended={isRecommended}
+                    />
+                    <div className="text-sm font-extrabold text-slate-900 mt-2">
+                      {tier.name}
+                    </div>
+                    <div className="text-xs font-mono tabular-nums text-slate-800 font-bold mt-0.5">
+                      {tier.priceLabel}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-amber-800 font-semibold mt-0.5">
+                      {computePerPersonCostLabel(tier)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Mobile Stacked Feature Cards with 2-Column SVG Comparison */}
+            {comparisonRows.map((row) => {
+              const leftIdx = tiers.findIndex((t) => t.id === mobileLeftTier.id);
+              const rightIdx = tiers.findIndex(
+                (t) => t.id === mobileRightTier.id
+              );
+
+              return (
+                <div key={`m-row-${row.key}`} className="bg-white">
+                  <div className="px-3.5 py-2.5 bg-stone-50/60 border-b border-stone-100 flex items-center gap-2.5">
+                    <FeatureRowIconSvg iconKey={row.key} isHovered={false} />
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 leading-snug">
+                      {row.label}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 divide-x divide-stone-200/70">
+                    <div className="py-3.5 px-2 flex items-center justify-center">
+                      {leftIdx >= 0 &&
+                        renderCellGraphic(row, leftIdx, mobileLeftTier, false)}
+                    </div>
+                    <div className="py-3.5 px-2 flex items-center justify-center bg-[#FAF5EB]/45">
+                      {rightIdx >= 0 &&
+                        renderCellGraphic(row, rightIdx, mobileRightTier, true)}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Mobile Action Pair */}
+            <div className="grid grid-cols-2 gap-2.5 p-3 bg-stone-50/70">
+              {[mobileLeftTier, mobileRightTier].map((tier, idx) => {
+                const coreId = normalizeCoreTierId(tier.id);
+                const isFree = coreId === 'plus';
+                return (
+                  <button
+                    key={`m-cta-${tier.id}-${idx}`}
+                    type="button"
+                    onClick={() => onSelectTier(tier)}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      idx === 1 && !isFree
+                        ? 'bg-amber-800 text-white hover:bg-amber-900'
+                        : isFree
+                        ? 'bg-white text-slate-900 border border-stone-300 hover:bg-stone-100'
+                        : 'bg-slate-900 text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{getTierCtaLabel(coreId, tier.name)}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </div>
+    </ScrollReveal>
+  );
+};

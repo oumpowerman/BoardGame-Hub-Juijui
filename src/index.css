@@ -8,6 +8,12 @@
     --font-mono: 'JetBrains Mono', monospace;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
   body {
     font-family: var(--font-sans);
     letter-spacing: 0.01em;
@@ -23,15 +29,10 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Slim Custom Scrollbars for Desktop */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(245, 158, 11, 0.4) transparent;
-  }
-
+  /* Ultra-slim 3px Warm Cafe Scrollbar for Chromium & Safari */
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 3px;
+    height: 3px;
   }
 
   ::-webkit-scrollbar-track {
@@ -39,12 +40,37 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background-color: rgba(245, 158, 11, 0.35);
+    background-color: rgba(115, 78, 51, 0.16);
     border-radius: 9999px;
   }
 
+  html.is-scrolling ::-webkit-scrollbar-thumb,
+  html.is-scrolling::-webkit-scrollbar-thumb {
+    background-color: rgba(115, 78, 51, 0.52);
+  }
+
   ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(245, 158, 11, 0.6);
+    background-color: rgba(100, 64, 38, 0.68);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: rgba(82, 50, 28, 0.82);
+  }
+
+  /* Firefox-only fallback so Chromium never overrides 3px ::-webkit-scrollbar */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(115, 78, 51, 0.42) transparent;
+    }
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 
   /* Completely remove scrollbars on mobile devices across the entire system */
@@ -63,4 +89,3 @@
     }
   }
 }
-

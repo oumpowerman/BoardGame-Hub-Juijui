@@ -1,0 +1,252 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Dices } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { BOARD_GAMES } from '../../data/seedData';
+import { PlayableGameSlug } from '../../config/gameSlugs';
+import { CommercialConfigDoc } from '../../firebase/commercialService';
+import {
+  CorePackageTierId,
+  getMinimumUnlockTierForGame,
+  normalizeCoreTierId,
+} from '../../utils/packageEntitlement';
+import { GameCategoryId } from '../../types/boardgame';
+import { CountUpNumber, ScrollReveal } from './LandingMotionPrimitives';
+import {
+  CoverflowViewportTier,
+  EnrichedLandingGame,
+} from './LandingGameCoverflowCard';
+import { LandingGenreCoverflowDeck } from './LandingGenreCoverflowDeck';
+
+interface LandingGamesGalleryProps {
+  config: CommercialConfigDoc;
+  onStartFree: () => void;
+  onSelectPaidTier: (tierId: Exclude<CorePackageTierId, 'plus'>) => void;
+}
+
+type GenreId = Exclude<GameCategoryId, 'all'>;
+
+interface GenreSectionDef {
+  id: GenreId;
+  title: string;
+}
+
+interface GenreRangeMeta {
+  id: GenreId;
+  title: string;
+  startIndex: number;
+  count: number;
+}
+
+const GENRE_SECTION_DEFS: GenreSectionDef[] = [
+  { id: 'bluffing', title: 'บลัฟฟ์' },
+  { id: 'social-deduction', title: 'สืบสวน' },
+  { id: 'party', title: 'ปาร์ตี้' },
+  { id: 'strategy', title: 'กลยุทธ์' },
+];
+
+function detectViewportTier(): CoverflowViewportTier {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'desktop';
+  if (window.matchMedia('(max-width: 639px)').matches) return 'mobile';
+  if (window.matchMedia('(max-width: 1023px)').matches) return 'tablet';
+  return 'desktop';
+}
+
+export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
+  config,
+  onStartFree,
+  onSelectPaidTier,
+}) => {
+  const [viewportTier, setViewportTier] = useState<CoverflowViewportTier>(
+    detectViewportTier
+  );
+  const [activeIndex, setActiveIndex] = useState(0);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mqMobile = window.matchMedia('(max-width: 639px)');
+    const mqTablet = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setViewportTier(detectViewportTier());
+    sync();
+    mqMobile.addEventListener('change', sync);
+    mqTablet.addEventListener('change', sync);
+    return () => {
+      mqMobile.removeEventListener('change', sync);
+      mqTablet.removeEventListener('change', sync);
+    };
+  }, []);
+
+  const enrichedGames: EnrichedLandingGame[] = useMemo(() => {
+    return BOARD_GAMES.map((game) => {
+      const minTier = getMinimumUnlockTierForGame(
+        game.slug as PlayableGameSlug,
+        config
+      );
+      const minTierId = minTier ? normalizeCoreTierId(minTier.id) : 'plus';
+      return {
+        game,
+        minTierId,
+        minTierName: minTier ? minTier.name : 'Plus',
+      };
+    });
+  }, [config]);
+
+  const { orderedGames, genreRanges } = useMemo(() => {
+    const flat: EnrichedLandingGame[] = [];
+    const ranges: GenreRangeMeta[] = [];
+
+    for (const def of GENRE_SECTION_DEFS) {
+      const bucket = enrichedGames.filter(
+        (item) => item.game.categoryId === def.id
+      );
+      if (bucket.length === 0) continue;
+      ranges.push({
+        id: def.id,
+        title: def.title,
+        startIndex: flat.length,
+        count: bucket.length,
+      });
+      flat.push(...bucket);
+    }
+
+    return { orderedGames: flat, genreRanges: ranges };
+  }, [enrichedGames]);
+
+  useEffect(() => {
+    if (orderedGames.length > 0 && activeIndex >= orderedGames.length) {
+      setActiveIndex(0);
+    }
+  }, [activeIndex, orderedGames.length]);
+
+  const safeIndex =
+    orderedGames.length > 0
+      ? Math.max(0, Math.min(orderedGames.length - 1, activeIndex))
+      : 0;
+  const activeGenreId = orderedGames[safeIndex]?.game.categoryId as
+    | GenreId
+    | undefined;
+  const activeGenreMeta =
+    genreRanges.find((r) => r.id === activeGenreId) ?? genreRanges[0];
+
+  const handleSelectGenreTab = (genreId: GenreId) => {
+    const targetRange = genreRanges.find((r) => r.id === genreId);
+    if (!targetRange) return;
+    setActiveIndex(targetRange.startIndex);
+  };
+
+  return (
+    <section
+      id="games"
+      className="py-16 sm:py-24 border-t border-stone-200/80 scroll-mt-20"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Centered Header + Centered Auto-Syncing 4-Genre Tab Strip */}
+        <ScrollReveal
+          yOffset={18}
+          className="pointer-events-auto max-w-3xl mx-auto flex flex-col items-center text-center gap-6 mb-10 sm:mb-12 px-6 py-7 sm:px-10 rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_64px_20px_rgba(255,252,245,0.9)]"
+        >
+          <div className="max-w-2xl">
+            <p className="text-xs font-mono uppercase tracking-[0.14em] text-amber-800 font-semibold mb-2">
+              Game Library · {BOARD_GAMES.length} Playable Titles
+            </p>
+            <h2
+              className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              คลัง{' '}
+              <CountUpNumber
+                to={BOARD_GAMES.length}
+                durationMs={750}
+                className="font-mono text-amber-800"
+              />{' '}
+              บอร์ดเกมภาษาไทย พร้อมเล่นสดทั้งวง
+            </h2>
+            <p className="text-stone-600 text-sm sm:text-base mt-3 leading-relaxed">
+              เลื่อนดูการ์ด 3 มิติต่อเนื่องครบทุกแนวเกม หรือกดแท็บหมวดด้านบนเพื่อข้ามไปหมวดที่ชอบได้ทันที
+            </p>
+          </div>
+
+          {/* Centered Single-Row 4-Genre Tab Bar (Auto-Synced with Active Coverflow Card) */}
+          <div className="w-full flex justify-center">
+            <div
+              role="tablist"
+              aria-label="เลือกแนวบอร์ดเกม"
+              className="inline-flex items-center gap-1.5 overflow-x-auto max-w-full p-1.5 rounded-xl bg-stone-100/95 border border-stone-200/80"
+            >
+              {genreRanges.map((sec) => {
+                const selected = activeGenreMeta?.id === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => handleSelectGenreTab(sec.id)}
+                    className={`relative px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] ${
+                      selected
+                        ? 'text-slate-900'
+                        : 'text-stone-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {selected &&
+                      (prefersReducedMotion ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-white border border-stone-200/90 shadow-xs"
+                        />
+                      ) : (
+                        <motion.span
+                          layoutId="landing-games-genre-tab-active"
+                          transition={{
+                            type: 'spring',
+                            stiffness: 420,
+                            damping: 34,
+                          }}
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-lg bg-white border border-stone-200/90 shadow-xs"
+                        />
+                      ))}
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <span>{sec.title}</span>
+                      <span
+                        className={`font-mono tabular-nums text-xs ${
+                          selected ? 'text-amber-800' : 'text-stone-400'
+                        }`}
+                      >
+                        {sec.count}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </ScrollReveal>
+
+        {/* Unified Circular 3D Coverflow Stage */}
+        <div className="pointer-events-auto">
+          {orderedGames.length === 0 ? (
+            <div className="py-12 px-6 bg-white border border-stone-200 rounded-2xl text-center space-y-2">
+              <Dices className="w-8 h-8 text-stone-400 mx-auto" />
+              <p className="text-sm font-semibold text-slate-800">
+                ไม่พบบอร์ดเกมในคลัง
+              </p>
+            </div>
+          ) : (
+            <LandingGenreCoverflowDeck
+              games={orderedGames}
+              activeIndex={safeIndex}
+              onChangeIndex={setActiveIndex}
+              activeGenreTitle={activeGenreMeta?.title || ''}
+              activeGenreStartIndex={activeGenreMeta?.startIndex ?? 0}
+              activeGenreCount={activeGenreMeta?.count ?? orderedGames.length}
+              viewportTier={viewportTier}
+              onStartFree={onStartFree}
+              onSelectPaidTier={onSelectPaidTier}
+            />
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};

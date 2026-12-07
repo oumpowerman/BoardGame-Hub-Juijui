@@ -1,4 +1,4 @@
-import { doc, runTransaction, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, runTransaction, updateDoc, writeBatch } from '../../../services/roomPersistenceBridge';
 import {
   db,
   ensureAuthUser,

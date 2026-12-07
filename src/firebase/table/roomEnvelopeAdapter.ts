@@ -1,4 +1,4 @@
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc } from '../../services/roomPersistenceBridge';
 import { db } from '../config';
 import { FirestoreRoom } from './types';
 

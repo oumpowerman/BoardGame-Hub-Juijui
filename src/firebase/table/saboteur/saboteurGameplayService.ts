@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDocs, runTransaction } from '../../../services/roomPersistenceBridge';
 import { db, ensureAuthUser } from '../../config';
 import { FirestorePlayer, FirestoreRoom } from '../types';
 import { buildRoomActivityTimestamps } from '../roomHelpers';

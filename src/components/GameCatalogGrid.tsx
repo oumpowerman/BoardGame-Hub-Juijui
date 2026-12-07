@@ -35,6 +35,8 @@ interface GameCatalogGridProps {
   onEnterGame: (slug: PlayableGameSlug) => void;
   onOpenGameSubForum: (gameSlug: BoardGame['slug']) => void;
   onResetFilter: () => void;
+  lockedGamesMap?: Partial<Record<PlayableGameSlug, { requiredTierName: string }>>;
+  onLockedGameClick?: (slug: PlayableGameSlug, requiredTierName: string) => void;
 }
 
 export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
@@ -43,6 +45,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   onEnterGame,
   onOpenGameSubForum,
   onResetFilter,
+  lockedGamesMap,
+  onLockedGameClick,
 }) => {
   const [viewMode, setViewMode] = useState<CatalogViewMode>(getInitialViewMode);
   const [columnCount, setColumnCount] = useState<CatalogColumnCount>(
@@ -338,6 +342,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
               onQuickOpenRules={() => handleQuickOpenRules(game.id)}
               onEnterGame={onEnterGame}
               onOpenGameSubForum={onOpenGameSubForum}
+              lockedInfo={plugin ? lockedGamesMap?.[plugin.slug] || null : null}
+              onLockedGameClick={onLockedGameClick}
             />
           );
         })}

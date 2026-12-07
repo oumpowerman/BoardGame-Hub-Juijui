@@ -36,6 +36,10 @@ import { BaseModal } from '../BaseModal';
 import { SaboteurMineBoard } from './SaboteurMineBoard';
 import { SaboteurTileSvg } from './SaboteurTileSvg';
 import { SaboteurHandGrid } from './SaboteurHandGrid';
+import {
+  SaboteurCinematicCutscenes,
+  SaboteurDwarfMissionCardBox,
+} from './SaboteurFamilyAndCutscenes';
 
 export interface PrivateRevealInfo {
   kind: 'map' | 'inspect' | 'swap_hats';
@@ -86,6 +90,9 @@ export const SaboteurMobileController: React.FC<
     null
   );
   const [isFullMapOpen, setIsFullMapOpen] = useState<boolean>(false);
+  const [cardOnlyMode, setCardOnlyMode] = useState<boolean>(
+    Boolean(room.sabIpadConnected)
+  );
   const [privateReveal, setPrivateReveal] = useState<PrivateRevealInfo | null>(
     null
   );
@@ -262,7 +269,19 @@ export const SaboteurMobileController: React.FC<
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCardOnlyMode((v) => !v)}
+            className={`px-2.5 py-1 rounded-xl border text-[11px] font-black cursor-pointer whitespace-nowrap ${
+              cardOnlyMode
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-stone-800 hover:bg-stone-700 text-amber-200 border-stone-700'
+            }`}
+            title="ซ่อนแผนที่ย่อบนมือถือเมื่อดูแผนที่เหมืองจากจอ iPad กลางโต๊ะ"
+          >
+            {cardOnlyMode ? '🃏 โหมดเฉพาะไพ่' : '🗺️ แสดงแผนที่ย่อ'}
+          </button>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-black tabular-nums">
             <Coins className="w-3.5 h-3.5" />
             {myGold}
@@ -369,60 +388,65 @@ export const SaboteurMobileController: React.FC<
         </div>
       )}
 
-      {/* Interactive Mine Map Section */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-black text-amber-300">
-            {isSelectedPath && !discardMode
-              ? isBlockedFromPath
-                ? 'คุณวางอุโมงค์ไม่ได้ (ติดกรงหรืออุปกรณ์พัง)'
-                : `แตะช่องสีทองบนแผนที่เพื่อวาง (${validPathCoords.length} จุด)`
-              : isRockfallTargeting
-              ? 'แตะช่องอุโมงค์สีส้มเพื่อทิ้งหินถล่ม!'
-              : isMapTargeting
-              ? 'แตะการ์ดเป้าหมาย (?) เพื่อแอบส่อง!'
-              : room.sabIpadConnected
-              ? 'แผนที่เหมือง (ซิงก์ตรงกับจอกลาง iPad)'
-              : 'กระดานเหมือง 9 × 5'}
-          </div>
+      {/* Interactive Mine Map Section (Auto-expands when placing a path/rockfall/map card, or when not in Card-Only Mode) */}
+      {(!cardOnlyMode ||
+        (isSelectedPath && !discardMode) ||
+        isRockfallTargeting ||
+        isMapTargeting) && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-black text-amber-300">
+              {isSelectedPath && !discardMode
+                ? isBlockedFromPath
+                  ? 'คุณวางอุโมงค์ไม่ได้ (ติดกรงหรืออุปกรณ์พัง)'
+                  : `แตะช่องสีทองบนแผนที่เพื่อวาง (${validPathCoords.length} จุด)`
+                : isRockfallTargeting
+                ? 'แตะช่องอุโมงค์สีส้มเพื่อทิ้งหินถล่ม!'
+                : isMapTargeting
+                ? 'แตะการ์ดเป้าหมาย (?) เพื่อแอบส่อง!'
+                : room.sabIpadConnected
+                ? 'แผนที่เหมือง (ซิงก์ตรงกับจอกลาง iPad)'
+                : 'กระดานเหมือง 9 × 5'}
+            </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isSelectedPath && !discardMode && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isSelectedPath && !discardMode && (
+                <button
+                  type="button"
+                  onClick={() => setRotated((r) => !r)}
+                  className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  หมุน 180°
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setRotated((r) => !r)}
-                className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setIsFullMapOpen(true)}
+                className="h-9 px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                title="ขยายแผนที่เต็มจอ"
+                aria-label="ขยายแผนที่เต็มจอ"
               >
-                <RotateCw className="w-3.5 h-3.5" />
-                หมุน 180°
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">ขยาย</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setIsFullMapOpen(true)}
-              className="h-9 px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              title="ขยายแผนที่เต็มจอ"
-              aria-label="ขยายแผนที่เต็มจอ"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">ขยาย</span>
-            </button>
+            </div>
           </div>
-        </div>
 
-        <SaboteurMineBoard
-          board={board}
-          validPlacementCoords={validPathCoords}
-          selectableRockfallMode={isRockfallTargeting}
-          selectableGoalMapMode={isMapTargeting}
-          highlightCoord={room.sabLastEvent?.highlightCoord}
-          privatePeekedGoals={myPlayer?.sabPeekedGoals}
-          onSelectEmptyCoord={handlePlaceTile}
-          onSelectRockfallCoord={handleRockfallCoord}
-          onSelectGoalSlot={handleMapGoalSlot}
-          sizeMode="mobile"
-        />
-      </div>
+          <SaboteurMineBoard
+            board={board}
+            validPlacementCoords={validPathCoords}
+            selectableRockfallMode={isRockfallTargeting}
+            selectableGoalMapMode={isMapTargeting}
+            highlightCoord={room.sabLastEvent?.highlightCoord}
+            privatePeekedGoals={myPlayer?.sabPeekedGoals}
+            onSelectEmptyCoord={handlePlaceTile}
+            onSelectRockfallCoord={handleRockfallCoord}
+            onSelectGoalSlot={handleMapGoalSlot}
+            sizeMode="mobile"
+          />
+        </div>
+      )}
 
       {/* Contextual Action Tray when Action Card is Selected */}
       {isMyTurn && !discardMode && isSelectedAction && selectedDef && (
@@ -645,7 +669,7 @@ export const SaboteurMobileController: React.FC<
         </div>
       )}
 
-      {/* Player Hand Grid (Tap to select on turn · Hold any card to inspect rules) */}
+      {/* Player Fan-Deck Hand (Tap to select on turn · Hold any card to inspect rules) */}
       <SaboteurHandGrid
         hand={hand}
         isMyTurn={isMyTurn}
@@ -657,6 +681,7 @@ export const SaboteurMobileController: React.FC<
         discardSelectedIds={discardSelectedIds}
         rotated={rotated}
         onCardTap={handleCardTap}
+        onToggleRotate={() => setRotated((r) => !r)}
         onToggleDiscardMode={() => {
           if (discardMode) {
             clearSelection();
@@ -668,6 +693,12 @@ export const SaboteurMobileController: React.FC<
           }
         }}
       />
+
+      {/* Family Activity 2: Hilarious Dwarven Interrogation & Roleplay Mission Card */}
+      <SaboteurDwarfMissionCardBox compact />
+
+      {/* Suspenseful Framer Motion Cutscenes */}
+      <SaboteurCinematicCutscenes room={room} />
 
       {/* Fullscreen Zoomed Mine Board Modal (for precise tap placement on small phones) */}
       <BaseModal

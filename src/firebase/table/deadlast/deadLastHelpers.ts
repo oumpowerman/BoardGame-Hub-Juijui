@@ -3,7 +3,7 @@ import {
   collection,
   doc,
   getDocs,
-} from 'firebase/firestore';
+} from '../../../services/roomPersistenceBridge';
 import { db } from '../../config';
 import { FirestorePlayer } from '../types';
 import { buildRoomActivityTimestamps } from '../roomHelpers';

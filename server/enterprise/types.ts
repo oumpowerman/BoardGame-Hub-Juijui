@@ -1,0 +1,396 @@
+import { PLAYABLE_GAME_SLUGS } from '../../src/config/gameSlugs.ts';
+import {
+  DEFAULT_HOW_TO_PLAY_CARDS,
+  HowToPlayMediaCard,
+} from '../../src/utils/howToPlayMedia.ts';
+
+export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
+export const COMMERCIAL_CONFIG_ID = 'commercial_config';
+export const LANDING_MEDIA_CONFIG_ID = 'landing_how_to_play_media';
+
+export type CorePackageTierId = 'plus' | 'pro' | 'ultra' | 'enterprise';
+
+export type CommercialPackageTier =
+  | CorePackageTierId
+  | 'free_4'
+  | 'starter_4'
+  | 'party_8'
+  | 'vip_12'
+  | 'custom'
+  | 'super_admin';
+
+export interface CommercialPackageTierOption {
+  id: string;
+  name: string;
+  maxSeats: number;
+  priceLabel: string;
+  badgeText?: string;
+  description: string;
+  allowedGames: string[];
+  allowAllGames?: boolean;
+  highlight?: boolean;
+}
+
+export interface EnterpriseCommercialConfig {
+  id: string;
+  baseMaxSeats: number;
+  enforceGlobalQuota: boolean;
+  excludeIpadFromQuota: boolean;
+  activeSeatUids: string[];
+  activeSeatNames: Record<string, string>;
+  activeSeatCount?: number;
+  leaderUid: string;
+  adminEmails: string[];
+  gateHeadline: string;
+  announcement: string;
+  contactLine: string;
+  contactUrl?: string;
+  promptPayInfo: string;
+  promptPayTarget?: string;
+  promptPayAccountName?: string;
+  slipOkEnabled?: boolean;
+  packageTiers: CommercialPackageTierOption[];
+  howToPlayCards?: HowToPlayMediaCard[];
+  updatedAt: string;
+  hasPinConfigured?: boolean;
+  pinManagedByEnv?: boolean;
+}
+
+export interface ActiveSeatHolderItem {
+  seatNumber: number;
+  uid: string;
+  accountName: string;
+  isLeader: boolean;
+  claimedAt: string;
+}
+
+export interface EnterpriseLicensePackage {
+  code: string;
+  label: string;
+  tier: CommercialPackageTier;
+  maxSeats: number;
+  isActive: boolean;
+  activeMemberUids: string[];
+  activeMemberNames: Record<string, string>;
+  leaderUid: string;
+  expiresAt: string | null;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EnterpriseUserProfile {
+  uid: string;
+  accountName: string;
+  accountNameLower?: string;
+  friendCode?: string;
+  friends?: string[];
+  hasPin?: boolean;
+  email?: string;
+  avatarUrl?: string;
+  elo: number;
+  matchesPlayed: number;
+  wins: number;
+  favoriteGame?: string;
+  packageTier?: CommercialPackageTier;
+  licenseCode?: string | null;
+  isSuperAdmin?: boolean;
+  isBanned?: boolean;
+  banReason?: string;
+  lastSeenAt?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface EnterpriseFriendRequest {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromFriendCode: string;
+  toUid: string;
+  toName: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+export interface EnterpriseRoomInvite {
+  id: string;
+  roomId: string;
+  roomCode: string;
+  roomName: string;
+  fromUid: string;
+  fromName: string;
+  toUid: string;
+  createdAt: string;
+}
+
+export interface EnterpriseLeaderboardEntry {
+  id: string;
+  playerName: string;
+  overallElo: number;
+  matchesPlayed: number;
+  wins: number;
+  winRate: number;
+  favoriteGame: string;
+  updatedAt: string;
+}
+
+export type AuditActionType =
+  | 'QUOTA_UPDATED'
+  | 'PACKAGES_UPDATED'
+  | 'SEAT_CLAIMED'
+  | 'SEAT_RELEASED'
+  | 'LEADER_CHANGED'
+  | 'LICENSE_UPSERTED'
+  | 'LICENSE_DELETED'
+  | 'LICENSE_REDEEMED'
+  | 'USER_UPDATED'
+  | 'USER_BANNED'
+  | 'USER_UNBANNED'
+  | 'STOREFRONT_UPDATED'
+  | 'ADMIN_AUTH'
+  | 'ROOM_CREATED'
+  | 'ROOM_DELETED'
+  | 'FIRESTORE_MIGRATED'
+  | 'SLIP_VERIFIED';
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  actionType: AuditActionType;
+  targetType: string;
+  targetId: string;
+  summaryTh: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface LobbyRoomHeader {
+  id: string;
+  roomCode: string;
+  roomName: string;
+  gameId: string;
+  hostId: string;
+  hostName: string;
+  status: string;
+  playerCount: number;
+  maxPlayers: number;
+  ipadConnected: boolean;
+  speakerMode: 'ipad' | 'host';
+  lastActivityAt: string;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoomFullDocument {
+  id: string;
+  version: number;
+  room: Record<string, unknown>;
+  players: Record<string, Record<string, unknown>>;
+}
+
+export interface ActorContext {
+  uid: string;
+  email: string;
+  isSuperAdmin: boolean;
+}
+
+export const ALL_PLAYABLE_GAME_IDS: string[] = [...PLAYABLE_GAME_SLUGS];
+const VALID_GAME_SLUG_SET = new Set<string>(ALL_PLAYABLE_GAME_IDS);
+
+export const PLUS_DEFAULT_GAMES: string[] = [
+  'cheese-thief',
+  'insider',
+  'undercover',
+  'hues-cues',
+  'doraemon',
+];
+
+export const PRO_DEFAULT_GAMES: string[] = [
+  ...PLUS_DEFAULT_GAMES,
+  'detective-club',
+  'dying-message',
+  'saboteur',
+  'dead-last',
+];
+
+export const DEFAULT_PACKAGE_TIERS: CommercialPackageTierOption[] = [
+  {
+    id: 'plus',
+    name: 'Plus',
+    maxSeats: 4,
+    priceLabel: 'เริ่มต้น / ฟรี',
+    badgeText: '4 คน · เกมปาร์ตี้พื้นฐาน',
+    description:
+      'เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด 4 คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ',
+    allowedGames: [...PLUS_DEFAULT_GAMES],
+    allowAllGames: false,
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    maxSeats: 6,
+    priceLabel: '199 ฿ / เดือน',
+    badgeText: '6 คน · ปลดล็อกเกมเพิ่ม',
+    description:
+      'อัปเกรดวงเพื่อนสูงสุด 6 คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที',
+    allowedGames: [...PRO_DEFAULT_GAMES],
+    allowAllGames: false,
+    highlight: true,
+  },
+  {
+    id: 'ultra',
+    name: 'Ultra',
+    maxSeats: 10,
+    priceLabel: '399 ฿ / เดือน',
+    badgeText: '10 คน · ปลดล็อกครบทุกเกม',
+    description:
+      `จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด 10 คน ปลดล็อกครบทุก ${ALL_PLAYABLE_GAME_IDS.length} บอร์ดเกมในคลังครบทุกแนว`,
+    allowedGames: [...ALL_PLAYABLE_GAME_IDS],
+    allowAllGames: true,
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    maxSeats: 20,
+    priceLabel: '790 ฿ / เดือน',
+    badgeText: '20 คน · ร้านบอร์ดเกม & อีเวนต์',
+    description:
+      'รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด 20 คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ',
+    allowedGames: [...ALL_PLAYABLE_GAME_IDS],
+    allowAllGames: true,
+  },
+];
+
+export function normalizeCorePackageTier(raw?: string | null): CorePackageTierId {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'enterprise') return 'enterprise';
+  if (val === 'ultra' || val === 'vip_12' || val === 'cafe_12') return 'ultra';
+  if (val === 'pro' || val === 'party_8') return 'pro';
+  return 'plus';
+}
+
+export function sanitizePackageTiers(
+  rawTiers?: unknown
+): CommercialPackageTierOption[] {
+  const incomingList = Array.isArray(rawTiers)
+    ? (rawTiers as Array<Record<string, unknown>>)
+    : [];
+
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const item of incomingList) {
+    if (!item || typeof item !== 'object') continue;
+    const rawId = String(item.id || '').trim().toLowerCase();
+    if (!rawId) continue;
+    // Only reuse explicitly migrated 4-tier IDs so old 3-tier defaults cleanly upgrade
+    if (
+      rawId === 'plus' ||
+      rawId === 'pro' ||
+      rawId === 'ultra' ||
+      rawId === 'enterprise'
+    ) {
+      byId.set(rawId, item);
+    }
+  }
+
+  return DEFAULT_PACKAGE_TIERS.map((def) => {
+    const src = byId.get(def.id);
+    if (!src) {
+      return { ...def, allowedGames: [...def.allowedGames] };
+    }
+
+    const allowAllGames =
+      typeof src.allowAllGames === 'boolean'
+        ? src.allowAllGames
+        : Boolean(def.allowAllGames);
+
+    const sanitizedGames = allowAllGames
+      ? [...ALL_PLAYABLE_GAME_IDS]
+      : Array.isArray(src.allowedGames)
+      ? Array.from(
+          new Set(
+            src.allowedGames
+              .map((g) => String(g).trim())
+              .filter((g) => VALID_GAME_SLUG_SET.has(g))
+          )
+        )
+      : [...def.allowedGames];
+
+    const parsedSeats = Number(src.maxSeats);
+    const maxSeats = Number.isFinite(parsedSeats)
+      ? Math.max(1, Math.min(100000, Math.round(parsedSeats)))
+      : def.maxSeats;
+
+    return {
+      id: def.id,
+      name: String(src.name || def.name).trim().slice(0, 60) || def.name,
+      maxSeats,
+      priceLabel: String(src.priceLabel ?? def.priceLabel).trim().slice(0, 80),
+      badgeText: String(src.badgeText ?? def.badgeText ?? '').trim().slice(0, 80),
+      description: String(src.description ?? def.description).trim().slice(0, 280),
+      allowedGames: sanitizedGames,
+      allowAllGames,
+      highlight:
+        typeof src.highlight === 'boolean' ? src.highlight : Boolean(def.highlight),
+    };
+  });
+}
+
+export function isGameAllowedInTier(
+  tier: CommercialPackageTierOption,
+  gameId: string
+): boolean {
+  if (tier.allowAllGames) return true;
+  return tier.allowedGames.includes(gameId);
+}
+
+export function buildDefaultCommercialConfig(): EnterpriseCommercialConfig {
+  return {
+    id: COMMERCIAL_CONFIG_ID,
+    baseMaxSeats: 4,
+    enforceGlobalQuota: true,
+    excludeIpadFromQuota: true,
+    activeSeatUids: [],
+    activeSeatNames: {},
+    leaderUid: '',
+    adminEmails: [PRIMARY_SUPER_ADMIN_EMAIL],
+    gateHeadline: 'โควตาที่นั่งแพ็กเกจเต็มแล้ว',
+    announcement:
+      'แพ็กเกจ Plus รองรับ 4 คนพร้อมกัน หากต้องการเพิ่มที่นั่งเป็น 6–20 คนและปลดล็อกเกมเพิ่มเติม สามารถกรอกรหัสคูปองแพ็กเกจ Pro / Ultra / Enterprise ได้ทันที',
+    contactLine: '@tabletopnexus',
+    contactUrl: 'https://line.me',
+    promptPayInfo:
+      'พร้อมเพย์ 08X-XXX-XXXX (แจ้งสลิปทาง LINE เพื่อรับรหัส License Key ทันที)',
+    promptPayTarget: '',
+    promptPayAccountName: '',
+    slipOkEnabled: false,
+    packageTiers: DEFAULT_PACKAGE_TIERS.map((t) => ({
+      ...t,
+      allowedGames: [...t.allowedGames],
+    })),
+    howToPlayCards: DEFAULT_HOW_TO_PLAY_CARDS.map((c) => ({ ...c })),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function normalizeEmail(email?: string | null): string {
+  return (email || '').trim().toLowerCase();
+}
+
+export function normalizeLicenseCode(raw?: string | null): string {
+  return (raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+}

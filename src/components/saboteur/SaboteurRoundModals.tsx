@@ -15,6 +15,10 @@ import {
 import { BaseModal } from '../BaseModal';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { SABOTEUR_ROLES, SabRoleId } from '../../data/saboteurCards';
+import {
+  SaboteurGoldSplitAndPenaltyCard,
+  getSaboteurDwarfFamilyTitle,
+} from './SaboteurFamilyAndCutscenes';
 
 interface SaboteurRoleDealViewProps {
   room: FirestoreRoom;
@@ -184,6 +188,15 @@ export const SaboteurRoundEndView: React.FC<SaboteurRoundEndViewProps> = ({
         )}
       </div>
 
+      {/* Family Activity 3: 3D Gold Nugget Ceremony & Cute Family Penalty Spinner */}
+      <SaboteurGoldSplitAndPenaltyCard
+        winnerSummaryTh={summary?.winnerSummaryTh || 'พิธีแบ่งก้อนทองคำประจำรอบ'}
+        totalGoldAwarded={Object.values(summary?.roundGoldAwards || {}).reduce(
+          (acc, v) => acc + v,
+          0
+        )}
+      />
+
       {/* Pending Theft Resolution Step */}
       {pendingTheftIds.length > 0 && (
         <div className="p-4 rounded-2xl bg-amber-950/70 border-2 border-amber-400 space-y-3">
@@ -271,11 +284,16 @@ export const SaboteurRoundEndView: React.FC<SaboteurRoundEndViewProps> = ({
                     </span>
                   )}
                 </div>
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black ${roleMeta.badgeColor}`}
-                >
-                  {roleMeta.emoji} {roleMeta.nameTh}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black ${roleMeta.badgeColor}`}
+                  >
+                    {roleMeta.emoji} {roleMeta.nameTh}
+                  </span>
+                  <span className="text-[11px] font-bold text-amber-300">
+                    {getSaboteurDwarfFamilyTitle(p, gained, false)}
+                  </span>
+                </div>
               </div>
 
               <div className="text-right tabular-nums shrink-0">
@@ -375,9 +393,18 @@ export const SaboteurGameOverView: React.FC<SaboteurGameOverViewProps> = ({
                 <span className="w-7 h-7 rounded-xl bg-stone-800 flex items-center justify-center text-xs font-black text-amber-300 tabular-nums shrink-0">
                   {idx === 0 ? <Crown className="w-4 h-4 text-amber-400" /> : `#${idx + 1}`}
                 </span>
-                <span className="text-sm font-bold text-white truncate">
-                  {p.name}
-                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {p.name}
+                  </div>
+                  <div className="text-[11px] font-bold text-amber-300 truncate">
+                    {getSaboteurDwarfFamilyTitle(
+                      p,
+                      p.sabLastRoundGold ?? 0,
+                      isChamp && topGold > 0
+                    )}
+                  </div>
+                </div>
               </div>
               <span className="flex items-center gap-1 text-base font-black text-amber-400 tabular-nums shrink-0">
                 <Coins className="w-4 h-4" />
@@ -387,6 +414,11 @@ export const SaboteurGameOverView: React.FC<SaboteurGameOverViewProps> = ({
           );
         })}
       </div>
+
+      <SaboteurGoldSplitAndPenaltyCard
+        winnerSummaryTh={`แชมป์เหมืองทองคำ: ${champions.map((c) => c.name).join(' & ')} (${topGold} ทอง)`}
+        totalGoldAwarded={topGold}
+      />
 
       {isHost ? (
         <button

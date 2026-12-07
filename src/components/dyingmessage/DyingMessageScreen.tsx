@@ -288,19 +288,11 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
         onOpenFriendModal={onOpenFriendModal}
         onActiveRoomChange={onActiveRoomChange}
         onIpadBoardModeChange={onIpadBoardModeChange}
-        renderIpadBoardView={({ room, isHost, isLoading, runAction }) => (
-          <div className="min-h-dvh bg-[#FFFDF9] text-slate-800 px-3 sm:px-6 py-6">
-            <div className="max-w-[1200px] mx-auto w-full">
-              {renderCentralBoard(
-                room,
-                isHost,
-                isLoading,
-                runAction,
-                () => setIsBoardShareModalOpen(true)
-              )}
-            </div>
-          </div>
-        )}
+        renderIpadBoardView={({ room, isHost, isLoading, runAction }) =>
+          renderCentralBoard(room, isHost, isLoading, runAction, () =>
+            setIsBoardShareModalOpen(true)
+          )
+        }
         renderActiveRoomContent={({
           room,
           isHost,

@@ -114,6 +114,7 @@ export function setCustomClientUid(uid: string): void {
 export async function signInWithGooglePopup(): Promise<{
   uid: string;
   displayName: string | null;
+  email: string | null;
 }> {
   const provider = new GoogleAuthProvider();
   const cred = await signInWithPopup(auth, provider);
@@ -121,6 +122,7 @@ export async function signInWithGooglePopup(): Promise<{
   return {
     uid: cred.user.uid,
     displayName: cred.user.displayName,
+    email: cred.user.email,
   };
 }
 

@@ -29,6 +29,8 @@ import {
   GM_VOICE_NAME,
   GM_VOICE_STYLE_DEFAULT,
 } from './src/data/gmVoiceManifest';
+import { createEnterpriseRouter } from './server/enterprise/enterpriseRouter.ts';
+import { enterpriseWsHub } from './server/enterprise/wsHub.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,10 +79,12 @@ function saveStore(store: ServerStore) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '8mb' }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server });
+  enterpriseWsHub.attach(wss);
+  app.use('/api/enterprise', createEnterpriseRouter());
 
   const store = loadStore();
 

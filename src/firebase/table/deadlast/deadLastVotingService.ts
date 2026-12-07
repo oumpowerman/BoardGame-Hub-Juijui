@@ -1,4 +1,4 @@
-import { doc, runTransaction } from 'firebase/firestore';
+import { doc, runTransaction } from '../../../services/roomPersistenceBridge';
 import {
   db,
   ensureAuthUser,

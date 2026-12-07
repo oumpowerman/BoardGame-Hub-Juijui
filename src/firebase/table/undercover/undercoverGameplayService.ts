@@ -4,7 +4,7 @@ import {
   getDoc,
   getDocs,
   updateDoc,
-} from 'firebase/firestore';
+} from '../../../services/roomPersistenceBridge';
 import {
   db,
   ensureAuthUser,

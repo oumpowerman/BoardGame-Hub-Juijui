@@ -8,10 +8,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { BOARD_GAMES } from './data/seedData';
 import {
   BoardGame,
-  ForumThread,
   PlayerRankingEntry,
-  ServerWsEvent,
-  ThreadTag,
 } from './types/boardgame';
 import { ActiveSection, Navbar } from './components/Navbar';
 import { GameCatalogGrid } from './components/GameCatalogGrid';
@@ -20,11 +17,16 @@ import { LeaderboardSection } from './components/LeaderboardSection';
 import { DatabaseSchemaView } from './components/DatabaseSchemaView';
 import { MinimalFooter } from './components/layout/MinimalFooter';
 import { AuthAccountScreen } from './components/auth/AuthAccountScreen';
+import { LandingPageScreen } from './components/landing/LandingPageScreen';
 import { FriendManagerModal } from './components/friends/FriendManagerModal';
 import {
   GameSceneTransition,
   TransitionGameVariant,
 } from './components/transitions/GameSceneTransition';
+import {
+  CafeRouteCurtain,
+  useCafeRouteTransition,
+} from './components/transitions/CafeRouteCurtain';
 import {
   GAME_REGISTRY_BY_SLUG,
   PlayableGameSlug,
@@ -64,11 +66,57 @@ import {
   getActiveRoomSession,
   clearActiveRoomSession,
 } from './utils/activeRoomPersistence';
+import {
+  CommercialConfigDoc,
+  LicensePackageDoc,
+  buildDefaultCommercialConfig,
+  claimActiveSeatIfAvailable,
+  computeSeatQuotaStatus,
+  isSuperAdminUser,
+  listenToCommercialConfig,
+  listenToLicensePackage,
+  redeemLicenseKeyForUser,
+  syncUserProfileToEnterprise,
+} from './firebase/commercialService';
+import { clearInMemoryEnterpriseToken } from './services/enterpriseAuthSession';
+import { SeatQuotaGateScreen } from './components/admin/SeatQuotaGateScreen';
+import {
+  LockedGameUpgradeContext,
+  PackageSeatManagerModal,
+} from './components/admin/PackageSeatManagerModal';
+import { SuperAdminDashboardScreen } from './components/admin/SuperAdminDashboardScreen';
+import {
+  buildLockedGamesMap,
+  getMinimumUnlockTierForGame,
+  getTierDisplayLabel,
+  isGameUnlockedForUser,
+} from './utils/packageEntitlement';
+import { useCommunityThreads } from './hooks/useCommunityThreads';
 
 export default function App() {
   // 1. Auth & Account Setup Gate State
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const [guestView, setGuestView] = useState<'landing' | 'auth'>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('addFriend')) return 'auth';
+    }
+    return 'landing';
+  });
+  const [pendingCouponCode, setPendingCouponCode] = useState<string | null>(null);
+  const { curtainState, triggerTransition: triggerCafeTransition } =
+    useCafeRouteTransition();
+
+  // 1.5 Commercial Seat Quota & Super Admin State
+  const [commercialConfig, setCommercialConfig] = useState<CommercialConfigDoc>(
+    () => buildDefaultCommercialConfig()
+  );
+  const [userLicenseDoc, setUserLicenseDoc] =
+    useState<LicensePackageDoc | null>(null);
+  const [isSeatModalOpen, setIsSeatModalOpen] = useState<boolean>(false);
+  const [lockedGameContext, setLockedGameContext] =
+    useState<LockedGameUpgradeContext | null>(null);
 
   // 2. Navigation & Scene Transition State
   const [activeSection, setActiveSection] = useState<ActiveSection>('catalog');
@@ -104,12 +152,9 @@ export default function App() {
     return new URLSearchParams(window.location.search).get('mode') === 'board';
   });
 
-  // 4. Live Rooms, Leaderboard & Community Threads
+  // 4. Live Rooms & Leaderboard
   const [firestoreRooms, setFirestoreRooms] = useState<FirestoreRoom[]>([]);
   const [leaderboard, setLeaderboard] = useState<PlayerRankingEntry[]>([]);
-  const [threads, setThreads] = useState<ForumThread[]>([]);
-  const [, setOnlineClientsCount] = useState<number>(1);
-  const [, setWsConnected] = useState<boolean>(true);
 
   // Notification banner
   const [liveBanner, setLiveBanner] = useState<string | null>(null);
@@ -190,24 +235,9 @@ export default function App() {
         setFriends(friendProfiles);
       }
     });
-
-    const unsubIncoming = listenToIncomingFriendRequests(
-      currentUser.uid,
-      (reqs) => {
-        setIncomingFriendRequests(reqs);
-      }
-    );
-
-    const unsubOutgoing = listenToOutgoingFriendRequests(
-      currentUser.uid,
-      (reqs) => {
-        setOutgoingFriendRequests(reqs);
-      }
-    );
-
-    const unsubInvites = listenToRoomInvites(currentUser.uid, (invites) => {
-      setRoomInvites(invites);
-    });
+    const unsubIncoming = listenToIncomingFriendRequests(currentUser.uid, setIncomingFriendRequests);
+    const unsubOutgoing = listenToOutgoingFriendRequests(currentUser.uid, setOutgoingFriendRequests);
+    const unsubInvites = listenToRoomInvites(currentUser.uid, setRoomInvites);
 
     return () => {
       unsubProfile();
@@ -226,129 +256,67 @@ export default function App() {
 
     params.delete('addFriend');
     const cleanSearch = params.toString();
-    const newUrl = `${window.location.pathname}${
-      cleanSearch ? `?${cleanSearch}` : ''
-    }${window.location.hash}`;
+    const newUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
     window.history.replaceState({}, '', newUrl);
 
     addInstantMutualFriendByCodeOrUid(currentUser, addFriendCode.trim())
       .then((addedFriend) => {
-        showLiveNotification(
-          `🎉 เพิ่ม "${addedFriend.accountName}" เป็นเพื่อนผ่าน QR/ลิงก์ด่วนเรียบร้อยแล้ว!`
-        );
+        showLiveNotification(`🎉 เพิ่ม "${addedFriend.accountName}" เป็นเพื่อนผ่าน QR/ลิงก์ด่วนเรียบร้อยแล้ว!`);
       })
-      .catch(() => {
-        // Ignore if self or already added
-      });
+      .catch(() => {});
   }, [currentUser?.uid]);
 
   const isInsideActiveRoom = Boolean(activeCheeseRoom) || isIpadBoardActive;
 
-  // Listen to Active Rooms (Automatically paused while inside an active room or on iPad Central Boards to avoid cross-room read fan-out)
   useEffect(() => {
     if (!currentUser || isInsideActiveRoom) return;
-    const unsubRooms = listenToActiveRooms((liveRooms) => {
-      setFirestoreRooms(liveRooms);
-    });
-    return () => {
-      unsubRooms();
-    };
+    return listenToActiveRooms(setFirestoreRooms);
   }, [currentUser?.uid, isInsideActiveRoom]);
 
-  // Listen to Player Leaderboard (Paused while inside an active room or on iPad Central Boards to conserve Firestore quota)
   useEffect(() => {
     if (!currentUser || isInsideActiveRoom) return;
-    const unsubLeaderboard = listenToLeaderboard((entries) => {
+    return listenToLeaderboard((entries) => {
       setLeaderboard(entries.map(mapLeaderboardEntryToRanking));
     });
-
-    return () => {
-      unsubLeaderboard();
-    };
   }, [currentUser?.uid, isInsideActiveRoom]);
 
-  // Real-time connection for presence count & community threads
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-    let isUnmounted = false;
+  const currentUserEntryForForum: PlayerRankingEntry =
+    (currentUser &&
+      leaderboard.find((e) => e.id === currentUser.uid)) ||
+    buildDefaultUserRankingEntry(
+      currentUser?.uid || 'guest',
+      currentUser?.accountName || 'Player'
+    );
 
-    const connectWebSocket = () => {
-      if (isUnmounted) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}`;
-
-      try {
-        ws = new WebSocket(wsUrl);
-        ws.onopen = () => {
-          if (!isUnmounted) setWsConnected(true);
-        };
-        ws.onmessage = (event) => {
-          try {
-            const parsed = JSON.parse(event.data) as ServerWsEvent;
-            if (parsed.type === 'init:state') {
-              setOnlineClientsCount(parsed.payload.onlineClients);
-              if (Array.isArray(parsed.payload.threads)) {
-                setThreads(parsed.payload.threads);
-              }
-            } else if (parsed.type === 'presence:count') {
-              setOnlineClientsCount(parsed.payload.onlineClients);
-            } else if (parsed.type === 'thread:created') {
-              setThreads((prev) =>
-                prev.some((t) => t.id === parsed.payload.id)
-                  ? prev
-                  : [parsed.payload, ...prev]
-              );
-            } else if (parsed.type === 'thread:liked') {
-              setThreads((prev) =>
-                prev.map((t) =>
-                  t.id === parsed.payload.threadId
-                    ? { ...t, likes: parsed.payload.likes }
-                    : t
-                )
-              );
-            } else if (parsed.type === 'comment:created') {
-              setThreads((prev) =>
-                prev.map((t) => {
-                  if (t.id !== parsed.payload.threadId) return t;
-                  if (
-                    t.comments.some((c) => c.id === parsed.payload.comment.id)
-                  )
-                    return t;
-                  return {
-                    ...t,
-                    comments: [...t.comments, parsed.payload.comment],
-                  };
-                })
-              );
-            }
-          } catch {
-            // Ignore malformed socket message
-          }
-        };
-        ws.onclose = () => {
-          if (!isUnmounted) {
-            setWsConnected(false);
-            reconnectTimer = window.setTimeout(connectWebSocket, 3000);
-          }
-        };
-      } catch {
-        // Fallback if WebSocket unavailable
-      }
-    };
-
-    connectWebSocket();
-    return () => {
-      isUnmounted = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (ws) ws.close();
-    };
-  }, []);
+  const {
+    threads,
+    handleCreateThread,
+    handleAddComment,
+    handleLikeThread,
+  } = useCommunityThreads({
+    authorName: currentUser?.accountName || 'Player',
+    authorRankTitle: currentUserEntryForForum.rankTitle,
+    authorElo: currentUserEntryForForum.overallElo,
+  });
 
   // Unified Registry-Driven Game Launcher with Matching Scene Transition
   const handleEnterGame = (slug: PlayableGameSlug, roomCode?: string) => {
     const plugin = GAME_REGISTRY_BY_SLUG[slug];
     if (!plugin) return;
+
+    // Host entitlement gate: direct entry without a friend's roomCode requires tier unlock
+    if (!roomCode && currentUser) {
+      const adminFlag = isSuperAdminUser(currentUser, commercialConfig);
+      if (!isGameUnlockedForUser(slug, currentUser, commercialConfig, adminFlag)) {
+        const minTier = getMinimumUnlockTierForGame(slug, commercialConfig);
+        setLockedGameContext({
+          gameTitle: plugin.navTitle,
+          requiredTierName: minTier ? minTier.name : 'Pro',
+        });
+        setIsSeatModalOpen(true);
+        return;
+      }
+    }
 
     if (transitionTimerRef.current) {
       window.clearTimeout(transitionTimerRef.current);
@@ -460,10 +428,14 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    clearInMemoryEnterpriseToken();
     await signOutAccount();
-    setIsIpadBoardActive(false);
-    setCurrentUser(null);
-    setActiveSection('catalog');
+    triggerCafeTransition(() => {
+      setIsIpadBoardActive(false);
+      setCurrentUser(null);
+      setGuestView('landing');
+      setActiveSection('catalog');
+    }, 'backward');
   };
 
   const handleInviteFriendToActiveRoom = async (friend: UserProfile) => {
@@ -484,115 +456,126 @@ export default function App() {
     return counts;
   }, [firestoreRooms]);
 
+  // Listen to Commercial Seat Quota Config & User's License Package in real time
+  useEffect(() => {
+    const unsubConfig = listenToCommercialConfig(setCommercialConfig);
+    return () => unsubConfig();
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.licenseKey) {
+      setUserLicenseDoc(null);
+      return;
+    }
+    const unsubLic = listenToLicensePackage(currentUser.licenseKey, setUserLicenseDoc);
+    return () => unsubLic();
+  }, [currentUser?.licenseKey]);
+
+  // Sync user profile to Enterprise PostgreSQL & atomically claim active seat
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    void syncUserProfileToEnterprise(currentUser)
+      .then(() => claimActiveSeatIfAvailable(currentUser, commercialConfig, userLicenseDoc))
+      .catch(() => {});
+  }, [currentUser?.uid, currentUser?.licenseKey, commercialConfig.baseMaxSeats]);
+
+  let renderedScreen: React.ReactNode;
+
   if (isCheckingAuth) {
-    return (
+    renderedScreen = (
       <div className="min-h-screen flex items-center justify-center bg-[#FDFBF7] text-slate-600 text-sm font-semibold">
         กำลังตรวจสอบสถานะบัญชีของคุณ...
       </div>
     );
-  }
+  } else if (!currentUser) {
+    // STEP 1 GATE: Public Landing Page -> Login & Set Account Name
+    renderedScreen =
+      guestView === 'landing' ? (
+        <LandingPageScreen
+          config={commercialConfig}
+          onEnterAuth={() => {
+            triggerCafeTransition(() => setGuestView('auth'), 'forward');
+          }}
+          onSubmitCouponAndLogin={(couponCode) => {
+            triggerCafeTransition(() => {
+              setPendingCouponCode(couponCode);
+              setGuestView('auth');
+            }, 'forward');
+          }}
+        />
+      ) : (
+        <AuthAccountScreen
+          onBackToLanding={() => {
+            triggerCafeTransition(() => setGuestView('landing'), 'backward');
+          }}
+          pendingCouponCode={pendingCouponCode}
+          onLoginSuccess={(profile) => {
+            const queuedCode = pendingCouponCode;
+            triggerCafeTransition(() => {
+              setCurrentUser(profile);
+              setActiveSection(
+                isSuperAdminUser(profile, commercialConfig)
+                  ? 'admin-dashboard'
+                  : 'catalog'
+              );
+              if (queuedCode) {
+                setPendingCouponCode(null);
+                void redeemLicenseKeyForUser(profile, queuedCode)
+                  .then(({ license, updatedUser }) => {
+                    setCurrentUser(updatedUser);
+                    setUserLicenseDoc(license);
+                    showLiveNotification(
+                      `เปิดใช้งานคูปอง ${license.packageName || queuedCode} สำเร็จแล้ว`
+                    );
+                  })
+                  .catch((err) => {
+                    showLiveNotification(
+                      err instanceof Error
+                        ? `ไม่สามารถใช้คูปอง ${queuedCode}: ${err.message}`
+                        : `ไม่สามารถใช้คูปอง ${queuedCode} ได้ กรุณาตรวจสอบรหัสอีกครั้ง`
+                    );
+                  });
+              }
+            }, 'forward');
+          }}
+        />
+      );
+  } else {
+    const isSuperAdmin = isSuperAdminUser(currentUser, commercialConfig);
+    const quotaStatus = computeSeatQuotaStatus(currentUser, commercialConfig, userLicenseDoc);
 
-  // STEP 1 GATE: Everyone must Login & Set Account Name first
-  if (!currentUser) {
-    return (
-      <AuthAccountScreen
-        onLoginSuccess={(profile) => {
-          setCurrentUser(profile);
-          setActiveSection('catalog');
-        }}
-      />
-    );
-  }
+    // STEP 2 GATE (Option B): Block the 5th account when the 4-seat quota is full
+    if (!quotaStatus.allowed && !isSuperAdmin) {
+      renderedScreen = (
+        <SeatQuotaGateScreen
+          currentUser={currentUser}
+          config={commercialConfig}
+          quotaStatus={quotaStatus}
+          onUserUpdated={setCurrentUser}
+          onRecheckQuota={async () => {
+            await claimActiveSeatIfAvailable(currentUser);
+          }}
+          onSignOut={handleSignOut}
+        />
+      );
+    } else {
+      const currentUserEntry = currentUserEntryForForum;
 
-  const currentUserEntry: PlayerRankingEntry =
-    leaderboard.find((e) => e.id === currentUser.uid) ||
-    buildDefaultUserRankingEntry(currentUser.uid, currentUser.accountName);
+      const handleOpenGameSubForum = (slug: BoardGame['slug']) => {
+        setForumGameFilter(slug);
+        setActiveSection('sub-forums');
+      };
 
-  const handleOpenGameSubForum = (slug: BoardGame['slug']) => {
-    setForumGameFilter(slug);
-    setActiveSection('sub-forums');
-  };
+      const activeGamePlugin = getPluginBySection(activeSection);
+      const lockedGamesMap = buildLockedGamesMap(
+        currentUser,
+        commercialConfig,
+        isSuperAdmin
+      );
+      const seatQuotaLabel = `${getTierDisplayLabel(currentUser.packageTier)} · ${quotaStatus.currentSeats}/${quotaStatus.maxSeats}`;
 
-  const handleCreateThread = async (payload: {
-    gameId: BoardGame['slug'];
-    gameTitleTh: string;
-    tag: Exclude<ThreadTag, 'ทั้งหมด'>;
-    title: string;
-    content: string;
-  }) => {
-    try {
-      const res = await fetch('/api/threads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...payload,
-          authorName: currentUser.accountName,
-          authorRankTitle: currentUserEntry.rankTitle,
-          authorElo: currentUserEntry.overallElo,
-        }),
-      });
-      if (res.ok) {
-        const created = (await res.json()) as ForumThread;
-        setThreads((prev) =>
-          prev.some((t) => t.id === created.id) ? prev : [created, ...prev]
-        );
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleAddComment = async (threadId: string, content: string) => {
-    try {
-      const res = await fetch(`/api/threads/${threadId}/comments`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content,
-          authorName: currentUser.accountName,
-          authorRankTitle: currentUserEntry.rankTitle,
-          authorElo: currentUserEntry.overallElo,
-        }),
-      });
-      if (res.ok) {
-        const comment = await res.json();
-        setThreads((prev) =>
-          prev.map((t) => {
-            if (t.id !== threadId) return t;
-            if (t.comments.some((c) => c.id === comment.id)) return t;
-            return { ...t, comments: [...t.comments, comment] };
-          })
-        );
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const handleLikeThread = async (threadId: string) => {
-    try {
-      const res = await fetch(`/api/threads/${threadId}/like`, {
-        method: 'POST',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setThreads((prev) =>
-          prev.map((t) => (t.id === threadId ? { ...t, likes: data.likes } : t))
-        );
-      }
-    } catch {
-      // Ignore error
-    }
-  };
-
-  const activeGamePlugin = getPluginBySection(activeSection);
-
-  return (
-    <div
-      id="top"
-      className="min-h-screen flex flex-col bg-amber-50/40 text-slate-800 w-full max-w-full overflow-x-hidden"
-    >
-      {/* Top-Level Persistent Scene Transition */}
+      renderedScreen = (
+    <div id="top" className="min-h-screen flex flex-col bg-amber-50/40 text-slate-800 w-full max-w-full overflow-x-hidden">
       <GameSceneTransition
         isVisible={sceneTransition.isVisible}
         direction={sceneTransition.direction}
@@ -607,12 +590,8 @@ export default function App() {
               <div className="w-16 h-16 rounded-3xl bg-amber-100 border border-amber-300 flex items-center justify-center text-3xl animate-pulse shadow-xs">
                 {activeGamePlugin.emoji}
               </div>
-              <div className="text-base font-extrabold text-slate-800">
-                กำลังจัดโต๊ะ {activeGamePlugin.navTitle}...
-              </div>
-              <p className="text-xs text-slate-500">
-                กำลังโหลดชุดการ์ดและอุปกรณ์ของห้องเกมสด
-              </p>
+              <div className="text-base font-extrabold text-slate-800">กำลังจัดโต๊ะ {activeGamePlugin.navTitle}...</div>
+              <p className="text-xs text-slate-500">กำลังโหลดชุดการ์ดและอุปกรณ์ของห้องเกมสด</p>
             </div>
           }
         >
@@ -625,16 +604,13 @@ export default function App() {
               roomInvites,
               rooms: firestoreRooms,
               initialRoomCode,
-              onBackToCatalog: () =>
-                handleExitGameToSection('catalog', activeGamePlugin.slug),
+              onBackToCatalog: () => handleExitGameToSection('catalog', activeGamePlugin.slug),
               onOpenFriendModal: () => setIsFriendModalOpen(true),
               onActiveRoomChange: setActiveCheeseRoom,
               onIpadBoardModeChange: setIsIpadBoardActive,
               onInviteFriendToRoom: async (room, friend) => {
                 await sendRoomInviteToFriend(room, currentUser, friend.uid);
-                showLiveNotification(
-                  `ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`
-                );
+                showLiveNotification(`ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`);
               },
             });
             return <LazyGameScreen {...screenProps} />;
@@ -642,7 +618,6 @@ export default function App() {
         </Suspense>
       ) : (
         <>
-          {/* Top Bar */}
           <Navbar
             activeSection={activeSection}
             onSelectSection={(sec) => {
@@ -655,14 +630,20 @@ export default function App() {
             }}
             onEnterGame={(slug) => handleEnterGame(slug)}
             onOpenFriendModal={() => setIsFriendModalOpen(true)}
+            onOpenSeatModal={() => {
+              setLockedGameContext(null);
+              setIsSeatModalOpen(true);
+            }}
             onSignOut={handleSignOut}
             currentUser={currentUser}
             friendsCount={friends.length}
             pendingRequestsCount={incomingFriendRequests.length}
             liveRoomCountsByGame={liveRoomCountsByGame}
+            isSuperAdmin={isSuperAdmin}
+            seatQuotaLabel={seatQuotaLabel}
+            lockedGamesMap={lockedGamesMap}
           />
 
-          {/* Live Notification Toast */}
           {liveBanner && (
             <div
               role="status"
@@ -673,7 +654,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Main Content Container with Smooth Tab Transitions */}
           <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-8">
             <AnimatePresence mode="wait">
               <motion.div
@@ -684,7 +664,6 @@ export default function App() {
                 transition={{ duration: 0.24, ease: 'easeOut' }}
                 className="space-y-10"
               >
-                {/* View 1: Board Game Catalog */}
                 {activeSection === 'catalog' && (
                   <GameCatalogGrid
                     games={BOARD_GAMES}
@@ -692,10 +671,18 @@ export default function App() {
                     onEnterGame={(slug) => handleEnterGame(slug)}
                     onOpenGameSubForum={handleOpenGameSubForum}
                     onResetFilter={() => {}}
+                    lockedGamesMap={lockedGamesMap}
+                    onLockedGameClick={(slug, requiredTierName) => {
+                      const plugin = GAME_REGISTRY_BY_SLUG[slug];
+                      setLockedGameContext({
+                        gameTitle: plugin?.navTitle || slug,
+                        requiredTierName,
+                      });
+                      setIsSeatModalOpen(true);
+                    }}
                   />
                 )}
 
-                {/* View 2: Per-Game Sub-Forums */}
                 {activeSection === 'sub-forums' && (
                   <GameSubForum
                     threads={threads}
@@ -711,30 +698,32 @@ export default function App() {
                   />
                 )}
 
-                {/* View 3: Player Leaderboard Rankings */}
                 {activeSection === 'leaderboard' && (
                   <LeaderboardSection
                     leaderboard={leaderboard}
                     games={BOARD_GAMES}
                     currentUid={currentUser.uid}
                     onPlayGameForRank={(gameSlug) => {
-                      const targetSlug: PlayableGameSlug = isPlayableGameSlug(
-                        gameSlug
-                      )
-                        ? gameSlug
-                        : 'cheese-thief';
+                      const targetSlug: PlayableGameSlug = isPlayableGameSlug(gameSlug) ? gameSlug : 'cheese-thief';
                       handleEnterGame(targetSlug);
                     }}
                   />
                 )}
 
-                {/* View 4: Game System & Data Architecture */}
                 {activeSection === 'architecture' && <DatabaseSchemaView />}
+
+                {activeSection === 'admin-dashboard' && isSuperAdmin && (
+                  <SuperAdminDashboardScreen
+                    currentUser={currentUser}
+                    config={commercialConfig}
+                    activeRooms={firestoreRooms}
+                    onBackToCatalog={() => setActiveSection('catalog')}
+                  />
+                )}
               </motion.div>
             </AnimatePresence>
           </main>
 
-          {/* Minimal Light Pastel 2-Row Footer */}
           <MinimalFooter
             activeSection={activeSection}
             friendsCount={friends.length}
@@ -744,7 +733,6 @@ export default function App() {
         </>
       )}
 
-      {/* Friend Manager Modal */}
       <FriendManagerModal
         isOpen={isFriendModalOpen}
         onClose={() => setIsFriendModalOpen(false)}
@@ -756,6 +744,30 @@ export default function App() {
         activeRoomCode={activeCheeseRoom?.roomCode}
         onInviteFriendToActiveRoom={handleInviteFriendToActiveRoom}
       />
+
+      <PackageSeatManagerModal
+        isOpen={isSeatModalOpen}
+        onClose={() => {
+          setIsSeatModalOpen(false);
+          setLockedGameContext(null);
+        }}
+        currentUser={currentUser}
+        config={commercialConfig}
+        quotaStatus={quotaStatus}
+        isSuperAdmin={isSuperAdmin}
+        onUserUpdated={setCurrentUser}
+        onOpenAdminDashboard={() => setActiveSection('admin-dashboard')}
+        lockedGameContext={lockedGameContext}
+      />
     </div>
+      );
+    }
+  }
+
+  return (
+    <>
+      <CafeRouteCurtain state={curtainState} />
+      {renderedScreen}
+    </>
   );
 }

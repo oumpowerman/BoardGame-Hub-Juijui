@@ -1,29 +1,33 @@
 import React, { useState } from 'react';
 import {
-  Tablet,
+  ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
-  Sparkles,
-  CheckCircle2,
   FlaskConical,
   Gavel,
   RotateCcw,
-  ArrowRight,
+  Tablet,
 } from 'lucide-react';
-import {
-  FirestoreRoom,
-  FirestorePlayer,
-} from '../../firebase/tableService';
+import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
   DYING_MESSAGE_ROLES,
   getDyingMessageCardById,
 } from '../../data/dyingMessageCards';
+import {
+  DyingMessageCinematicCutscenes,
+  DyingMessageDetectiveActingBox,
+  DyingMessageMedalAndPenaltyCard,
+  DyingMessageSirenHeartbeatBar,
+} from './DyingMessageFamilyAndCutscenes';
+import { DyingMessageSuspectVoteFanDeck } from './DyingMessageFanDeckHand';
 
 interface DyingMessageMinimalPhonePadProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   myPlayer: FirestorePlayer | undefined;
   isLoading: boolean;
+  onToggleCardOnlyMode?: () => void;
   onUseDoctorSkill: () => void;
   onStartVoting: () => void;
   onCastVote: (targetId: string) => void;
@@ -38,6 +42,7 @@ export const DyingMessageMinimalPhonePad: React.FC<
   players,
   myPlayer,
   isLoading,
+  onToggleCardOnlyMode,
   onUseDoctorSkill,
   onStartVoting,
   onCastVote,
@@ -48,8 +53,10 @@ export const DyingMessageMinimalPhonePad: React.FC<
 
   const isHost = myPlayer?.isHost;
   const isAlive = myPlayer?.dmIsAlive !== false;
-  const myRoleKey = (myPlayer?.role || 'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
-  const myRoleInfo = DYING_MESSAGE_ROLES[myRoleKey] || DYING_MESSAGE_ROLES.dm_civilian;
+  const myRoleKey = (myPlayer?.role ||
+    'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
+  const myRoleInfo =
+    DYING_MESSAGE_ROLES[myRoleKey] || DYING_MESSAGE_ROLES.dm_civilian;
 
   const isDoctor = myPlayer?.role === 'dm_doctor';
   const canUseDoctorSkill =
@@ -71,96 +78,87 @@ export const DyingMessageMinimalPhonePad: React.FC<
 
   return (
     <div className="max-w-md mx-auto space-y-4">
-      {/* 1. Primary Heads-Up Notice Card (No Duplicate Evidence Board!) */}
-      <div className="rounded-3xl bg-gradient-to-b from-sky-50 via-[#FFFDF9] to-amber-50/60 border-2 border-sky-200 p-6 text-center space-y-4 shadow-xs">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-sky-100 border border-sky-300 flex items-center justify-center text-sky-700">
-          <Tablet className="w-7 h-7" />
+      {/* 1. Primary Heads-Up Card-Only Controller Notice */}
+      <div className="rounded-3xl bg-gradient-to-b from-sky-50 via-[#FFFDF9] to-amber-50/60 border-2 border-sky-200 p-5 text-center space-y-3.5 shadow-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold">
+            <Tablet className="w-3.5 h-3.5" />
+            โหมดเฉพาะไพ่คู่จอ iPad
+          </span>
+
+          {onToggleCardOnlyMode && (
+            <button
+              type="button"
+              onClick={onToggleCardOnlyMode}
+              className="px-2.5 py-1 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 text-[11px] font-bold cursor-pointer"
+            >
+              🗺️ ดูแฟ้มหลักฐานบนมือถือ
+            </button>
+          )}
         </div>
 
-        <div className="space-y-1.5">
-          <span className="inline-block px-3 py-1 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-extrabold">
-            HEADS-UP MODE · เชื่อมจอ iPad กลางโต๊ะแล้ว
-          </span>
-          <h3 className="text-lg sm:text-xl font-black text-slate-900">
+        <div className="space-y-1">
+          <h3 className="text-lg font-black text-slate-900">
             {room.status === 'dm_day_discussion'
-              ? 'วางมือถือลง แล้วดูหลักฐานบนจอ iPad กลางโต๊ะ!'
+              ? 'ดูการ์ดหลักฐาน 3 ใบบนจอ iPad กลางโต๊ะ!'
               : room.status === 'dm_voting'
-              ? 'ถึงเวลาโหวตชี้ตัวฆาตกรในวง!'
+              ? 'เลือกชี้ตัวผู้ต้องสงสัยจากพัดไพ่ด้านล่าง!'
               : room.status === 'dm_round_verdict'
               ? 'ดูผลโหวตประจำรอบบนจอ iPad กลางโต๊ะ'
-              : 'คดีสิ้นสุดแล้ว! ดูเฉลยเบาะแสจริงบนจอ iPad'}
+              : 'คดีสิ้นสุดแล้ว! ดูเฉลยและรับเหรียญตรานักสืบ'}
           </h3>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <p className="text-xs text-slate-600 leading-relaxed">
             {!isAlive
-              ? '👻 คุณเป็นวิญญาณผู้ตายในคดีนี้ ห้ามพูดใบ้หรือส่งซิกเด็ดขาด นั่งชมเพื่อนๆ ถกเถียงกันได้เลย!'
-              : 'การ์ดเบาะแสมรณะและรายชื่อผู้ต้องสงสัยแสดงอยู่บนจอ iPad กลางโต๊ะแล้ว เงยหน้าสังเกตเสื้อผ้า ท่าทาง และพูดคุยจับพิรุธเพื่อนในวงได้เลย'}
+              ? '👻 คุณเป็นวิญญาณผู้ตายในคดีนี้ ห้ามพูดใบ้เด็ดขาด แต่ร่วมทำภารกิจสายตาวิญญาณด้านล่างได้!'
+              : 'เงยหน้าดูการ์ดเบาะแสมรณะบนจอ iPad และสังเกตเสื้อผ้า ท่าทาง หรืออวตารของเพื่อนในวงได้เลย'}
           </p>
         </div>
 
-        {/* 2. Convenience Action 1: Forensic Doctor Skill Button / Confirmation (Only if Doctor) */}
+        {/* Forensic Doctor Skill Button */}
         {canUseDoctorSkill && (
-          <div className="pt-2">
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={onUseDoctorSkill}
-              className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-sm shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
-            >
-              <FlaskConical className="w-4 h-4 shrink-0" />
-              <span>
-                {isLoading
-                  ? 'กำลังตัดหลักฐานปลอมบนจอ iPad...'
-                  : 'ใช้สกิลหมอชันสูตร: ตัดหลักฐานปลอมบน iPad 1 ใบ!'}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={onUseDoctorSkill}
+            className="w-full py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-extrabold text-sm shadow-sm cursor-pointer flex items-center justify-center gap-2"
+          >
+            <FlaskConical className="w-4 h-4 shrink-0" />
+            <span>
+              {isLoading
+                ? 'กำลังตัดหลักฐานปลอมบนจอ iPad...'
+                : 'ใช้สกิลหมอชันสูตร: ตัดหลักฐานปลอมบน iPad 1 ใบ!'}
+            </span>
+          </button>
         )}
 
-        {isDoctor && room.dmDoctorSkillUsed && room.status !== 'dm_game_over' && (
-          <div className="pt-2">
-            <div className="w-full py-3 px-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-extrabold flex items-center justify-center gap-2">
+        {isDoctor &&
+          room.dmDoctorSkillUsed &&
+          room.status !== 'dm_game_over' && (
+            <div className="w-full py-2.5 px-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-extrabold flex items-center justify-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
                 {doctorEliminatedCard && doctorEliminatedRound
-                  ? `ใช้สกิลหมอชันสูตรแล้ว (คืนที่ ${doctorEliminatedRound.roundNumber}): ตัดใบปลอม "${doctorEliminatedCard.titleTh}" บน iPad เรียบร้อย`
-                  : 'ใช้สกิลหมอชันสูตรแล้ว — ตัดการ์ดปลอมบนจอ iPad เรียบร้อย'}
+                  ? `ตัดใบปลอม "${doctorEliminatedCard.titleTh}" บน iPad เรียบร้อย`
+                  : 'ตัดการ์ดปลอมบนจอ iPad เรียบร้อย'}
               </span>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* 3. Convenience Action 2: Minimal Secret Vote Pad (Only during dm_voting for alive players) */}
+        {/* Fan-Deck Suspect Arrest Hand during dm_voting */}
         {room.status === 'dm_voting' && isAlive && (
-          <div className="pt-3 border-t border-sky-200/80 space-y-2.5 text-left">
-            <div className="text-xs font-extrabold text-slate-700 text-center">
-              ชี้ตัวโหวตสดๆ ที่โต๊ะ (กดตัดสินบน iPad) หรือแตะโหวตลับด้านล่าง:
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {aliveSuspects.map((suspect) => {
-                const isSelected = myPlayer?.voteTargetId === suspect.id;
-                return (
-                  <button
-                    key={suspect.id}
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => onCastVote(suspect.id)}
-                    className={`p-3 rounded-2xl border text-xs font-extrabold transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-rose-500 text-white border-rose-600 shadow-xs'
-                        : 'bg-white hover:bg-rose-50 text-slate-800 border-slate-200'
-                    }`}
-                  >
-                    <span className="truncate">{suspect.name}</span>
-                    {isSelected && <CheckCircle2 className="w-4 h-4 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="pt-2 border-t border-sky-200/80 space-y-3 text-left">
+            <DyingMessageSirenHeartbeatBar isVotingPhase compact />
+            <DyingMessageSuspectVoteFanDeck
+              suspects={aliveSuspects}
+              selectedTargetId={myPlayer?.voteTargetId}
+              isLoading={isLoading}
+              onCastVote={onCastVote}
+            />
           </div>
         )}
       </div>
 
-      {/* 4. Convenience Action 3: Tap or Hold to Peek Own Role / Secret Note */}
+      {/* 2. Tap to Peek Secret Role / Accomplice Info / Detective Result */}
       <div className="rounded-3xl bg-white border border-amber-200 p-4 space-y-3 shadow-2xs">
         <button
           type="button"
@@ -178,7 +176,7 @@ export const DyingMessageMinimalPhonePad: React.FC<
               <span>แตะเพื่อแอบดูบทบาท / ผลส่องส่วนตัว</span>
               {myPlayer?.role === 'dm_detective' &&
                 myPlayer.dmInspectedTargetName && (
-                  <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black animate-pulse">
+                  <span className="px-2 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black">
                     🕵️ ดูผลส่อง!
                   </span>
                 )}
@@ -201,14 +199,12 @@ export const DyingMessageMinimalPhonePad: React.FC<
             )}
             <p className="text-xs text-slate-700">{myRoleInfo.shortAbility}</p>
 
-            {/* Accomplice Secret Info: Who the Killer is */}
             {myPlayer?.role === 'dm_accomplice' && room.dmKillerName && (
               <div className="p-2.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-950 text-xs font-extrabold">
                 🗡️ ฆาตกรตัวจริงที่คุณต้องช่วยปั่นโหวตคือ: {room.dmKillerName}
               </div>
             )}
 
-            {/* Detective Secret Inspection Note */}
             {myPlayer?.role === 'dm_detective' &&
               myPlayer.dmInspectedTargetName && (
                 <div
@@ -228,7 +224,21 @@ export const DyingMessageMinimalPhonePad: React.FC<
         )}
       </div>
 
-      {/* 5. Minimal Host Remote Shortcut (Optional so Host can trigger from phone or iPad) */}
+      {/* 3. Family Activity 2: Hilarious Detective & Ghost Acting Mission Card */}
+      {room.status !== 'dm_game_over' && (
+        <DyingMessageDetectiveActingBox compact lightTheme />
+      )}
+
+      {/* 4. Family Activity 3 on Game Over: 3D Medal Ceremony & Penalty Spinner */}
+      {room.status === 'dm_game_over' && (
+        <DyingMessageMedalAndPenaltyCard
+          room={room}
+          players={players}
+          lightTheme
+        />
+      )}
+
+      {/* 5. Host Remote Shortcut */}
       {isHost && (
         <div className="flex justify-center pt-1">
           {room.status === 'dm_day_discussion' && (
@@ -266,6 +276,8 @@ export const DyingMessageMinimalPhonePad: React.FC<
           )}
         </div>
       )}
+
+      <DyingMessageCinematicCutscenes room={room} />
     </div>
   );
 };

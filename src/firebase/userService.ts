@@ -1,27 +1,41 @@
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  limit,
-  onSnapshot,
-  Unsubscribe,
-  arrayUnion,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './config';
+import type { Unsubscribe } from 'firebase/firestore';
+import { auth } from './config';
 import { recordFriendPlayedWith } from '../utils/friendSortUtils';
+import {
+  enterpriseFetch,
+  exchangeEnterpriseSession,
+  hasInMemoryEnterpriseToken,
+  setInMemoryEnterpriseToken,
+} from '../services/enterpriseAuthSession';
+import { enterpriseWsClient } from '../services/enterpriseWsClient';
+import {
+  mirrorAccountBackupToFirestore,
+  recoverAndAuthenticateLegacyFirestoreAccount,
+} from './legacyFirestoreAuthFallback';
 
 export interface UserProfile {
   uid: string;
   accountName: string;
   accountNameLower?: string;
+  hasPin?: boolean;
+  /** @deprecated Server no longer exposes raw PIN hashes; use hasPin instead. */
   pinHash?: string;
   avatarUrl?: string;
+  email?: string;
+  isSuperAdmin?: boolean;
+  licenseKey?: string;
+  packageTier?:
+    | 'plus'
+    | 'pro'
+    | 'ultra'
+    | 'enterprise'
+    | 'starter_4'
+    | 'party_8'
+    | 'vip_12'
+    | 'custom'
+    | 'super_admin';
+  customSeatLimit?: number;
+  isBanned?: boolean;
   friendCode: string;
   friends: string[];
   createdAt: string;
@@ -50,11 +64,50 @@ export interface RoomInviteDoc {
   createdAt: string;
 }
 
-function generateFriendCode(uid: string): string {
-  const clean = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-  const suffix = clean.slice(-4).padStart(4, '8');
-  const randomDigits = Math.floor(10 + Math.random() * 90);
-  return `CT${randomDigits}${suffix}`;
+interface ServerProfileDto {
+  uid: string;
+  accountName: string;
+  accountNameLower?: string;
+  hasPin?: boolean;
+  avatarUrl?: string;
+  email?: string;
+  isSuperAdmin?: boolean;
+  licenseCode?: string | null;
+  packageTier?: UserProfile['packageTier'];
+  isBanned?: boolean;
+  friendCode?: string;
+  friends?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+  lastSeenAt?: string;
+}
+
+interface SocialStateDto {
+  profile: ServerProfileDto | null;
+  incomingRequests: FriendRequestDoc[];
+  outgoingRequests: FriendRequestDoc[];
+  roomInvites: RoomInviteDoc[];
+}
+
+function mapServerProfile(dto: ServerProfileDto): UserProfile {
+  const now = new Date().toISOString();
+  return {
+    uid: dto.uid,
+    accountName: dto.accountName || 'ผู้เล่น',
+    accountNameLower:
+      dto.accountNameLower || (dto.accountName || '').trim().toLowerCase(),
+    hasPin: Boolean(dto.hasPin),
+    avatarUrl: dto.avatarUrl || undefined,
+    email: dto.email || undefined,
+    isSuperAdmin: Boolean(dto.isSuperAdmin),
+    licenseKey: dto.licenseCode || undefined,
+    packageTier: dto.packageTier || 'plus',
+    isBanned: Boolean(dto.isBanned),
+    friendCode: dto.friendCode || `CT00${dto.uid.slice(-4).toUpperCase()}`,
+    friends: Array.isArray(dto.friends) ? dto.friends : [],
+    createdAt: dto.createdAt || now,
+    updatedAt: dto.updatedAt || dto.lastSeenAt || now,
+  };
 }
 
 export function isValidFourDigitPin(pin: string): boolean {
@@ -74,7 +127,6 @@ export async function hashAccountPin(pin: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Fallback deterministic hash if SubtleCrypto is unavailable
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < salted.length; i++) {
@@ -89,274 +141,6 @@ export async function hashAccountPin(pin: string): Promise<string> {
     .padStart(8, '0')}`;
 }
 
-// Check if an account name is already used (case-insensitive) by another UID
-export async function isAccountNameTaken(
-  accountName: string,
-  excludeUid?: string
-): Promise<boolean> {
-  const clean = accountName.trim();
-  if (!clean) return false;
-  const lower = clean.toLowerCase();
-
-  try {
-    const [byLowerSnap, byExactSnap] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'users'),
-          where('accountNameLower', '==', lower),
-          limit(10)
-        )
-      ),
-      getDocs(
-        query(
-          collection(db, 'users'),
-          where('accountName', '==', clean),
-          limit(10)
-        )
-      ),
-    ]);
-
-    const directHits = [...byLowerSnap.docs, ...byExactSnap.docs];
-    if (
-      directHits.some((d) => {
-        const data = d.data() as UserProfile;
-        return data.uid !== excludeUid;
-      })
-    ) {
-      return true;
-    }
-
-    // Fallback check for legacy accounts created before accountNameLower existed
-    const legacySnap = await getDocs(query(collection(db, 'users'), limit(250)));
-    return legacySnap.docs.some((d) => {
-      const data = d.data() as UserProfile;
-      if (excludeUid && data.uid === excludeUid) return false;
-      return data.accountName.trim().toLowerCase() === lower;
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'users');
-  }
-}
-
-// 1. Get User Profile from Firestore
-export async function getUserProfile(uid: string): Promise<UserProfile | null> {
-  const path = `users/${uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as UserProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
-}
-
-// 2. Register or Update User Account Name (Enforces Unique Name + Optional 4-Digit PIN)
-export async function registerOrUpdateUserProfile(
-  uid: string,
-  accountName: string,
-  options?: { pin?: string; allowAutoSuffix?: boolean }
-): Promise<UserProfile> {
-  let cleanName = accountName.trim().slice(0, 50);
-  if (cleanName.length < 2) {
-    throw new Error('กรุณาตั้งชื่อ Account อย่างน้อย 2 ตัวอักษร');
-  }
-
-  const pinHash = options?.pin ? await hashAccountPin(options.pin) : undefined;
-  const userRef = doc(db, 'users', uid);
-  const path = `users/${uid}`;
-
-  try {
-    const existingSnap = await getDoc(userRef);
-
-    // Check duplicate name against other users
-    const taken = await isAccountNameTaken(cleanName, uid);
-    if (taken) {
-      if (options?.allowAutoSuffix) {
-        const suffix = uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4) || '99';
-        cleanName = `${cleanName.slice(0, 42)}_${suffix}`;
-        const suffixTaken = await isAccountNameTaken(cleanName, uid);
-        if (suffixTaken) {
-          cleanName = `${cleanName.slice(0, 38)}_${Date.now().toString().slice(-4)}`;
-        }
-      } else {
-        throw new Error(
-          `ชื่อบัญชี "${cleanName}" มีผู้ใช้งานแล้ว กรุณาใช้ชื่ออื่น หรือเข้าสู่ระบบด้วยบัญชีเดิมพร้อมรหัส PIN`
-        );
-      }
-    }
-
-    const now = new Date().toISOString();
-    const accountNameLower = cleanName.toLowerCase();
-
-    if (existingSnap.exists()) {
-      const existing = existingSnap.data() as UserProfile;
-      const updated: UserProfile = {
-        ...existing,
-        accountName: cleanName,
-        accountNameLower,
-        ...(pinHash ? { pinHash } : {}),
-        updatedAt: now,
-      };
-      await setDoc(userRef, updated);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('tabletop_player_name', cleanName);
-        localStorage.setItem('tabletop_account_logged_in', '1');
-      }
-      return updated;
-    }
-
-    const newProfile: UserProfile = {
-      uid,
-      accountName: cleanName,
-      accountNameLower,
-      ...(pinHash ? { pinHash } : {}),
-      friendCode: generateFriendCode(uid),
-      friends: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    await setDoc(userRef, newProfile);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('tabletop_player_name', cleanName);
-      localStorage.setItem('tabletop_account_logged_in', '1');
-    }
-    return newProfile;
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      (error.message.includes('มีผู้ใช้งานแล้ว') ||
-        error.message.includes('กรุณาตั้งชื่อ') ||
-        error.message.includes('รหัส PIN'))
-    ) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-// 2.5 Update or Set 4-Digit Account PIN
-export async function updateAccountPin(
-  uid: string,
-  newPin: string
-): Promise<UserProfile | null> {
-  const pinHash = await hashAccountPin(newPin);
-  const userRef = doc(db, 'users', uid);
-  const path = `users/${uid}`;
-
-  try {
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) return null;
-    const existing = snap.data() as UserProfile;
-    const now = new Date().toISOString();
-    const updated: UserProfile = {
-      ...existing,
-      accountNameLower: existing.accountName.trim().toLowerCase(),
-      pinHash,
-      updatedAt: now,
-    };
-    await setDoc(userRef, updated);
-    return updated;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-// 3. Direct Firestore Query Lookup by Account Name, Friend Code, or UID (No 50-doc blind cap)
-export async function findUsersByQuery(
-  searchText: string,
-  excludeUid?: string
-): Promise<UserProfile[]> {
-  const trimmed = searchText.trim();
-  if (!trimmed) return [];
-  const qLower = trimmed.toLowerCase();
-  const qUpper = trimmed.toUpperCase();
-  const path = 'users';
-
-  try {
-    const [byLowerExact, byNamePrefix, byExactName, byFriendCode] =
-      await Promise.all([
-        getDocs(
-          query(
-            collection(db, 'users'),
-            where('accountNameLower', '==', qLower),
-            limit(10)
-          )
-        ),
-        getDocs(
-          query(
-            collection(db, 'users'),
-            where('accountNameLower', '>=', qLower),
-            where('accountNameLower', '<=', `${qLower}\uf8ff`),
-            limit(20)
-          )
-        ),
-        getDocs(
-          query(
-            collection(db, 'users'),
-            where('accountName', '==', trimmed),
-            limit(10)
-          )
-        ),
-        getDocs(
-          query(
-            collection(db, 'users'),
-            where('friendCode', '==', qUpper),
-            limit(10)
-          )
-        ),
-      ]);
-
-    const byUidMap = new Map<string, UserProfile>();
-    const addDocIfMatch = (data: UserProfile) => {
-      if (excludeUid && data.uid === excludeUid) return;
-      if (!byUidMap.has(data.uid)) {
-        byUidMap.set(data.uid, data);
-      }
-    };
-
-    [
-      ...byLowerExact.docs,
-      ...byNamePrefix.docs,
-      ...byExactName.docs,
-      ...byFriendCode.docs,
-    ].forEach((d) => addDocIfMatch(d.data() as UserProfile));
-
-    // Direct UID lookup when search looks like a document ID
-    if (!trimmed.includes(' ') && trimmed.length >= 8) {
-      try {
-        const directSnap = await getDoc(doc(db, 'users', trimmed));
-        if (directSnap.exists()) {
-          addDocIfMatch(directSnap.data() as UserProfile);
-        }
-      } catch {
-        // Ignore invalid document ID format
-      }
-    }
-
-    // Broaden substring / legacy fallback if direct indexed queries found < 10 results
-    if (byUidMap.size < 10) {
-      const legacySnap = await getDocs(
-        query(collection(db, 'users'), limit(250))
-      );
-      legacySnap.docs.forEach((d) => {
-        const data = d.data() as UserProfile;
-        if (excludeUid && data.uid === excludeUid) return;
-        const matchName = data.accountName.toLowerCase().includes(qLower);
-        const matchCode = data.friendCode.toLowerCase().includes(qLower);
-        const matchUid = data.uid.toLowerCase() === qLower;
-        if (matchName || matchCode || matchUid) {
-          addDocIfMatch(data);
-        }
-      });
-    }
-
-    return Array.from(byUidMap.values());
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
 export class LegacyPinMigrationRequiredError extends Error {
   constructor(message: string) {
     super(message);
@@ -364,7 +148,277 @@ export class LegacyPinMigrationRequiredError extends Error {
   }
 }
 
-// 3.5 Authenticate Existing Account using Name/FriendCode + 4-Digit PIN
+async function ensureSessionForMutation(
+  uid?: string,
+  accountName?: string
+): Promise<void> {
+  if (hasInMemoryEnterpriseToken()) return;
+  if (!uid) return;
+  await exchangeEnterpriseSession({
+    uid,
+    accountName: accountName || 'ผู้เล่น',
+  });
+}
+
+// ----------------------------------------------------------------------------
+// Shared WebSocket + HTTP Social State Cache per UID (Zero Firestore Listeners)
+// ----------------------------------------------------------------------------
+
+interface SocialChannelBucket {
+  latest: {
+    profile: UserProfile | null;
+    incomingRequests: FriendRequestDoc[];
+    outgoingRequests: FriendRequestDoc[];
+    roomInvites: RoomInviteDoc[];
+  } | null;
+  listeners: Set<
+    (state: {
+      profile: UserProfile | null;
+      incomingRequests: FriendRequestDoc[];
+      outgoingRequests: FriendRequestDoc[];
+      roomInvites: RoomInviteDoc[];
+    }) => void
+  >;
+  unsubWs: (() => void) | null;
+  inflight: Promise<void> | null;
+}
+
+const socialBuckets = new Map<string, SocialChannelBucket>();
+
+async function refreshUserSocialBucket(uid: string): Promise<void> {
+  const bucket = socialBuckets.get(uid);
+  if (!bucket) return;
+  if (bucket.inflight) return bucket.inflight;
+
+  const task = (async () => {
+    try {
+      const dto = await enterpriseFetch<SocialStateDto>(
+        `/api/enterprise/friends/state/${encodeURIComponent(uid)}`
+      );
+      const inviteMaxAgeMs = 24 * 60 * 60 * 1000;
+      const nowMs = Date.now();
+      const activeInvites = (dto.roomInvites || []).filter((inv) => {
+        const ts = inv.createdAt ? Date.parse(inv.createdAt) : Number.NaN;
+        return Number.isNaN(ts) || nowMs - ts < inviteMaxAgeMs;
+      });
+
+      const normalized = {
+        profile: dto.profile ? mapServerProfile(dto.profile) : null,
+        incomingRequests: dto.incomingRequests || [],
+        outgoingRequests: dto.outgoingRequests || [],
+        roomInvites: activeInvites,
+      };
+      bucket.latest = normalized;
+      bucket.listeners.forEach((cb) => {
+        try {
+          cb(normalized);
+        } catch {
+          // Isolate listener errors
+        }
+      });
+    } catch {
+      // Keep last known state on transient network errors
+    } finally {
+      bucket.inflight = null;
+    }
+  })();
+
+  bucket.inflight = task;
+  return task;
+}
+
+function subscribeUserSocialBucket(
+  uid: string,
+  listener: (state: {
+    profile: UserProfile | null;
+    incomingRequests: FriendRequestDoc[];
+    outgoingRequests: FriendRequestDoc[];
+    roomInvites: RoomInviteDoc[];
+  }) => void
+): Unsubscribe {
+  let bucket = socialBuckets.get(uid);
+  if (!bucket) {
+    bucket = {
+      latest: null,
+      listeners: new Set(),
+      unsubWs: null,
+      inflight: null,
+    };
+    socialBuckets.set(uid, bucket);
+    bucket.unsubWs = enterpriseWsClient.subscribe(`user:${uid}`, () => {
+      void refreshUserSocialBucket(uid);
+    });
+  }
+
+  bucket.listeners.add(listener);
+  if (bucket.latest) {
+    queueMicrotask(() => {
+      if (bucket?.latest) listener(bucket.latest);
+    });
+  }
+  void refreshUserSocialBucket(uid);
+
+  return () => {
+    const current = socialBuckets.get(uid);
+    if (!current) return;
+    current.listeners.delete(listener);
+    if (current.listeners.size === 0) {
+      current.unsubWs?.();
+      socialBuckets.delete(uid);
+    }
+  };
+}
+
+// ----------------------------------------------------------------------------
+// Account & PIN Auth (Supabase-backed via Express Enterprise API)
+// ----------------------------------------------------------------------------
+
+export async function isAccountNameTaken(
+  accountName: string,
+  excludeUid?: string
+): Promise<boolean> {
+  const clean = accountName.trim();
+  if (!clean) return false;
+  const qs = new URLSearchParams({ name: clean });
+  if (excludeUid) qs.set('excludeUid', excludeUid);
+  const res = await enterpriseFetch<{ taken: boolean }>(
+    `/api/enterprise/users/check-name?${qs.toString()}`
+  );
+  return Boolean(res.taken);
+}
+
+export async function getUserProfile(uid: string): Promise<UserProfile | null> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return null;
+  try {
+    const res = await enterpriseFetch<{ profile: ServerProfileDto }>(
+      `/api/enterprise/users/${encodeURIComponent(cleanUid)}`
+    );
+    return res.profile ? mapServerProfile(res.profile) : null;
+  } catch (err) {
+    const e = err as Error & { status?: number };
+    if (e.status === 404) return null;
+    return null;
+  }
+}
+
+export async function registerOrUpdateUserProfile(
+  uid: string,
+  accountName: string,
+  options?: {
+    pin?: string;
+    allowAutoSuffix?: boolean;
+    email?: string | null;
+    isSuperAdmin?: boolean;
+    avatarUrl?: string | null;
+    friendCode?: string;
+    friends?: string[];
+  }
+): Promise<UserProfile> {
+  const cleanName = accountName.trim().slice(0, 50);
+  if (cleanName.length < 2) {
+    throw new Error('กรุณาตั้งชื่อ Account อย่างน้อย 2 ตัวอักษร');
+  }
+
+  let firebaseIdToken: string | undefined;
+  try {
+    if (auth.currentUser && auth.currentUser.uid === uid) {
+      firebaseIdToken = await auth.currentUser.getIdToken().catch(() => undefined);
+    }
+  } catch {
+    // Ignore Firebase token errors for non-Google PIN users
+  }
+
+  const res = await enterpriseFetch<{
+    token: string;
+    profile: ServerProfileDto;
+  }>('/api/enterprise/users/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      uid,
+      accountName: cleanName,
+      pin: options?.pin,
+      allowAutoSuffix: options?.allowAutoSuffix,
+      email: options?.email,
+      avatarUrl: options?.avatarUrl,
+      friendCode: options?.friendCode,
+      friends: options?.friends,
+      firebaseIdToken,
+    }),
+  });
+
+  if (res.token) {
+    setInMemoryEnterpriseToken(res.token);
+  }
+  const mapped = mapServerProfile(res.profile);
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('tabletop_player_name', mapped.accountName);
+    localStorage.setItem('tabletop_account_logged_in', '1');
+  }
+  void mirrorAccountBackupToFirestore({
+    uid: mapped.uid,
+    accountName: mapped.accountName,
+    pin: options?.pin,
+    email: mapped.email,
+    friendCode: mapped.friendCode,
+    friends: mapped.friends,
+    isSuperAdmin: mapped.isSuperAdmin,
+    packageTier: mapped.packageTier,
+    createdAt: mapped.createdAt,
+    updatedAt: mapped.updatedAt,
+  });
+  void refreshUserSocialBucket(mapped.uid);
+  return mapped;
+}
+
+export async function updateAccountPin(
+  uid: string,
+  newPin: string
+): Promise<UserProfile | null> {
+  if (!isValidFourDigitPin(newPin)) {
+    throw new Error('รหัส PIN ต้องเป็นตัวเลข 4 หลักเท่านั้น (เช่น 1234)');
+  }
+  await ensureSessionForMutation(uid);
+  const res = await enterpriseFetch<{ profile: ServerProfileDto }>(
+    `/api/enterprise/users/${encodeURIComponent(uid)}/pin`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ newPin: newPin.trim() }),
+    }
+  );
+  void refreshUserSocialBucket(uid);
+  const mapped = res.profile ? mapServerProfile(res.profile) : null;
+  if (mapped) {
+    void mirrorAccountBackupToFirestore({
+      uid: mapped.uid,
+      accountName: mapped.accountName,
+      pin: newPin.trim(),
+      email: mapped.email,
+      friendCode: mapped.friendCode,
+      friends: mapped.friends,
+      isSuperAdmin: mapped.isSuperAdmin,
+      packageTier: mapped.packageTier,
+      createdAt: mapped.createdAt,
+      updatedAt: mapped.updatedAt,
+    });
+  }
+  return mapped;
+}
+
+export async function findUsersByQuery(
+  searchText: string,
+  excludeUid?: string
+): Promise<UserProfile[]> {
+  const trimmed = searchText.trim();
+  if (!trimmed) return [];
+  const qs = new URLSearchParams({ q: trimmed });
+  if (excludeUid) qs.set('excludeUid', excludeUid);
+  const res = await enterpriseFetch<{ items: ServerProfileDto[] }>(
+    `/api/enterprise/users/search?${qs.toString()}`
+  );
+  return (res.items || []).map(mapServerProfile);
+}
+
 export async function authenticateExistingAccount(
   identifier: string,
   pin: string,
@@ -374,107 +428,99 @@ export async function authenticateExistingAccount(
   if (!cleanId) {
     throw new Error('กรุณากรอกชื่อ Account หรือรหัสเพื่อน (Friend Code)');
   }
-
-  const matched = await findUsersByQuery(cleanId);
-  const qLower = cleanId.toLowerCase();
-  const exactMatches = matched.filter(
-    (u) =>
-      u.accountName.trim().toLowerCase() === qLower ||
-      u.friendCode.trim().toLowerCase() === qLower ||
-      u.uid.trim().toLowerCase() === qLower
-  );
-
-  const candidates = exactMatches.length > 0 ? exactMatches : matched;
-  if (candidates.length === 0) {
-    throw new Error(
-      `ไม่พบบัญชี "${cleanId}" ในระบบ กรุณาตรวจสอบชื่อบัญชีหรือสมัครตั้งชื่อใหม่`
-    );
-  }
-
   const cleanPin = pin.trim();
   if (!isValidFourDigitPin(cleanPin)) {
     throw new Error('กรุณากรอกรหัส PIN 4 หลัก (ตัวเลข 0–9)');
   }
-  const enteredPinHash = await hashAccountPin(cleanPin);
 
-  // If multiple legacy accounts shared the same name, prefer the one whose PIN matches
-  const pinMatchedCandidate = candidates.find(
-    (c) => c.pinHash && c.pinHash === enteredPinHash
-  );
-  if (pinMatchedCandidate) {
-    // Backfill accountNameLower if missing
-    if (!pinMatchedCandidate.accountNameLower) {
-      await setDoc(
-        doc(db, 'users', pinMatchedCandidate.uid),
-        {
-          ...pinMatchedCandidate,
-          accountNameLower: pinMatchedCandidate.accountName.trim().toLowerCase(),
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
+  try {
+    const res = await enterpriseFetch<{
+      token: string;
+      profile: ServerProfileDto;
+    }>('/api/enterprise/users/login-pin', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: cleanId,
+        pin: cleanPin,
+        legacyFriendCode,
+      }),
+    });
+
+    if (res.token) {
+      setInMemoryEnterpriseToken(res.token);
+    }
+    const mapped = mapServerProfile(res.profile);
+    void refreshUserSocialBucket(mapped.uid);
+    return mapped;
+  } catch (err) {
+    const e = err as Error & {
+      status?: number;
+      data?: {
+        requiresLegacyFriendCode?: boolean;
+        notFound?: boolean;
+        error?: string;
+      };
+    };
+    if (e.status === 409 && e.data?.requiresLegacyFriendCode) {
+      throw new LegacyPinMigrationRequiredError(
+        e.data.error ||
+          'กรุณากรอกรหัสเพื่อน (Friend Code) เพื่อยืนยันตัวตนบัญชีเดิม'
       );
     }
-    return pinMatchedCandidate;
+
+    // Automatic legacy Firestore recovery when account is not yet migrated to Enterprise Server
+    const looksNotFound =
+      Boolean(e.data?.notFound) ||
+      (e.status === 401 && (e.message || '').includes('ไม่พบบัญชี'));
+    if (looksNotFound) {
+      const recovered = await recoverAndAuthenticateLegacyFirestoreAccount(
+        cleanId,
+        cleanPin,
+        legacyFriendCode
+      );
+      if (recovered.status === 'requires_legacy_friend_code') {
+        throw new LegacyPinMigrationRequiredError(
+          'บัญชีเดิมนี้สร้างก่อนระบบ PIN 4 หลัก กรุณากรอกรหัสเพื่อน (Friend Code เช่น CT...) เพื่อยืนยันตัวตนและตั้งรหัส PIN นี้'
+        );
+      }
+      if (recovered.status === 'wrong_pin') {
+        throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      }
+      if (recovered.status === 'matched') {
+        const rec = recovered.record;
+        const syncedProfile = await registerOrUpdateUserProfile(
+          rec.uid,
+          rec.accountName,
+          {
+            pin: cleanPin,
+            email: rec.email,
+            avatarUrl: rec.avatarUrl,
+            friendCode: rec.friendCode,
+            friends: rec.friends,
+            allowAutoSuffix: false,
+          }
+        );
+        return syncedProfile;
+      }
+    }
+
+    throw err;
   }
-
-  // If any candidate already has a PIN set, reject wrong PIN
-  const pinProtected = candidates.find((c) => Boolean(c.pinHash));
-  if (pinProtected && !candidates.some((c) => !c.pinHash)) {
-    throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-  }
-
-  // Handle legacy account created prior to PIN system (no pinHash yet)
-  const legacyTarget = candidates.find((c) => !c.pinHash);
-  if (!legacyTarget) {
-    throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-  }
-
-  const cleanVerifyCode = (legacyFriendCode || '').trim().toLowerCase();
-  const isIdentifierFriendCode =
-    legacyTarget.friendCode.trim().toLowerCase() === qLower ||
-    legacyTarget.uid.trim().toLowerCase() === qLower;
-
-  if (
-    !isIdentifierFriendCode &&
-    cleanVerifyCode !== legacyTarget.friendCode.trim().toLowerCase()
-  ) {
-    throw new LegacyPinMigrationRequiredError(
-      'บัญชีนี้สร้างไว้ก่อนระบบ PIN 4 หลัก กรุณากรอกรหัสเพื่อน (Friend Code เช่น CT...) เพื่อยืนยันตัวตนและตั้งรหัส PIN 4 หลักนี้เป็น PIN ประจำบัญชี'
-    );
-  }
-
-  // Verify succeeded — migrate legacy account by saving the new 4-digit PIN & accountNameLower
-  const updated: UserProfile = {
-    ...legacyTarget,
-    accountNameLower: legacyTarget.accountName.trim().toLowerCase(),
-    pinHash: enteredPinHash,
-    updatedAt: new Date().toISOString(),
-  };
-  await setDoc(doc(db, 'users', legacyTarget.uid), updated);
-  return updated;
 }
 
-// 4. Listen to current user's profile in real time
 export function listenToUserProfile(
   uid: string,
   onUpdate: (profile: UserProfile | null) => void
 ): Unsubscribe {
-  return onSnapshot(
-    doc(db, 'users', uid),
-    (snap) => {
-      if (snap.exists()) {
-        onUpdate(snap.data() as UserProfile);
-      } else {
-        onUpdate(null);
-      }
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
-    }
-  );
+  return subscribeUserSocialBucket(uid, (state) => {
+    onUpdate(state.profile);
+  });
 }
 
-// 5. Send a Friend Request
+// ----------------------------------------------------------------------------
+// Friends & Room Invites (Supabase-backed via Express Enterprise API)
+// ----------------------------------------------------------------------------
+
 export async function sendFriendRequest(
   fromProfile: UserProfile,
   toProfile: UserProfile
@@ -485,220 +531,122 @@ export async function sendFriendRequest(
   if (fromProfile.friends.includes(toProfile.uid)) {
     throw new Error(`คุณเป็นเพื่อนกับ ${toProfile.accountName} อยู่แล้ว`);
   }
-
-  const requestId = `freq_${fromProfile.uid}_${toProfile.uid}`;
-  const path = `friend_requests/${requestId}`;
-
-  const payload: Omit<FriendRequestDoc, 'id'> = {
-    fromUid: fromProfile.uid,
-    fromName: fromProfile.accountName,
-    fromFriendCode: fromProfile.friendCode,
-    toUid: toProfile.uid,
-    toName: toProfile.accountName,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-  };
-
-  try {
-    await setDoc(doc(db, 'friend_requests', requestId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  await ensureSessionForMutation(fromProfile.uid, fromProfile.accountName);
+  await enterpriseFetch('/api/enterprise/friends/request', {
+    method: 'POST',
+    body: JSON.stringify({ toUid: toProfile.uid }),
+  });
+  void refreshUserSocialBucket(fromProfile.uid);
 }
 
-// 6. Accept or Decline Friend Request
 export async function respondToFriendRequest(
   request: FriendRequestDoc,
   accept: boolean
 ): Promise<void> {
-  const reqRef = doc(db, 'friend_requests', request.id);
-  try {
-    if (accept) {
-      await updateDoc(reqRef, { status: 'accepted' });
-      // Add each other to friends list in /users/{uid}
-      await updateDoc(doc(db, 'users', request.fromUid), {
-        friends: arrayUnion(request.toUid),
-        updatedAt: new Date().toISOString(),
-      });
-      await updateDoc(doc(db, 'users', request.toUid), {
-        friends: arrayUnion(request.fromUid),
-        updatedAt: new Date().toISOString(),
-      });
-    } else {
-      await deleteDoc(reqRef);
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `friend_requests/${request.id}`);
-  }
+  await ensureSessionForMutation(request.toUid, request.toName);
+  await enterpriseFetch('/api/enterprise/friends/respond', {
+    method: 'POST',
+    body: JSON.stringify({ requestId: request.id, accept }),
+  });
+  void refreshUserSocialBucket(request.toUid);
 }
 
-// 7. Listen to Incoming Pending Friend Requests
 export function listenToIncomingFriendRequests(
   uid: string,
   onUpdate: (requests: FriendRequestDoc[]) => void
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'friend_requests'),
-    where('toUid', '==', uid),
-    where('status', '==', 'pending')
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list: FriendRequestDoc[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<FriendRequestDoc, 'id'>),
-      }));
-      onUpdate(list);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'friend_requests');
-    }
-  );
+  return subscribeUserSocialBucket(uid, (state) => {
+    onUpdate(state.incomingRequests);
+  });
 }
 
-// 8. Listen to Outgoing Pending Friend Requests
 export function listenToOutgoingFriendRequests(
   uid: string,
   onUpdate: (requests: FriendRequestDoc[]) => void
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'friend_requests'),
-    where('fromUid', '==', uid),
-    where('status', '==', 'pending')
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list: FriendRequestDoc[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<FriendRequestDoc, 'id'>),
-      }));
-      onUpdate(list);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'friend_requests');
-    }
-  );
+  return subscribeUserSocialBucket(uid, (state) => {
+    onUpdate(state.outgoingRequests);
+  });
 }
 
-// 9. Fetch Full UserProfiles for a list of Friend UIDs
-export async function getFriendsProfiles(friendUids: string[]): Promise<UserProfile[]> {
+export async function getFriendsProfiles(
+  friendUids: string[]
+): Promise<UserProfile[]> {
   if (!friendUids || friendUids.length === 0) return [];
-  const profiles: UserProfile[] = [];
-  for (const fUid of friendUids) {
-    try {
-      const snap = await getDoc(doc(db, 'users', fUid));
-      if (snap.exists()) {
-        profiles.push(snap.data() as UserProfile);
-      }
-    } catch {
-      // Skip missing friend doc
+  const res = await enterpriseFetch<{ items: ServerProfileDto[] }>(
+    '/api/enterprise/users/batch',
+    {
+      method: 'POST',
+      body: JSON.stringify({ uids: friendUids }),
     }
-  }
-  return profiles;
+  );
+  return (res.items || []).map(mapServerProfile);
 }
 
-// 10. Send Room Invite to an Accepted Friend
 export async function sendRoomInviteToFriend(
   room: { id: string; roomCode: string; roomName?: string },
   fromProfile: UserProfile,
   toUid: string
 ): Promise<void> {
-  const inviteId = `inv_${room.roomCode}_${fromProfile.uid}_${toUid}`;
-  const path = `room_invites/${inviteId}`;
-  try {
-    await setDoc(doc(db, 'room_invites', inviteId), {
+  await ensureSessionForMutation(fromProfile.uid, fromProfile.accountName);
+  await enterpriseFetch('/api/enterprise/invites', {
+    method: 'POST',
+    body: JSON.stringify({
       roomId: room.id,
       roomCode: room.roomCode,
       roomName: room.roomName || `โต๊ะหนูขโมยชีส #${room.roomCode}`,
-      fromUid: fromProfile.uid,
       fromName: fromProfile.accountName,
       toUid,
-      createdAt: new Date().toISOString(),
-    });
-    recordFriendPlayedWith(toUid);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+    }),
+  });
+  recordFriendPlayedWith(toUid);
 }
 
-// 11. Listen to Incoming Room Invites from Friends
 export function listenToRoomInvites(
   uid: string,
   onUpdate: (invites: RoomInviteDoc[]) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'room_invites'), where('toUid', '==', uid));
-  const inviteMaxAgeMs = 24 * 60 * 60 * 1000;
-  return onSnapshot(
-    q,
-    (snap) => {
-      const nowMs = Date.now();
-      const activeInvites: RoomInviteDoc[] = [];
-      for (const d of snap.docs) {
-        const inv = {
-          id: d.id,
-          ...(d.data() as Omit<RoomInviteDoc, 'id'>),
-        };
-        const createdMs = inv.createdAt ? Date.parse(inv.createdAt) : Number.NaN;
-        if (!Number.isNaN(createdMs) && nowMs - createdMs >= inviteMaxAgeMs) {
-          void deleteDoc(doc(db, 'room_invites', d.id)).catch(() => {});
-        } else {
-          activeInvites.push(inv);
-        }
-      }
-      onUpdate(activeInvites);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'room_invites');
-    }
-  );
+  return subscribeUserSocialBucket(uid, (state) => {
+    onUpdate(state.roomInvites);
+  });
 }
 
-// 12. Dismiss / Delete a Room Invite
 export async function dismissRoomInvite(inviteId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'room_invites', inviteId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `room_invites/${inviteId}`);
+  await enterpriseFetch(
+    `/api/enterprise/invites/${encodeURIComponent(inviteId)}`,
+    { method: 'DELETE' }
+  );
+  for (const uid of socialBuckets.keys()) {
+    void refreshUserSocialBucket(uid);
   }
 }
 
-// 13. Update User Profile Avatar (Photo or Preset Data URL)
 export async function updateUserAvatar(
   uid: string,
   avatarUrl: string
 ): Promise<UserProfile | null> {
-  const userRef = doc(db, 'users', uid);
-  const path = `users/${uid}`;
-  try {
-    const now = new Date().toISOString();
-    await updateDoc(userRef, {
-      avatarUrl,
-      updatedAt: now,
-    });
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('tabletop_player_avatar', avatarUrl);
+  await ensureSessionForMutation(uid);
+  const res = await enterpriseFetch<{ profile: ServerProfileDto }>(
+    `/api/enterprise/users/${encodeURIComponent(uid)}/avatar`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ avatarUrl }),
     }
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) return null;
-    return snap.data() as UserProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+  );
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('tabletop_player_avatar', avatarUrl);
   }
+  void refreshUserSocialBucket(uid);
+  return res.profile ? mapServerProfile(res.profile) : null;
 }
 
-// 14. Instant Mutual Friend by FriendCode or UID (Used by QR Code & Instant Link)
 export async function addInstantMutualFriendByCodeOrUid(
   myProfile: UserProfile,
   codeOrUid: string
 ): Promise<UserProfile> {
   const clean = codeOrUid.trim();
-  if (!clean) {
-    throw new Error('ไม่พบรหัสเพื่อนจาก QR Code หรือลิงก์');
-  }
+  if (!clean) throw new Error('ไม่พบรหัสเพื่อนจาก QR Code หรือลิงก์');
 
-  // Extract friend code if full URL was scanned
   let extractedCode = clean;
   try {
     if (clean.includes('addFriend=')) {
@@ -710,41 +658,18 @@ export async function addInstantMutualFriendByCodeOrUid(
     // Keep raw string
   }
 
-  const matches = await findUsersByQuery(extractedCode, myProfile.uid);
-  const qLower = extractedCode.toLowerCase();
-  const targetUser =
-    matches.find(
-      (u) =>
-        u.friendCode.toLowerCase() === qLower ||
-        u.uid.toLowerCase() === qLower ||
-        u.accountName.toLowerCase() === qLower
-    ) || matches[0];
-
-  if (!targetUser) {
-    throw new Error(`ไม่พบบัญชีผู้ใช้จากรหัส "${extractedCode}"`);
-  }
-
-  if (targetUser.uid === myProfile.uid) {
-    throw new Error('ไม่สามารถแอดตัวเองเป็นเพื่อนได้');
-  }
-
-  const now = new Date().toISOString();
-  try {
-    await updateDoc(doc(db, 'users', myProfile.uid), {
-      friends: arrayUnion(targetUser.uid),
-      updatedAt: now,
-    });
-    await updateDoc(doc(db, 'users', targetUser.uid), {
-      friends: arrayUnion(myProfile.uid),
-      updatedAt: now,
-    });
-    return targetUser;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${myProfile.uid}`);
-  }
+  await ensureSessionForMutation(myProfile.uid, myProfile.accountName);
+  const res = await enterpriseFetch<{ friend: ServerProfileDto }>(
+    '/api/enterprise/friends/instant',
+    {
+      method: 'POST',
+      body: JSON.stringify({ targetCodeOrUid: extractedCode }),
+    }
+  );
+  void refreshUserSocialBucket(myProfile.uid);
+  return mapServerProfile(res.friend);
 }
 
-// 15. Instant Mutual Friend from Same-Room Player Seat (1-Click Add in Lobby)
 export async function addInstantFriendFromRoomSeat(
   myProfile: UserProfile,
   seatPlayer: { id: string; name: string; avatarUrl?: string }
@@ -752,50 +677,19 @@ export async function addInstantFriendFromRoomSeat(
   if (seatPlayer.id === myProfile.uid) {
     throw new Error('ไม่สามารถแอดตัวเองเป็นเพื่อนได้');
   }
-
-  const now = new Date().toISOString();
-  const targetRef = doc(db, 'users', seatPlayer.id);
-
-  try {
-    const targetSnap = await getDoc(targetRef);
-    let targetProfile: UserProfile;
-
-    if (targetSnap.exists()) {
-      const existing = targetSnap.data() as UserProfile;
-      await updateDoc(targetRef, {
-        friends: arrayUnion(myProfile.uid),
-        updatedAt: now,
-      });
-      targetProfile = {
-        ...existing,
-        friends: existing.friends.includes(myProfile.uid)
-          ? existing.friends
-          : [...existing.friends, myProfile.uid],
-      };
-    } else {
-      // Ensure target seat player has a UserProfile document
-      targetProfile = {
-        uid: seatPlayer.id,
-        accountName: seatPlayer.name.slice(0, 50),
-        ...(seatPlayer.avatarUrl ? { avatarUrl: seatPlayer.avatarUrl } : {}),
-        friendCode: generateFriendCode(seatPlayer.id),
-        friends: [myProfile.uid],
-        createdAt: now,
-        updatedAt: now,
-      };
-      await setDoc(targetRef, targetProfile);
+  await ensureSessionForMutation(myProfile.uid, myProfile.accountName);
+  const res = await enterpriseFetch<{ friend: ServerProfileDto }>(
+    '/api/enterprise/friends/instant',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        targetCodeOrUid: seatPlayer.id,
+        fallbackAccountName: seatPlayer.name,
+        fallbackAvatarUrl: seatPlayer.avatarUrl,
+      }),
     }
-
-    await updateDoc(doc(db, 'users', myProfile.uid), {
-      friends: arrayUnion(seatPlayer.id),
-      updatedAt: now,
-    });
-    recordFriendPlayedWith(seatPlayer.id);
-
-    return targetProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${myProfile.uid}`);
-  }
+  );
+  recordFriendPlayedWith(seatPlayer.id);
+  void refreshUserSocialBucket(myProfile.uid);
+  return mapServerProfile(res.friend);
 }
-
-

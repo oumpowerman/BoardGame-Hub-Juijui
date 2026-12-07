@@ -260,62 +260,60 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
     onOpenShare: () => void,
     onStart: () => void
   ) => (
-    <div className="max-w-5xl mx-auto w-full">
-      <CheeseThiefCentralBoard
-        room={room}
-        players={players}
-        currentUid={currentUser.uid}
-        isHostVoiceEnabled={isHostVoiceEnabled}
-        isSfxEnabled={isSfxEnabled}
-        hourSecondsLeft={hourSecondsLeft}
-        debateSecondsLeft={debateSecondsLeft}
-        isLoading={isLoading}
-        onToggleVoice={() => setIsHostVoiceEnabled(!isHostVoiceEnabled)}
-        onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
-        onTestVoice={testGmVoice}
-        onReplayGm={replayCurrentAnnouncement}
-        onSwitchToPhoneView={() => void handleSwitchToPhoneView()}
-        onOpenScoreModal={() => void handleOpenScoreModal()}
-        onOpenShareModal={onOpenShare}
-        onStartGame={onStart}
-        onGrabCheese={() =>
-          void runAction(
-            () => grabCheeseInNight(room.id),
-            'ไม่สามารถหยิบชีสได้'
-          )
-        }
-        onAdvanceNightHour={(h) =>
-          void runAction(
-            () => advanceNightHour(room.id, h),
-            'ไม่สามารถเปลี่ยนชั่วโมงได้'
-          )
-        }
-        onToggleNightPause={(paused) =>
-          void runAction(
-            () => toggleCheeseNightPause(room.id, paused),
-            'ไม่สามารถหยุดเวลาชั่วคราวได้'
-          )
-        }
-        onPlayAgain={() =>
-          void runAction(async () => {
-            await resetRoomToPlayAgain(room.id);
-            if (isIpadBoardView) {
-              await detachPlayerSeatForIpadMode(room.id);
-            }
-            setRolledDicePair([]);
-            setChosenWakeHour(null);
-            setSelectedVoteTarget('');
-            setIsPeekingRole(false);
-          }, 'ไม่สามารถเริ่มรอบใหม่ได้')
-        }
-        onForceAdvancePhase={() =>
-          void runAction(
-            () => forceAdvanceCheeseThiefPhase(room.id),
-            'ไม่สามารถข้ามขั้นตอนได้'
-          )
-        }
-      />
-    </div>
+    <CheeseThiefCentralBoard
+      room={room}
+      players={players}
+      currentUid={currentUser.uid}
+      isHostVoiceEnabled={isHostVoiceEnabled}
+      isSfxEnabled={isSfxEnabled}
+      hourSecondsLeft={hourSecondsLeft}
+      debateSecondsLeft={debateSecondsLeft}
+      isLoading={isLoading}
+      onToggleVoice={() => setIsHostVoiceEnabled(!isHostVoiceEnabled)}
+      onToggleSfx={() => setIsSfxEnabled(!isSfxEnabled)}
+      onTestVoice={testGmVoice}
+      onReplayGm={replayCurrentAnnouncement}
+      onSwitchToPhoneView={() => void handleSwitchToPhoneView()}
+      onOpenScoreModal={() => void handleOpenScoreModal()}
+      onOpenShareModal={onOpenShare}
+      onStartGame={onStart}
+      onGrabCheese={() =>
+        void runAction(
+          () => grabCheeseInNight(room.id),
+          'ไม่สามารถหยิบชีสได้'
+        )
+      }
+      onAdvanceNightHour={(h) =>
+        void runAction(
+          () => advanceNightHour(room.id, h),
+          'ไม่สามารถเปลี่ยนชั่วโมงได้'
+        )
+      }
+      onToggleNightPause={(paused) =>
+        void runAction(
+          () => toggleCheeseNightPause(room.id, paused),
+          'ไม่สามารถหยุดเวลาชั่วคราวได้'
+        )
+      }
+      onPlayAgain={() =>
+        void runAction(async () => {
+          await resetRoomToPlayAgain(room.id);
+          if (isIpadBoardView) {
+            await detachPlayerSeatForIpadMode(room.id);
+          }
+          setRolledDicePair([]);
+          setChosenWakeHour(null);
+          setSelectedVoteTarget('');
+          setIsPeekingRole(false);
+        }, 'ไม่สามารถเริ่มรอบใหม่ได้')
+      }
+      onForceAdvancePhase={() =>
+        void runAction(
+          () => forceAdvanceCheeseThiefPhase(room.id),
+          'ไม่สามารถข้ามขั้นตอนได้'
+        )
+      }
+    />
   );
 
   return (
@@ -354,21 +352,19 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
         onOpenFriendModal={onOpenFriendModal}
         onActiveRoomChange={onActiveRoomChange}
         onIpadBoardModeChange={onIpadBoardModeChange}
-        renderIpadBoardView={({ room, isLoading, runAction }) => (
-          <div className="min-h-dvh bg-gradient-to-b from-amber-50/60 via-[#FDFBF7] to-rose-50/40 text-slate-800 px-4 sm:px-6 py-6">
-            {renderCentralBoard(
-              room,
-              isLoading,
-              runAction,
-              () => setIsBoardShareModalOpen(true),
-              () =>
-                void runAction(async () => {
-                  await detachPlayerSeatForIpadMode(room.id);
-                  await startGameAndDealRoles(room.id);
-                }, 'ไม่สามารถเริ่มเกมได้')
-            )}
-          </div>
-        )}
+        renderIpadBoardView={({ room, isLoading, runAction }) =>
+          renderCentralBoard(
+            room,
+            isLoading,
+            runAction,
+            () => setIsBoardShareModalOpen(true),
+            () =>
+              void runAction(async () => {
+                await detachPlayerSeatForIpadMode(room.id);
+                await startGameAndDealRoles(room.id);
+              }, 'ไม่สามารถเริ่มเกมได้')
+          )
+        }
         renderActiveRoomContent={({
           room,
           myPlayer,

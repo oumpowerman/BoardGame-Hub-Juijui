@@ -322,12 +322,16 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 font-bold ${
-                      currentUser.pinHash ? 'text-emerald-700' : 'text-rose-700'
+                      currentUser.hasPin || currentUser.pinHash
+                        ? 'text-emerald-700'
+                        : 'text-rose-700'
                     }`}
                   >
                     <Lock className="w-3 h-3 shrink-0" />
                     <span>
-                      {currentUser.pinHash ? 'ตั้ง PIN แล้ว' : 'ยังไม่ตั้ง PIN'}
+                      {currentUser.hasPin || currentUser.pinHash
+                        ? 'ตั้ง PIN แล้ว'
+                        : 'ยังไม่ตั้ง PIN'}
                     </span>
                   </span>
                   <button
@@ -338,7 +342,7 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
                     }}
                     className="font-bold text-amber-800 hover:underline cursor-pointer"
                   >
-                    ({currentUser.pinHash ? 'เปลี่ยน PIN' : 'ตั้ง PIN'})
+                    ({currentUser.hasPin || currentUser.pinHash ? 'เปลี่ยน PIN' : 'ตั้ง PIN'})
                   </button>
                 </div>
               )}

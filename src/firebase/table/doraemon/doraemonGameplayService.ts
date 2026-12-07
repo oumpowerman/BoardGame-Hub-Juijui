@@ -1,4 +1,4 @@
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from '../../../services/roomPersistenceBridge';
 import {
   db,
   handleFirestoreError,

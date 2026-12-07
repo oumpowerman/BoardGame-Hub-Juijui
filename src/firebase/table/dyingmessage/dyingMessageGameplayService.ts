@@ -6,7 +6,7 @@ import {
   runTransaction,
   updateDoc,
   writeBatch,
-} from 'firebase/firestore';
+} from '../../../services/roomPersistenceBridge';
 import {
   db,
   handleFirestoreError,
