@@ -75,7 +75,19 @@ export async function enterpriseFetch<T>(
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
-    parsed = { error: text };
+    const trimmed = text.trim();
+    if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+      if (trimmed.includes('Vercel Security Checkpoint')) {
+        parsed = {
+          error:
+            'ถูกกั้นโดย Vercel Security Checkpoint ชั่วคราว กรุณาเปิดแอปโดยตรงในแท็บใหม่ หรือปิด Attack Challenge Mode / Bot Protection ใน Vercel Dashboard',
+        };
+      } else {
+        parsed = { error: `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})` };
+      }
+    } else {
+      parsed = { error: text };
+    }
   }
 
   if (!res.ok) {
