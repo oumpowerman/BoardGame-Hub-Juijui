@@ -5,10 +5,9 @@ import {
   getDocs,
   limit,
   query,
-  setDoc,
   where,
 } from 'firebase/firestore';
-import { db } from './config';
+import { getLegacyFirebaseDb } from './firebaseClient';
 
 export interface LegacyFirestoreAccountRecord {
   uid: string;
@@ -30,73 +29,12 @@ export type LegacyFirestoreAuthResult =
   | { status: 'requires_legacy_friend_code'; accountName: string }
   | { status: 'not_found' };
 
-function mapToFirestoreSafeTier(
-  tier?: string,
-  isSuperAdmin?: boolean
-): 'starter_4' | 'party_8' | 'vip_12' | 'custom' | 'super_admin' {
-  if (isSuperAdmin || tier === 'super_admin') return 'super_admin';
-  if (tier === 'pro' || tier === 'party_8') return 'party_8';
-  if (tier === 'ultra' || tier === 'enterprise' || tier === 'vip_12') {
-    return 'vip_12';
-  }
-  if (tier === 'custom') return 'custom';
-  return 'starter_4';
-}
-
-/**
- * Best-effort write-through backup of player accounts to Firestore `users/{uid}`
- * (strictly conforming to firestore.rules validation) so accounts survive
- * hybrid-local sandbox restarts when Supabase is not yet connected.
- */
-export async function mirrorAccountBackupToFirestore(params: {
-  uid: string;
-  accountName: string;
-  pin?: string;
-  email?: string;
-  friendCode: string;
-  friends?: string[];
-  isSuperAdmin?: boolean;
-  packageTier?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}): Promise<void> {
-  const cleanUid = params.uid.trim();
-  const cleanName = params.accountName.trim().slice(0, 50);
-  const cleanFriendCode = params.friendCode.trim().slice(0, 16);
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || !cleanName || !cleanFriendCode) {
-    return;
-  }
-
-  try {
-    const payload: Record<string, unknown> = {
-      uid: cleanUid,
-      accountName: cleanName,
-      accountNameLower: cleanName.toLowerCase(),
-      friendCode: cleanFriendCode,
-      friends: Array.isArray(params.friends)
-        ? params.friends.slice(0, 200)
-        : [],
-      isSuperAdmin: Boolean(params.isSuperAdmin),
-      packageTier: mapToFirestoreSafeTier(
-        params.packageTier,
-        params.isSuperAdmin
-      ),
-      updatedAt: params.updatedAt || new Date().toISOString(),
-    };
-    if (params.createdAt) {
-      payload.createdAt = params.createdAt;
-    }
-    if (params.email && params.email.trim().length <= 120) {
-      payload.email = params.email.trim().toLowerCase();
-    }
-    if (params.pin && /^\d{4}$/.test(params.pin.trim())) {
-      payload.pinHash = await computeLegacySha256Pin(params.pin.trim());
-    }
-
-    await setDoc(doc(db, 'users', cleanUid), payload, { merge: true });
-  } catch {
-    // Non-blocking fallback backup; never interrupt primary login/registration
-  }
+export interface LegacyAdminMigrationScanResult {
+  users: Array<Record<string, unknown>>;
+  leaderboard: Array<Record<string, unknown>>;
+  friendRequests: Array<Record<string, unknown>>;
+  roomInvites: Array<Record<string, unknown>>;
+  scannedAt: string;
 }
 
 async function computeLegacySha256Pin(pin: string): Promise<string> {
@@ -153,9 +91,23 @@ function mapFirestoreUserDoc(
   };
 }
 
+function toIsoString(val: unknown): string | undefined {
+  if (!val) return undefined;
+  if (typeof val === 'string') return val;
+  if (
+    typeof val === 'object' &&
+    val !== null &&
+    'toDate' in val &&
+    typeof (val as { toDate: () => Date }).toDate === 'function'
+  ) {
+    return (val as { toDate: () => Date }).toDate().toISOString();
+  }
+  return undefined;
+}
+
 /**
- * Fallback lookup against legacy Firebase Firestore `users` collection.
- * Used only when the Enterprise Server reports an account is not yet present,
+ * Read-only lookup against legacy Firebase Firestore `users` collection.
+ * Used only when Supabase reports an account is not yet present,
  * enabling zero-friction automatic migration on existing player sign-in.
  */
 export async function recoverAndAuthenticateLegacyFirestoreAccount(
@@ -169,6 +121,7 @@ export async function recoverAndAuthenticateLegacyFirestoreAccount(
     return { status: 'not_found' };
   }
 
+  const db = getLegacyFirebaseDb();
   const qLower = cleanId.toLowerCase();
   const qUpper = cleanId.toUpperCase();
   const usersRef = collection(db, 'users');
@@ -209,7 +162,6 @@ export async function recoverAndAuthenticateLegacyFirestoreAccount(
       }
     }
 
-    // Direct document ID lookup if identifier looks like a valid UID
     if (/^[a-zA-Z0-9_-]{3,128}$/.test(cleanId)) {
       const directSnap = await getDoc(doc(db, 'users', cleanId)).catch(() => null);
       if (directSnap && directSnap.exists()) {
@@ -221,7 +173,6 @@ export async function recoverAndAuthenticateLegacyFirestoreAccount(
       }
     }
 
-    // Case-insensitive bounded fallback for very old docs missing accountNameLower
     if (candidateMap.size === 0) {
       const boundedSnap = await getDocs(query(usersRef, limit(120))).catch(
         () => null
@@ -283,4 +234,94 @@ export async function recoverAndAuthenticateLegacyFirestoreAccount(
   }
 
   return { status: 'matched', record: legacyNoPin };
+}
+
+/**
+ * Super Admin one-click scanner that reads legacy Firestore collections
+ * so records can be smart-merged into Supabase PostgreSQL.
+ */
+export async function scanLegacyFirestoreForAdminMigration(): Promise<LegacyAdminMigrationScanResult> {
+  const db = getLegacyFirebaseDb();
+  const [usersSnap, lbSnap, reqSnap, invSnap] = await Promise.all([
+    getDocs(query(collection(db, 'users'), limit(1000))),
+    getDocs(query(collection(db, 'leaderboard'), limit(1000))),
+    getDocs(query(collection(db, 'friend_requests'), limit(1000))),
+    getDocs(query(collection(db, 'room_invites'), limit(1000))),
+  ]);
+
+  const users = usersSnap.docs.map((d) => {
+    const raw = d.data() as Record<string, unknown>;
+    return {
+      uid: String(raw.uid || d.id),
+      accountName: String(raw.accountName || 'ผู้เล่น'),
+      accountNameLower: raw.accountNameLower
+        ? String(raw.accountNameLower)
+        : undefined,
+      email: raw.email ? String(raw.email) : undefined,
+      avatarUrl: raw.avatarUrl ? String(raw.avatarUrl) : undefined,
+      pinHash: raw.pinHash ? String(raw.pinHash) : undefined,
+      friendCode: raw.friendCode ? String(raw.friendCode) : undefined,
+      friends: Array.isArray(raw.friends)
+        ? raw.friends.map(String).filter(Boolean)
+        : [],
+      packageTier: raw.packageTier ? String(raw.packageTier) : undefined,
+      licenseKey: raw.licenseKey ? String(raw.licenseKey) : undefined,
+      isSuperAdmin: Boolean(raw.isSuperAdmin),
+      isBanned: Boolean(raw.isBanned),
+      createdAt: toIsoString(raw.createdAt),
+      updatedAt: toIsoString(raw.updatedAt),
+    };
+  });
+
+  const leaderboard = lbSnap.docs.map((d) => {
+    const raw = d.data() as Record<string, unknown>;
+    return {
+      uid: d.id,
+      playerName: raw.playerName ? String(raw.playerName) : undefined,
+      overallElo: Number(raw.overallElo ?? 1500),
+      matchesPlayed: Number(raw.matchesPlayed ?? 0),
+      wins: Number(raw.wins ?? 0),
+      favoriteGame: raw.favoriteGame ? String(raw.favoriteGame) : undefined,
+      updatedAt: toIsoString(raw.updatedAt),
+    };
+  });
+
+  const friendRequests = reqSnap.docs.map((d) => {
+    const raw = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      fromUid: String(raw.fromUid || ''),
+      fromName: String(raw.fromName || 'ผู้เล่น'),
+      fromFriendCode: String(raw.fromFriendCode || ''),
+      toUid: String(raw.toUid || ''),
+      toName: String(raw.toName || 'ผู้เล่น'),
+      status:
+        raw.status === 'accepted' || raw.status === 'declined'
+          ? raw.status
+          : 'pending',
+      createdAt: toIsoString(raw.createdAt) || new Date().toISOString(),
+    };
+  });
+
+  const roomInvites = invSnap.docs.map((d) => {
+    const raw = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      roomId: String(raw.roomId || ''),
+      roomCode: String(raw.roomCode || ''),
+      roomName: String(raw.roomName || 'ห้องเกม'),
+      fromUid: String(raw.fromUid || ''),
+      fromName: String(raw.fromName || 'ผู้เล่น'),
+      toUid: String(raw.toUid || ''),
+      createdAt: toIsoString(raw.createdAt) || new Date().toISOString(),
+    };
+  });
+
+  return {
+    users,
+    leaderboard,
+    friendRequests,
+    roomInvites,
+    scannedAt: new Date().toLocaleTimeString('th-TH'),
+  };
 }

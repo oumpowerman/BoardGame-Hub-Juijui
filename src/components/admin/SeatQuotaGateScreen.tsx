@@ -22,7 +22,12 @@ import {
   redeemLicenseKeyForUser,
   verifySuperAdminEmailAndPin,
 } from '../../firebase/commercialService';
-import { signInWithGooglePopup } from '../../firebase/config';
+import {
+  signInWithGoogleOAuth,
+  signInWithLegacyGooglePopup,
+} from '../../firebase/config';
+import { loadBrowserSupabaseConfig } from '../../services/supabaseBrowserClient';
+import { exchangeEnterpriseSession } from '../../services/enterpriseAuthSession';
 
 interface SeatQuotaGateScreenProps {
   currentUser: UserProfile;
@@ -109,7 +114,13 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
     setIsAdminLoggingIn(true);
     setFeedbackMsg(null);
     try {
-      const gUser = await signInWithGooglePopup();
+      const sbCfg = await loadBrowserSupabaseConfig();
+      if (sbCfg.authEnabled) {
+        await signInWithGoogleOAuth();
+        return;
+      }
+
+      const gUser = await signInWithLegacyGooglePopup();
       const emailLower = (gUser.email || '').trim().toLowerCase();
       const allowlist = (config.adminEmails || []).map((e) =>
         e.trim().toLowerCase()
@@ -121,6 +132,12 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
         });
         return;
       }
+      await exchangeEnterpriseSession({
+        firebaseIdToken: gUser.idToken,
+        uid: gUser.uid,
+        accountName: gUser.displayName || 'SuperAdmin',
+        email: emailLower,
+      });
       const updated = await registerOrUpdateUserProfile(
         gUser.uid,
         gUser.displayName || 'SuperAdmin',

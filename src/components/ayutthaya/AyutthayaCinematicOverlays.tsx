@@ -14,6 +14,7 @@ interface AyutthayaCinematicOverlaysProps {
   gameState: AyutthayaGameState;
   canResetToLobby?: boolean;
   onResetToLobby?: () => void;
+  compactDiceBanner?: boolean;
 }
 
 const PIP_LAYOUTS: Record<number, number[]> = {
@@ -99,7 +100,12 @@ function detectDecreeTypeFromLog(
 
 export const AyutthayaCinematicOverlays: React.FC<
   AyutthayaCinematicOverlaysProps
-> = ({ gameState, canResetToLobby = false, onResetToLobby }) => {
+> = ({
+  gameState,
+  canResetToLobby = false,
+  onResetToLobby,
+  compactDiceBanner = false,
+}) => {
   const [showDiceOverlay, setShowDiceOverlay] = useState<boolean>(false);
   const [activeDecreeBanner, setActiveDecreeBanner] =
     useState<DecreeAnnouncement | null>(null);
@@ -199,56 +205,37 @@ export const AyutthayaCinematicOverlays: React.FC<
       {/* OVERLAY 1: 3D Dice Roll Tumble & Harvest Announcement */}
       <AnimatePresence>
         {showDiceOverlay && gameState.lastDice && diceSum !== null && (
-          <motion.div
-            key="dice_tumble_overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.22 }}
-            className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-[2px]"
-          >
+          compactDiceBanner ? (
             <motion.div
-              initial={{ scale: 0.8, y: 24, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.85, y: -16, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 20 }}
-              className="flex flex-col items-center gap-4 rounded-3xl border-2 border-[#D4AF37] bg-gradient-to-b from-[#0E1E38]/95 via-[#13294B]/95 to-[#091526]/95 px-8 py-6 text-center shadow-[0_25px_70px_rgba(0,0,0,0.75)]"
+              key="dice_compact_harvest_banner"
+              initial={{ y: -24, opacity: 0, scale: 0.94 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: -18, opacity: 0, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+              className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-center px-3 sm:top-20"
             >
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-3.5 py-1 text-xs font-extrabold tracking-wide text-amber-200">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                <span>เสี่ยงทายลูกเต๋าลุ่มน้ำเจ้าพระยา · เทิร์นที่ {gameState.turnNumber}</span>
-              </div>
-
-              <div className="flex items-center gap-5">
-                <Single3DDieFace value={gameState.lastDice[0]} delay={0} />
-                <span className="text-2xl font-black text-amber-300">+</span>
-                <Single3DDieFace value={gameState.lastDice[1]} delay={0.08} />
-              </div>
-
-              <motion.div
-                initial={{ scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ delay: 0.25, type: 'spring', stiffness: 260 }}
-                className="space-y-1.5"
-              >
-                <div className="text-2xl font-black text-white sm:text-3xl">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border-2 border-[#D4AF37] bg-[#0B172A]/95 px-4 py-2.5 text-center shadow-[0_14px_40px_rgba(0,0,0,0.65)]">
+                <span className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-mono text-sm font-black text-amber-200">
+                  🎲 {gameState.lastDice[0]} + {gameState.lastDice[1]} ={' '}
+                  <span className="text-base text-white">{diceSum}</span>
+                </span>
+                <span className="text-sm font-black">
                   {diceSum === 7 ? (
                     <span className="text-sky-300">
-                      🌊 แต้มรวม 7 · พายุน้ำหลากพัดเข้าอโยธยา!
+                      🌊 พายุน้ำหลากพัดเข้าอโยธยา!
                     </span>
                   ) : (
                     <span className="text-amber-300">
-                      ✨ แต้มรวม {diceSum} · เก็บเกี่ยวผลผลิต!
+                      ✨ เก็บเกี่ยวผลผลิต!
                     </span>
                   )}
-                </div>
-
+                </span>
                 {diceSum !== 7 && matchingResourcesOnRoll.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
                     {matchingResourcesOnRoll.map((res, idx) => (
                       <span
                         key={`${res.id}_${idx}`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-100"
                       >
                         <span>{res.emoji}</span>
                         <span>{res.nameTh}</span>
@@ -256,9 +243,70 @@ export const AyutthayaCinematicOverlays: React.FC<
                     ))}
                   </div>
                 )}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="dice_tumble_overlay"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-[2px]"
+            >
+              <motion.div
+                initial={{ scale: 0.8, y: 24, opacity: 0 }}
+                animate={{ scale: 1, y: 0, opacity: 1 }}
+                exit={{ scale: 0.85, y: -16, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 20 }}
+                className="flex flex-col items-center gap-4 rounded-3xl border-2 border-[#D4AF37] bg-gradient-to-b from-[#0E1E38]/95 via-[#13294B]/95 to-[#091526]/95 px-8 py-6 text-center shadow-[0_25px_70px_rgba(0,0,0,0.75)]"
+              >
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-3.5 py-1 text-xs font-extrabold tracking-wide text-amber-200">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  <span>เสี่ยงทายลูกเต๋าลุ่มน้ำเจ้าพระยา · เทิร์นที่ {gameState.turnNumber}</span>
+                </div>
+
+                <div className="flex items-center gap-5">
+                  <Single3DDieFace value={gameState.lastDice[0]} delay={0} />
+                  <span className="text-2xl font-black text-amber-300">+</span>
+                  <Single3DDieFace value={gameState.lastDice[1]} delay={0.08} />
+                </div>
+
+                <motion.div
+                  initial={{ scale: 0.7, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.25, type: 'spring', stiffness: 260 }}
+                  className="space-y-1.5"
+                >
+                  <div className="text-2xl font-black text-white sm:text-3xl">
+                    {diceSum === 7 ? (
+                      <span className="text-sky-300">
+                        🌊 แต้มรวม 7 · พายุน้ำหลากพัดเข้าอโยธยา!
+                      </span>
+                    ) : (
+                      <span className="text-amber-300">
+                        ✨ แต้มรวม {diceSum} · เก็บเกี่ยวผลผลิต!
+                      </span>
+                    )}
+                  </div>
+
+                  {diceSum !== 7 && matchingResourcesOnRoll.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {matchingResourcesOnRoll.map((res, idx) => (
+                        <span
+                          key={`${res.id}_${idx}`}
+                          className="inline-flex items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-100"
+                        >
+                          <span>{res.emoji}</span>
+                          <span>{res.nameTh}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
               </motion.div>
             </motion.div>
-          </motion.div>
+          )
         )}
       </AnimatePresence>
 

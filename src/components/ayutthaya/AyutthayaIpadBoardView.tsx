@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
+  Box,
+  Compass,
   Crown,
   Dices,
   Eye,
@@ -44,6 +46,12 @@ import {
   AyutthayaHexMapSvg,
 } from './AyutthayaHexMapSvg';
 import { AyutthayaCinematicOverlays } from './AyutthayaCinematicOverlays';
+import {
+  Ayutthaya3DCameraView,
+  Ayutthaya3DIslandBoard,
+} from './three3d/Ayutthaya3DIslandBoard';
+import { Ayutthaya3DInspectModal } from './three3d/Ayutthaya3DInspectModal';
+import { Ayutthaya3DShowcaseId } from './three3d/ayutthaya3DModels';
 
 interface AyutthayaIpadBoardViewProps {
   room: FirestoreRoom;
@@ -70,6 +78,11 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
     'none' | 'canal' | 'village' | 'citadel'
   >('none');
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
+  const [is3DMode, setIs3DMode] = useState<boolean>(true);
+  const [cameraViewMode, setCameraViewMode] =
+    useState<Ayutthaya3DCameraView>('tilted');
+  const [inspectLandmark, setInspectLandmark] =
+    useState<Ayutthaya3DShowcaseId | null>(null);
 
   const { isBrowserFullscreen, toggleBrowserFullscreen } =
     useBrowserFullscreen();
@@ -134,7 +147,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -24, opacity: 0 }}
               transition={{ duration: 0.22 }}
-              className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/40 bg-[#071120]/82 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+              className={`pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/40 px-3.5 py-2 shadow-2xl ${
+                is3DMode ? 'bg-[#071120]/95' : 'bg-[#071120]/82 backdrop-blur-md'
+              }`}
             >
               {/* Left: Room Code, Turn & Active Merchant, Last Dice */}
               <div className="flex flex-wrap items-center gap-2">
@@ -331,6 +346,48 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                   </button>
                 )}
 
+                {/* 3D / 2D Toggle, Camera Preset, 360° Inspector */}
+                <button
+                  type="button"
+                  onClick={() => setIs3DMode((v) => !v)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
+                    is3DMode
+                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                      : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:bg-slate-800'
+                  }`}
+                  title="สลับมุมมองเกาะเมืองอยุธยา 3D / 2D"
+                >
+                  <Box className="h-3.5 w-3.5 text-amber-300" />
+                  <span>{is3DMode ? '3D' : '2D'}</span>
+                </button>
+                {is3DMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCameraViewMode((v) =>
+                          v === 'tilted' ? 'high' : 'tilted'
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-slate-800"
+                      title="สลับมุมกล้อง มุมสูง / มุมเอียง 3D"
+                    >
+                      <Compass className="h-3.5 w-3.5 text-amber-300" />
+                      <span className="hidden md:inline">
+                        {cameraViewMode === 'tilted' ? 'มุมเอียง 3D' : 'มุมสูง'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInspectLandmark('citadel')}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-slate-800"
+                      title="ส่องโมเดล 3D รอบเกาะเมืองอยุธยา 360 องศา"
+                    >
+                      <span>ส่อง 3D</span>
+                    </button>
+                  </>
+                )}
+
                 {/* Audio, Guide, Fullscreen, Hide HUD, Exit */}
                 <button
                   type="button"
@@ -397,7 +454,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               initial={{ y: -16, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -16, opacity: 0 }}
-              className="pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-[#D4AF37]/45 bg-[#071120]/85 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
+              className={`pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-[#D4AF37]/45 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl ${
+                is3DMode ? 'bg-[#071120]/95' : 'bg-[#071120]/85 backdrop-blur-md'
+              }`}
             >
               <span>
                 เทิร์น {gameState.turnNumber} ·{' '}
@@ -421,15 +480,10 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* 2. 100% Fullscreen Interactive Chao Phraya Board Canvas */}
+      {/* 2. 100% Fullscreen Interactive Chao Phraya Board Canvas (3D Default + 2D Fallback) */}
       <div className="flex h-full w-full flex-1 overflow-hidden">
-        <AyutthayaHexMapSvg
-          gameState={gameState}
-          interactionMode={interactionMode}
-          validVertexIds={validVertices}
-          validEdgeIds={validEdges}
-          fullscreenBoard
-          onSelectVertex={(vId) => {
+        {(() => {
+          const handleSelectVertex = (vId: number) => {
             if (!activePlayerId) return;
             if (gameState.subPhase === 'setup_village') {
               void submitAyutthayaSetupVillage(
@@ -457,8 +511,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 setIpadBuildMode('none');
               }
             }
-          }}
-          onSelectEdge={(eId) => {
+          };
+
+          const handleSelectEdge = (eId: number) => {
             if (!activePlayerId) return;
             if (gameState.subPhase === 'setup_canal') {
               void submitAyutthayaSetupCanal(
@@ -478,8 +533,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 setIpadBuildMode('none');
               }
             }
-          }}
-          onSelectHex={(hexId) => {
+          };
+
+          const handleSelectHex = (hexId: number) => {
             if (activePlayerId && gameState.subPhase === 'monsoon_move') {
               void submitAyutthayaMonsoonMove(
                 room.id,
@@ -488,22 +544,61 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 hexId
               );
             }
-          }}
-        />
+          };
+
+          return is3DMode ? (
+            <Ayutthaya3DIslandBoard
+              gameState={gameState}
+              interactionMode={interactionMode}
+              validVertexIds={validVertices}
+              validEdgeIds={validEdges}
+              fullscreenBoard
+              cameraViewMode={cameraViewMode}
+              onSelectVertex={handleSelectVertex}
+              onSelectEdge={handleSelectEdge}
+              onSelectHex={handleSelectHex}
+              onInspectLandmark={setInspectLandmark}
+              onWebGLError={() => setIs3DMode(false)}
+            />
+          ) : (
+            <AyutthayaHexMapSvg
+              gameState={gameState}
+              interactionMode={interactionMode}
+              validVertexIds={validVertices}
+              validEdgeIds={validEdges}
+              fullscreenBoard
+              onSelectVertex={handleSelectVertex}
+              onSelectEdge={handleSelectEdge}
+              onSelectHex={handleSelectHex}
+            />
+          );
+        })()}
       </div>
 
       {/* 3. Subtle Bottom-Left Event Ticker Pill */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-xl">
-        <div className="truncate rounded-xl border border-[#D4AF37]/30 bg-[#071120]/80 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 shadow-lg backdrop-blur-md">
+        <div
+          className={`truncate rounded-xl border border-[#D4AF37]/30 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 shadow-lg ${
+            is3DMode ? 'bg-[#071120]/94' : 'bg-[#071120]/80 backdrop-blur-md'
+          }`}
+        >
           📢 {gameState.lastEventSummaryTh}
         </div>
       </div>
 
-      {/* 4. Cinematic 3D Dice, Royal Decree, and Victory Ceremony Overlays */}
+      {/* 4. 360° 3D Landmark Inspector Modal */}
+      <Ayutthaya3DInspectModal
+        isOpen={Boolean(inspectLandmark)}
+        initialItem={inspectLandmark ?? 'citadel'}
+        onClose={() => setInspectLandmark(null)}
+      />
+
+      {/* 5. Cinematic 3D Dice, Royal Decree, and Victory Ceremony Overlays */}
       <AyutthayaCinematicOverlays
         gameState={gameState}
         canResetToLobby={Boolean(onResetToLobby)}
         onResetToLobby={onResetToLobby}
+        compactDiceBanner={is3DMode}
       />
     </div>
   );

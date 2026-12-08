@@ -1,11 +1,16 @@
 import express from 'express';
-import { isSupabaseConfigured } from './supabaseClient.ts';
+import {
+  getSupabaseAdmin,
+  getSupabasePublicConfig,
+  isSupabaseConfigured,
+} from './supabaseClient.ts';
 import {
   AuthenticatedRequest,
   createAuthMiddlewares,
   isSuperAdminEmailAllowed,
   signEnterpriseSessionToken,
   verifyFirebaseIdTokenServerSide,
+  verifySupabaseAccessTokenServerSide,
 } from './authGuard.ts';
 import {
   adminUpdateUserCommercialStatus,
@@ -56,6 +61,7 @@ import { createSocialEloRouter } from './socialEloRouter.ts';
 import { parsePriceAmountFromLabel } from '../../src/utils/promptpayQr.ts';
 import {
   PaidCoreTierId,
+  checkSupabaseV3SlipSchemaReady,
   generateAutoCouponCode,
   getPublicSlipOkAdminView,
   listVerifiedSlipsPaginated,
@@ -76,14 +82,31 @@ export function createEnterpriseRouter(): express.Router {
   router.get('/status', async (req, res) => {
     try {
       const force = req.query.force === '1';
-      const [pinAuth, schemaV2Ready] = await Promise.all([
+      const [pinAuth, schemaV2Ready, schemaV3Ready] = await Promise.all([
         getPinAuthStatus(),
         checkSupabaseSocialSchemaReady(force),
+        checkSupabaseV3SlipSchemaReady(force),
       ]);
+      const isServerless = Boolean(
+        process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME
+      );
+      const supabasePublic = getSupabasePublicConfig();
+      const realtimeMode = supabasePublic.realtimeEnabled
+        ? 'supabase-realtime'
+        : !isServerless
+        ? 'local-ws'
+        : 'polling';
+      const legacyFirebaseEnabled =
+        String(process.env.DISABLE_LEGACY_FIREBASE || '').toLowerCase() !== 'true';
+
       res.json({
         databaseMode: isSupabaseConfigured() ? 'supabase-postgres' : 'hybrid-local',
         schemaV2Ready,
-        wsEnabled: true,
+        schemaV3Ready,
+        wsEnabled: !isServerless,
+        realtimeMode,
+        legacyFirebaseEnabled,
+        supabase: supabasePublic,
         pinAuth,
       });
     } catch (err) {
@@ -93,28 +116,69 @@ export function createEnterpriseRouter(): express.Router {
 
   router.use(createSocialEloRouter({ optionalAuth, requireAuth, requireSuperAdmin }));
 
-  // 2. Auth Session Exchange (Firebase ID Token or Profile Registration)
+  // 2. Auth Session Exchange (Supabase Auth JWT primary, optional legacy Firebase ID token, or Profile Registration)
   router.post('/auth/session', optionalAuth, async (req: AuthenticatedRequest, res) => {
     try {
-      const { firebaseIdToken, uid, accountName, email, avatarUrl } = req.body || {};
+      const {
+        supabaseAccessToken,
+        firebaseIdToken,
+        uid,
+        accountName,
+        email,
+        avatarUrl,
+      } = req.body || {};
       const allowedAdmins = await getAllowedAdminEmails();
       let resolvedUid = typeof uid === 'string' ? uid.trim() : '';
       let resolvedEmail = normalizeEmail(email);
+      let resolvedName = typeof accountName === 'string' ? accountName.trim() : '';
+      let resolvedAvatar = typeof avatarUrl === 'string' ? avatarUrl : undefined;
       let verifiedSuperAdmin = Boolean(req.actor?.isSuperAdmin);
+      let verifiedByExternalProvider = false;
 
       if (verifiedSuperAdmin && !resolvedEmail && req.actor?.email) {
         resolvedEmail = normalizeEmail(req.actor.email);
       }
 
-      if (typeof firebaseIdToken === 'string' && firebaseIdToken.length > 30) {
-        const verified = await verifyFirebaseIdTokenServerSide(firebaseIdToken);
+      if (typeof supabaseAccessToken === 'string' && supabaseAccessToken.length > 30) {
+        const verified = await verifySupabaseAccessTokenServerSide(supabaseAccessToken);
         if (verified) {
+          verifiedByExternalProvider = true;
           resolvedUid = verified.uid;
-          if (verified.email) {
-            resolvedEmail = verified.email;
-          }
+          if (verified.email) resolvedEmail = verified.email;
+          if (!resolvedName && verified.displayName) resolvedName = verified.displayName;
+          if (!resolvedAvatar && verified.avatarUrl) resolvedAvatar = verified.avatarUrl;
           if (isSuperAdminEmailAllowed(verified.email, allowedAdmins)) {
             verifiedSuperAdmin = true;
+          }
+        }
+      } else if (typeof firebaseIdToken === 'string' && firebaseIdToken.length > 30) {
+        const verified = await verifyFirebaseIdTokenServerSide(firebaseIdToken);
+        if (verified) {
+          verifiedByExternalProvider = true;
+          resolvedUid = verified.uid;
+          if (verified.email) resolvedEmail = verified.email;
+          if (isSuperAdminEmailAllowed(verified.email, allowedAdmins)) {
+            verifiedSuperAdmin = true;
+          }
+        }
+      }
+
+      // If a verified Google/OAuth user already has a migrated profile under the same email,
+      // reuse their canonical UID so packages, ELO, and friends merge seamlessly!
+      if (verifiedByExternalProvider && resolvedEmail) {
+        const sb = getSupabaseAdmin();
+        if (sb) {
+          const { data: existingByEmail } = await sb
+            .from('users')
+            .select('uid, account_name')
+            .eq('email', resolvedEmail)
+            .limit(1)
+            .maybeSingle();
+          if (existingByEmail?.uid) {
+            resolvedUid = String(existingByEmail.uid);
+            if (!resolvedName && existingByEmail.account_name) {
+              resolvedName = String(existingByEmail.account_name);
+            }
           }
         }
       }
@@ -126,9 +190,9 @@ export function createEnterpriseRouter(): express.Router {
 
       const profile = await upsertUserProfile({
         uid: resolvedUid,
-        accountName: typeof accountName === 'string' ? accountName : undefined,
+        accountName: resolvedName || undefined,
         email: resolvedEmail || undefined,
-        avatarUrl: typeof avatarUrl === 'string' ? avatarUrl : undefined,
+        avatarUrl: resolvedAvatar,
         isSuperAdmin: verifiedSuperAdmin || undefined,
       });
 
@@ -455,7 +519,7 @@ export function createEnterpriseRouter(): express.Router {
           }
         );
 
-        const slipRecord = recordVerifiedSlip({
+        const slipRecord = await recordVerifiedSlip({
           transRef: verifyRes.transRef,
           tierId,
           tierName: tierOption.name,
@@ -680,13 +744,19 @@ export function createEnterpriseRouter(): express.Router {
     }
   });
 
-  router.get('/admin/slipok', requireSuperAdmin, (_req, res) => {
-    res.json(getPublicSlipOkAdminView());
+  router.get('/admin/slipok', requireSuperAdmin, async (_req, res) => {
+    try {
+      res.json(await getPublicSlipOkAdminView());
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'โหลดการตั้งค่า SlipOK ไม่สำเร็จ',
+      });
+    }
   });
 
   router.patch('/admin/slipok', requireSuperAdmin, async (req: AuthenticatedRequest, res) => {
     try {
-      const updated = updateSlipOkServerSettings({
+      const updated = await updateSlipOkServerSettings({
         enabled:
           typeof req.body?.enabled === 'boolean' ? req.body.enabled : undefined,
         branchId:
@@ -710,9 +780,9 @@ export function createEnterpriseRouter(): express.Router {
     }
   });
 
-  router.get('/admin/slips', requireSuperAdmin, (req, res) => {
+  router.get('/admin/slips', requireSuperAdmin, async (req, res) => {
     try {
-      const result = listVerifiedSlipsPaginated({
+      const result = await listVerifiedSlipsPaginated({
         search: String(req.query.search || ''),
         page: Number(req.query.page) || 1,
         pageSize: Number(req.query.pageSize) || 15,

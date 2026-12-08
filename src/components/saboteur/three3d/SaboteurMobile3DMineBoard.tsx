@@ -1,0 +1,739 @@
+import React, { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import {
+  SAB_GRID_MAX_X,
+  SAB_GRID_MAX_Y,
+  SAB_GRID_MIN_X,
+  SAB_GRID_MIN_Y,
+  SabBoardMap,
+  SabPlacedTile,
+  computeReachablePorts,
+  coordKey,
+} from '../../../utils/saboteurEngine';
+import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import {
+  create3DMineTileBlock,
+  create3DTargetBeacon,
+  create3DValidPlacementPedestal,
+  createProcedural3DCrystalCluster,
+  createProcedural3DGoldVault,
+  createProcedural3DMinecart,
+  createProcedural3DMinerLantern,
+  createProcedural3DPickaxe,
+  createProcedural3DRockfallPile,
+  disposeThreeObject,
+} from './saboteur3DModels';
+
+export type Mobile3DCameraView = 'high' | 'tilted';
+
+export interface SaboteurMobile3DMineBoardProps {
+  board: SabBoardMap;
+  validPlacementCoords?: { x: number; y: number }[];
+  selectedPathCardId?: string | null;
+  selectedPathRotated?: boolean;
+  selectableRockfallMode?: boolean;
+  selectableGoalMapMode?: boolean;
+  highlightCoord?: string;
+  privatePeekedGoals?: Record<string, 'gold' | 'stone'>;
+  cameraViewMode: Mobile3DCameraView;
+  sizeMode?: 'mobile' | 'modal';
+  onSelectEmptyCoord?: (x: number, y: number) => void;
+  onSelectRockfallCoord?: (x: number, y: number) => void;
+  onSelectGoalSlot?: (slotIndex: number) => void;
+  onInspectTile?: (tile: SabPlacedTile, coordKeyStr: string) => void;
+  onWebGLError?: () => void;
+}
+
+export const SaboteurMobile3DMineBoard: React.FC<
+  SaboteurMobile3DMineBoardProps
+> = ({
+  board,
+  validPlacementCoords = [],
+  selectedPathCardId = null,
+  selectedPathRotated = false,
+  selectableRockfallMode = false,
+  selectableGoalMapMode = false,
+  highlightCoord,
+  privatePeekedGoals,
+  cameraViewMode,
+  sizeMode = 'mobile',
+  onSelectEmptyCoord,
+  onSelectRockfallCoord,
+  onSelectGoalSlot,
+  onInspectTile,
+  onWebGLError,
+}) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+
+  const dragRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  }>({
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    moved: false,
+  });
+
+  const callbacksRef = useRef({
+    onSelectEmptyCoord,
+    onSelectRockfallCoord,
+    onSelectGoalSlot,
+    onInspectTile,
+    onWebGLError,
+  });
+  callbacksRef.current = {
+    onSelectEmptyCoord,
+    onSelectRockfallCoord,
+    onSelectGoalSlot,
+    onInspectTile,
+    onWebGLError,
+  };
+
+  const liveRef = useRef({
+    cameraViewMode,
+    panX: 0,
+    panZ: 0,
+    orbitYaw: 0,
+    aspect: 1.25,
+    actionAnimTimer: 0,
+    activeHighlightWorldPos: new THREE.Vector3(0, 0, 0),
+    activeEffectType: 'dig' as 'dig' | 'rockfall',
+  });
+  liveRef.current.cameraViewMode = cameraViewMode;
+
+  const connectedTileSet = useMemo(() => {
+    const reachablePorts = computeReachablePorts(board);
+    const connected = new Set<string>();
+    for (const portKey of reachablePorts) {
+      const [coord] = portKey.split(':');
+      if (coord) connected.add(coord);
+    }
+    for (const [k, t] of Object.entries(board)) {
+      if (t.isStart) connected.add(k);
+    }
+    return connected;
+  }, [board]);
+
+  const validCoordSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of validPlacementCoords) {
+      s.add(coordKey(c.x, c.y));
+    }
+    return s;
+  }, [validPlacementCoords]);
+
+  const sceneSignature = useMemo(() => {
+    const boardSig = Object.entries(board)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(
+        ([k, t]) =>
+          `${k}:${t.cardId}:${t.rotated ? 1 : 0}:${t.revealed ? 1 : 0}`
+      )
+      .join('|');
+    const validSig = validPlacementCoords.map((c) => `${c.x},${c.y}`).join(';');
+    const peekSig = privatePeekedGoals
+      ? Object.entries(privatePeekedGoals)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => `${k}=${v}`)
+          .join(',')
+      : '';
+    return `${boardSig}__${validSig}__${selectedPathCardId || ''}__${
+      selectedPathRotated ? 1 : 0
+    }__${selectableRockfallMode ? 1 : 0}__${
+      selectableGoalMapMode ? 1 : 0
+    }__${highlightCoord || ''}__${peekSig}`;
+  }, [
+    board,
+    validPlacementCoords,
+    selectedPathCardId,
+    selectedPathRotated,
+    selectableRockfallMode,
+    selectableGoalMapMode,
+    highlightCoord,
+    privatePeekedGoals,
+  ]);
+
+  const sceneCtxRef = useRef<{
+    tilesGroup: THREE.Group;
+    beaconsGroup: THREE.Group;
+  } | null>(null);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    let bundle: ReturnType<typeof createBoardgameRenderer>;
+    try {
+      bundle = createBoardgameRenderer(container, {
+        backgroundColor: 0x0d0907,
+        nightMood: true,
+      });
+    } catch {
+      callbacksRef.current.onWebGLError?.();
+      return;
+    }
+
+    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const initW = Math.max(container.clientWidth || 360, 260);
+    const initH = Math.max(container.clientHeight || 290, 220);
+    liveRef.current.aspect = initW / initH;
+
+    const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.1, 80);
+    camera.position.set(0, 10.5, 3.2);
+    camera.lookAt(0, 0, 0);
+
+    // 1. Underground Basalt Cavern Base & Compact Rim Props
+    const cavernGroup = new THREE.Group();
+    const basaltMat = new THREE.MeshStandardMaterial({
+      color: 0x16110e,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const timberMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3415,
+      roughness: 0.65,
+      metalness: 0.12,
+    });
+
+    const cavernSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(11.4, 0.34, 7.0),
+      basaltMat
+    );
+    cavernSlab.position.y = -0.17;
+    cavernSlab.receiveShadow = true;
+    cavernGroup.add(cavernSlab);
+
+    const topBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(11.2, 0.22, 0.22),
+      timberMat
+    );
+    topBeam.position.set(0, 0.11, -3.35);
+    cavernGroup.add(topBeam);
+
+    const bottomBeam = topBeam.clone();
+    bottomBeam.position.z = 3.35;
+    cavernGroup.add(bottomBeam);
+
+    // Perimeter 3D Dwarven Atmospheric Props (non-intrusive along edges)
+    const rimLantern = createProcedural3DMinerLantern(false, 0.82);
+    rimLantern.position.set(-5.05, 0.02, 2.35);
+    cavernGroup.add(rimLantern);
+
+    const rimCrystal = createProcedural3DCrystalCluster(0.95);
+    rimCrystal.position.set(-5.1, 0.02, -2.35);
+    cavernGroup.add(rimCrystal);
+
+    const rimCart = createProcedural3DMinecart(true, 0.82);
+    rimCart.position.set(5.05, 0.02, 2.35);
+    rimCart.rotation.y = -0.5;
+    cavernGroup.add(rimCart);
+
+    const rimGold = createProcedural3DGoldVault(0.8);
+    rimGold.position.set(5.05, 0.02, -2.35);
+    rimGold.rotation.y = -Math.PI * 0.65;
+    cavernGroup.add(rimGold);
+
+    scene.add(cavernGroup);
+
+    // Cavern Warm Torches & Cyan Crystal Accent
+    const startTorchLight = new THREE.PointLight(0xffa733, 2.35, 13, 1.45);
+    startTorchLight.position.set(-4.1, 2.8, 0);
+    scene.add(startTorchLight);
+
+    const goalVaultLight = new THREE.PointLight(0xfbbf24, 2.15, 13, 1.45);
+    goalVaultLight.position.set(4.1, 2.9, 0);
+    scene.add(goalVaultLight);
+
+    const crystalFillLight = new THREE.PointLight(0x22d3ee, 1.25, 12, 1.55);
+    crystalFillLight.position.set(0, 3.4, -2.4);
+    scene.add(crystalFillLight);
+
+    const tilesGroup = new THREE.Group();
+    scene.add(tilesGroup);
+
+    const beaconsGroup = new THREE.Group();
+    scene.add(beaconsGroup);
+
+    // 3D Action FX on newly placed or rockfalled tile
+    const actionFxGroup = new THREE.Group();
+    const pickaxeFx = createProcedural3DPickaxe(false, 1.08);
+    pickaxeFx.visible = false;
+    actionFxGroup.add(pickaxeFx);
+
+    const rockfallFx = createProcedural3DRockfallPile(1.08);
+    rockfallFx.visible = false;
+    actionFxGroup.add(rockfallFx);
+    scene.add(actionFxGroup);
+
+    sceneCtxRef.current = {
+      tilesGroup,
+      beaconsGroup,
+    };
+
+    // Raycaster for accurate touch placement, rockfall, map peek, and tile inspect
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const lookTarget = new THREE.Vector3(0, 0, 0);
+
+    const handleCanvasPointerUp = (ev: PointerEvent) => {
+      if (dragRef.current.moved) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      // Prioritize interactive beacons/placement pedestals first for forgiving mobile taps!
+      const beaconHits = raycaster.intersectObjects(beaconsGroup.children, true);
+      for (const hit of beaconHits) {
+        let curr: THREE.Object3D | null = hit.object;
+        while (curr) {
+          const ud = curr.userData;
+          if (ud?.interactiveAction === 'place') {
+            callbacksRef.current.onSelectEmptyCoord?.(ud.x as number, ud.y as number);
+            return;
+          }
+          if (ud?.interactiveAction === 'rockfall') {
+            callbacksRef.current.onSelectRockfallCoord?.(ud.x as number, ud.y as number);
+            return;
+          }
+          if (ud?.interactiveAction === 'map_goal') {
+            callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
+
+      // Fallback: check placed tiles (for rockfall/map/inspect)
+      const tileHits = raycaster.intersectObjects(tilesGroup.children, true);
+      for (const hit of tileHits) {
+        let curr: THREE.Object3D | null = hit.object;
+        while (curr) {
+          const ud = curr.userData;
+          if (ud?.interactiveAction === 'rockfall') {
+            callbacksRef.current.onSelectRockfallCoord?.(ud.x as number, ud.y as number);
+            return;
+          }
+          if (ud?.interactiveAction === 'map_goal') {
+            callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
+            return;
+          }
+          if (ud?.interactiveTile) {
+            callbacksRef.current.onInspectTile?.(
+              ud.interactiveTile as SabPlacedTile,
+              String(ud.coordKey || '')
+            );
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
+
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      callbacksRef.current.onWebGLError?.();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!container) return;
+      const w = Math.max(container.clientWidth, 260);
+      const h = Math.max(container.clientHeight, 220);
+      liveRef.current.aspect = w / h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    });
+    resizeObserver.observe(container);
+
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+      const lv = liveRef.current;
+
+      // Flicker cavern torches
+      startTorchLight.intensity = 2.25 + Math.sin(elapsed * 7.8) * 0.22;
+      goalVaultLight.intensity = 2.05 + Math.cos(elapsed * 6.2) * 0.2;
+      rimCrystal.rotation.y = elapsed * 0.45;
+
+      // Animate glowing placement pedestals & target beacons
+      for (let i = 0; i < beaconsGroup.children.length; i++) {
+        const grp = beaconsGroup.children[i];
+        grp.traverse((child) => {
+          if (child.userData?.floatMarker) {
+            const baseY = (child.userData.baseY as number) || 0.3;
+            child.position.y = baseY + Math.sin(elapsed * 3.4 + i * 0.7) * 0.06;
+            child.rotation.y = elapsed * 1.9 + i * 0.5;
+          }
+          if (child.userData?.pulseRing) {
+            const pulse = 1 + Math.sin(elapsed * 4.2 + i) * 0.08;
+            child.scale.set(pulse, pulse, 1);
+          }
+        });
+      }
+
+      // Animate Pickaxe / Rockfall 3D Action FX on newly updated tile
+      if (lv.actionAnimTimer > 0) {
+        lv.actionAnimTimer = Math.max(0, lv.actionAnimTimer - dt);
+        const progress = 1 - lv.actionAnimTimer / 1.6;
+        actionFxGroup.position.copy(lv.activeHighlightWorldPos);
+
+        if (lv.activeEffectType === 'rockfall') {
+          pickaxeFx.visible = false;
+          rockfallFx.visible = true;
+          const dropY = THREE.MathUtils.lerp(1.6, 0.12, Math.min(1, progress * 2.4));
+          rockfallFx.position.set(0, dropY, 0);
+          rockfallFx.rotation.y = progress * 2.0;
+        } else {
+          rockfallFx.visible = false;
+          pickaxeFx.visible = true;
+          pickaxeFx.position.set(0, 0.3, 0);
+          pickaxeFx.rotation.z = Math.sin(progress * Math.PI * 4) * 0.6;
+          pickaxeFx.rotation.y = elapsed * 1.5;
+        }
+      } else {
+        pickaxeFx.visible = false;
+        rockfallFx.visible = false;
+      }
+
+      // Responsive aspect zoom factor so the entire 9x5 board stays comfortable on narrow portrait phones
+      const aspectZoom = lv.aspect < 1.35 ? 1.35 / Math.max(lv.aspect, 0.78) : 1.0;
+
+      const isHigh = lv.cameraViewMode === 'high';
+      const targetHeight = (isHigh ? 10.2 : 6.1) * Math.min(aspectZoom, 1.55);
+      const targetRadius = (isHigh ? 2.6 : 6.6) * Math.min(aspectZoom, 1.48);
+      const yaw = isHigh ? lv.orbitYaw * 0.35 : lv.orbitYaw;
+
+      const desiredCamX = lv.panX + Math.sin(yaw) * targetRadius;
+      const desiredCamY = targetHeight;
+      const desiredCamZ = lv.panZ + Math.cos(yaw) * targetRadius;
+
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredCamX, 7, dt);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredCamY, 7, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamZ, 7, dt);
+
+      lookTarget.x = THREE.MathUtils.damp(lookTarget.x, lv.panX, 8, dt);
+      lookTarget.z = THREE.MathUtils.damp(lookTarget.z, lv.panZ + (isHigh ? 0 : 0.15), 8, dt);
+      camera.lookAt(lookTarget);
+
+      renderer.render(scene, camera);
+      scheduleNextFrame(animate);
+    };
+
+    scheduleNextFrame(animate);
+
+    return () => {
+      resizeObserver.disconnect();
+      renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      sceneCtxRef.current = null;
+      dispose();
+    };
+  }, []);
+
+  // Rebuild 3D Mine Grid & Interactive Targets whenever board or selection changes
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    while (ctx.tilesGroup.children.length > 0) {
+      const child = ctx.tilesGroup.children[0];
+      ctx.tilesGroup.remove(child);
+      disposeThreeObject(child);
+    }
+    while (ctx.beaconsGroup.children.length > 0) {
+      const child = ctx.beaconsGroup.children[0];
+      ctx.beaconsGroup.remove(child);
+      disposeThreeObject(child);
+    }
+
+    let minX = SAB_GRID_MIN_X;
+    let maxX = SAB_GRID_MAX_X;
+    let minY = SAB_GRID_MIN_Y;
+    let maxY = SAB_GRID_MAX_Y;
+
+    for (const t of Object.values(board)) {
+      if (t.x < minX) minX = t.x;
+      if (t.x > maxX) maxX = t.x;
+      if (t.y < minY) minY = t.y;
+      if (t.y > maxY) maxY = t.y;
+    }
+    for (const c of validPlacementCoords) {
+      if (c.x < minX) minX = c.x;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.y > maxY) maxY = c.y;
+    }
+
+    const cols = maxX - minX + 1;
+    const rows = maxY - minY + 1;
+    const tileSize = Math.min(9.0 / cols, 5.3 / rows, 1.0);
+
+    const emptyBedMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1713,
+      roughness: 0.9,
+    });
+    const highlightRingMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+    });
+
+    for (let gy = minY; gy <= maxY; gy++) {
+      for (let gx = minX; gx <= maxX; gx++) {
+        const key = coordKey(gx, gy);
+        const tile = board[key];
+        const worldX = (gx - (minX + maxX) / 2) * tileSize;
+        const worldZ = (gy - (minY + maxY) / 2) * tileSize;
+        const isHighlighted = highlightCoord === key;
+
+        if (isHighlighted) {
+          liveRef.current.activeHighlightWorldPos.set(worldX, 0.14, worldZ);
+          liveRef.current.activeEffectType = tile ? 'dig' : 'rockfall';
+          liveRef.current.actionAnimTimer = 1.6;
+        }
+
+        if (tile) {
+          const isTorchConnected =
+            connectedTileSet.has(key) || Boolean(tile.isGoal && !tile.revealed);
+
+          const privateHint =
+            tile.isGoal &&
+            !tile.revealed &&
+            tile.goalSlotIndex !== undefined &&
+            privatePeekedGoals
+              ? privatePeekedGoals[String(tile.goalSlotIndex)]
+              : undefined;
+
+          const tileBlock = create3DMineTileBlock(tile, {
+            tileSize,
+            isTorchConnected,
+            isHighlighted,
+            privateHint,
+          });
+          tileBlock.position.set(worldX, 0, worldZ);
+
+          const isRockfallTarget =
+            selectableRockfallMode && !tile.isStart && !tile.isGoal;
+          const isGoalMapTarget =
+            selectableGoalMapMode &&
+            Boolean(tile.isGoal) &&
+            !tile.revealed &&
+            tile.goalSlotIndex !== undefined;
+
+          tileBlock.traverse((o) => {
+            if (isRockfallTarget) {
+              o.userData = { interactiveAction: 'rockfall', x: gx, y: gy };
+            } else if (isGoalMapTarget) {
+              o.userData = {
+                interactiveAction: 'map_goal',
+                goalSlotIndex: tile.goalSlotIndex,
+              };
+            } else {
+              o.userData = { interactiveTile: tile, coordKey: key };
+            }
+          });
+          ctx.tilesGroup.add(tileBlock);
+
+          if (isRockfallTarget) {
+            const beacon = create3DTargetBeacon('rockfall', tileSize);
+            beacon.position.set(worldX, 0, worldZ);
+            beacon.traverse((o) => {
+              o.userData = {
+                ...o.userData,
+                interactiveAction: 'rockfall',
+                x: gx,
+                y: gy,
+              };
+            });
+            ctx.beaconsGroup.add(beacon);
+          } else if (isGoalMapTarget) {
+            const beacon = create3DTargetBeacon('map', tileSize);
+            beacon.position.set(worldX, 0, worldZ);
+            beacon.traverse((o) => {
+              o.userData = {
+                ...o.userData,
+                interactiveAction: 'map_goal',
+                goalSlotIndex: tile.goalSlotIndex,
+              };
+            });
+            ctx.beaconsGroup.add(beacon);
+          } else if (isHighlighted) {
+            const ring = new THREE.Mesh(
+              new THREE.TorusGeometry(tileSize * 0.47, 0.028, 10, 28),
+              highlightRingMat
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.set(worldX, 0.24, worldZ);
+            ctx.tilesGroup.add(ring);
+          }
+        } else if (validCoordSet.has(key)) {
+          const pedestal = create3DValidPlacementPedestal(
+            tileSize,
+            selectedPathCardId,
+            selectedPathRotated
+          );
+          pedestal.position.set(worldX, 0, worldZ);
+          pedestal.traverse((o) => {
+            o.userData = {
+              ...o.userData,
+              interactiveAction: 'place',
+              x: gx,
+              y: gy,
+            };
+          });
+          ctx.beaconsGroup.add(pedestal);
+        } else {
+          const socket = new THREE.Mesh(
+            new THREE.BoxGeometry(tileSize * 0.86, 0.04, tileSize * 0.86),
+            emptyBedMat
+          );
+          socket.position.set(worldX, 0.02, worldZ);
+          socket.receiveShadow = true;
+          ctx.tilesGroup.add(socket);
+
+          if (isHighlighted) {
+            const rubble = createProcedural3DRockfallPile(0.68);
+            rubble.position.set(worldX, 0.05, worldZ);
+            ctx.tilesGroup.add(rubble);
+          }
+        }
+      }
+    }
+  }, [
+    sceneSignature,
+    board,
+    validPlacementCoords,
+    validCoordSet,
+    connectedTileSet,
+    selectedPathCardId,
+    selectedPathRotated,
+    selectableRockfallMode,
+    selectableGoalMapMode,
+    highlightCoord,
+    privatePeekedGoals,
+  ]);
+
+  const heightClass =
+    sizeMode === 'modal'
+      ? 'h-[62vh] min-h-[340px] max-h-[560px]'
+      : 'h-[275px] sm:h-[330px]';
+
+  const isTargeting =
+    validPlacementCoords.length > 0 ||
+    selectableRockfallMode ||
+    selectableGoalMapMode;
+
+  return (
+    <div
+      className={`relative w-full ${heightClass} overflow-hidden rounded-3xl border ${
+        isTargeting
+          ? 'border-amber-400/80 shadow-[0_0_24px_rgba(245,158,11,0.22)]'
+          : 'border-amber-800/55 shadow-2xl'
+      } bg-[#0d0907] select-none touch-none`}
+      onPointerDown={(e) => {
+        dragRef.current.pointerId = e.pointerId;
+        dragRef.current.startX = e.clientX;
+        dragRef.current.startY = e.clientY;
+        dragRef.current.lastX = e.clientX;
+        dragRef.current.lastY = e.clientY;
+        dragRef.current.moved = false;
+      }}
+      onPointerMove={(e) => {
+        const dr = dragRef.current;
+        if (dr.pointerId !== e.pointerId) return;
+        const totalDist = Math.hypot(
+          e.clientX - dr.startX,
+          e.clientY - dr.startY
+        );
+        if (totalDist > 10) {
+          dr.moved = true;
+        }
+        const dx = e.clientX - dr.lastX;
+        const dy = e.clientY - dr.lastY;
+        dr.lastX = e.clientX;
+        dr.lastY = e.clientY;
+
+        if (!dr.moved) return;
+
+        if (liveRef.current.cameraViewMode === 'high') {
+          // Pan smoothly across the 9x5 mine in high overhead mode
+          liveRef.current.panX = THREE.MathUtils.clamp(
+            liveRef.current.panX - dx * 0.015,
+            -3.8,
+            3.8
+          );
+          liveRef.current.panZ = THREE.MathUtils.clamp(
+            liveRef.current.panZ - dy * 0.015,
+            -2.4,
+            2.4
+          );
+        } else {
+          // Orbit & gentle pan in tilted 3D cavern mode
+          liveRef.current.orbitYaw = THREE.MathUtils.clamp(
+            liveRef.current.orbitYaw + dx * 0.0055,
+            -0.85,
+            0.85
+          );
+          liveRef.current.panZ = THREE.MathUtils.clamp(
+            liveRef.current.panZ - dy * 0.012,
+            -2.0,
+            2.0
+          );
+        }
+      }}
+      onPointerUp={(e) => {
+        if (dragRef.current.pointerId === e.pointerId) {
+          dragRef.current.pointerId = null;
+        }
+      }}
+      onPointerCancel={() => {
+        dragRef.current.pointerId = null;
+      }}
+    >
+      <div ref={mountRef} className="w-full h-full" />
+
+      {/* Bottom Gesture Cue & Quick Camera Reset (solid opaque bg — no backdrop-blur over WebGL) */}
+      <div className="pointer-events-none absolute bottom-2 inset-x-2.5 z-10 flex items-center justify-between gap-2">
+        <div className="rounded-xl bg-stone-950/90 border border-amber-500/40 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold text-amber-200 truncate">
+          {validPlacementCoords.length > 0
+            ? 'แตะแท่นสีทองเพื่อวางทาง · ลากเลื่อนดูแผนที่'
+            : selectableRockfallMode
+            ? 'แตะเป้าสีส้มเพื่อถล่มหิน'
+            : selectableGoalMapMode
+            ? 'แตะการ์ดเป้าหมายที่มีวงแสงเพื่อส่อง'
+            : cameraViewMode === 'high'
+            ? 'มุมสูงวางง่าย · ลากนิ้วเลื่อนสำรวจ · แตะช่องเพื่อส่อง 3D'
+            : 'มุมเอียง 3D · ลากนิ้วหมุนชมเหมือง · แตะช่องเพื่อส่อง 3D'}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            liveRef.current.panX = 0;
+            liveRef.current.panZ = 0;
+            liveRef.current.orbitYaw = 0;
+          }}
+          className="pointer-events-auto min-h-[34px] px-2.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-amber-400/50 text-[11px] font-black text-amber-300 cursor-pointer shrink-0 shadow"
+        >
+          รีเซ็ตกล้อง
+        </button>
+      </div>
+    </div>
+  );
+};

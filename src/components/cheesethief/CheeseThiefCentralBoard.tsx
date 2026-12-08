@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Box,
   Eye,
   EyeOff,
   FastForward,
+  Film,
+  Layers,
   Maximize2,
   Minimize2,
   Pause,
@@ -18,6 +21,12 @@ import { HOUR_THAI_NAMES } from '../inperson/phases/phaseUtils';
 import { useBrowserFullscreen } from '../common/IpadFullscreenViewport';
 import { CheeseThiefCircularArena } from './CheeseThiefCircularArena';
 import { CheeseThiefCinematicCutscenes } from './CheeseThiefFamilyAndCutscenes';
+import { useCheeseThief3DMode } from './three3d/useCheeseThief3DMode';
+import {
+  LazyCheeseThiefIpad3DArena,
+  LazyIpadGrand3DCutscenes,
+} from './three3d/CheeseThief3DLazy';
+import type { IpadGrandCutsceneMode } from './three3d/IpadGrand3DCutscenes';
 
 export interface CheeseThiefCentralBoardProps {
   room: FirestoreRoom;
@@ -66,8 +75,19 @@ export const CheeseThiefCentralBoard: React.FC<
   onForceAdvancePhase,
 }) => {
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
+  const [activeCutscene, setActiveCutscene] =
+    useState<IpadGrandCutsceneMode | null>(null);
+  const prevStatusRef = useRef<string>(room.status);
+
   const { isBrowserFullscreen, toggleBrowserFullscreen } =
     useBrowserFullscreen();
+  const {
+    displayMode,
+    is3DEnabled,
+    webglAvailable,
+    setDisplayMode,
+    handleWebGLFallback,
+  } = useCheeseThief3DMode();
 
   const currentHour = room.nightHour || 1;
   const hourName = HOUR_THAI_NAMES[currentHour] || `ตี ${currentHour}`;
@@ -75,13 +95,41 @@ export const CheeseThiefCentralBoard: React.FC<
   const roundNumber = room.ctRoundNumber || 1;
   const scoresMap = room.ctScores || {};
 
+  // Orchestrate iPad theatrical 3D cutscenes on key phase transitions
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    const next = room.status;
+    prevStatusRef.current = next;
+
+    if (!is3DEnabled) {
+      setActiveCutscene(null);
+      return;
+    }
+
+    if (
+      next === 'night_phases' &&
+      (prev === 'dice_roll' || prev === 'role_deal')
+    ) {
+      setActiveCutscene('nightfall');
+    } else if (
+      next === 'voting' &&
+      (prev === 'night_phases' || prev === 'follower_phase')
+    ) {
+      setActiveCutscene('grand_dawn_heist');
+    } else if (next === 'game_over' && prev !== 'game_over') {
+      setActiveCutscene('verdict_spotlight');
+    } else if (next === 'lobby' || next === 'role_deal') {
+      setActiveCutscene(null);
+    }
+  }, [room.status, is3DEnabled]);
+
   const sortedByScore = [...players].sort(
     (a, b) => (scoresMap[b.id] || 0) - (scoresMap[a.id] || 0)
   );
 
   return (
     <div className="fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-[#0b0914] text-white">
-      {/* 1. Translucent Minimal Floating Top HUD (Collapsible for 100% Zero-Clutter Cheese Table) */}
+      {/* 1. Translucent Minimal Floating Top HUD (no backdrop-blur over WebGL when 3D is active) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 p-2.5">
         <AnimatePresence mode="wait">
           {!isHudCollapsed ? (
@@ -91,7 +139,11 @@ export const CheeseThiefCentralBoard: React.FC<
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -24, opacity: 0 }}
               transition={{ duration: 0.22 }}
-              className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/45 bg-[#120e1e]/84 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+              className={`pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/45 px-3.5 py-2 shadow-2xl ${
+                is3DEnabled
+                  ? 'bg-[#120e1e]/92'
+                  : 'bg-[#120e1e]/84 backdrop-blur-md'
+              }`}
             >
               {/* Left: Title, Room Code, Round & Night Clock Status */}
               <div className="flex flex-wrap items-center gap-2">
@@ -158,8 +210,60 @@ export const CheeseThiefCentralBoard: React.FC<
                 ))}
               </div>
 
-              {/* Right: Audio, Score Summary, Fullscreen 100%, Hide HUD, Switch to Phone */}
+              {/* Right: 3D/2D Toggle, Replay Cutscene, Audio, Score, Fullscreen, Hide HUD, Phone */}
               <div className="flex flex-wrap items-center gap-1.5">
+                {/* 3D / 2D Display Mode Switcher */}
+                <div
+                  role="group"
+                  aria-label="สลับโหมดโต๊ะกลาง 3D หรือ 2D"
+                  className="inline-flex rounded-xl border border-amber-400/50 bg-black/45 p-0.5"
+                >
+                  <button
+                    type="button"
+                    disabled={!webglAvailable}
+                    onClick={() => setDisplayMode('3d')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all disabled:opacity-40 ${
+                      displayMode === '3d' && webglAvailable
+                        ? 'bg-amber-400 text-amber-950 shadow'
+                        : 'text-amber-200/80 hover:text-white'
+                    }`}
+                  >
+                    <Box className="h-3 w-3" />
+                    <span>3D</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayMode('2d')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                      displayMode === '2d' || !webglAvailable
+                        ? 'bg-amber-400 text-amber-950 shadow'
+                        : 'text-amber-200/80 hover:text-white'
+                    }`}
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span>2D</span>
+                  </button>
+                </div>
+
+                {is3DEnabled &&
+                  (room.status === 'voting' || room.status === 'game_over') && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveCutscene(
+                          room.status === 'game_over'
+                            ? 'verdict_spotlight'
+                            : 'grand_dawn_heist'
+                        )
+                      }
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-black text-amber-200 hover:bg-amber-500/30"
+                      title="เล่นคัทซีน 3D ซ้ำบนจอ iPad"
+                    >
+                      <Film className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">คัทซีน 3D</span>
+                    </button>
+                  )}
+
                 {onReplayGm && (
                   <button
                     type="button"
@@ -238,7 +342,11 @@ export const CheeseThiefCentralBoard: React.FC<
               initial={{ y: -16, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -16, opacity: 0 }}
-              className="pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-amber-400/50 bg-[#120e1e]/85 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
+              className={`pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-amber-400/50 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl ${
+                is3DEnabled
+                  ? 'bg-[#120e1e]/92'
+                  : 'bg-[#120e1e]/85 backdrop-blur-md'
+              }`}
             >
               <span>
                 🧀 รอบ {roundNumber}
@@ -259,23 +367,54 @@ export const CheeseThiefCentralBoard: React.FC<
         </AnimatePresence>
       </div>
 
-      {/* 2. 100% Fullscreen Circular Midnight Cheese Table & 1-6 AM Clock Dial */}
-      <CheeseThiefCircularArena
+      {/* 2. Fullscreen Widescreen 3D Tabletop Centerpiece OR Classic 2D Circular Arena */}
+      {is3DEnabled ? (
+        <LazyCheeseThiefIpad3DArena
+          room={room}
+          players={players}
+          hourSecondsLeft={hourSecondsLeft}
+          debateSecondsLeft={debateSecondsLeft}
+          isLoading={isLoading}
+          onStartGame={onStartGame}
+          onOpenShareModal={onOpenShareModal}
+          onGrabCheese={onGrabCheese}
+          onPlayAgain={onPlayAgain}
+          onOpenScoreModal={onOpenScoreModal}
+          onForceAdvancePhase={onForceAdvancePhase}
+          onWebGLError={handleWebGLFallback}
+        />
+      ) : (
+        <CheeseThiefCircularArena
+          room={room}
+          players={players}
+          hourSecondsLeft={hourSecondsLeft}
+          debateSecondsLeft={debateSecondsLeft}
+          isLoading={isLoading}
+          onStartGame={onStartGame}
+          onOpenShareModal={onOpenShareModal}
+          onGrabCheese={onGrabCheese}
+          onPlayAgain={onPlayAgain}
+          onOpenScoreModal={onOpenScoreModal}
+          onForceAdvancePhase={onForceAdvancePhase}
+        />
+      )}
+
+      {/* 3. Theatrical Fullscreen 3D Cinema Cutscenes for iPad (Nightfall, Grand Dawn Heist, Verdict Spotlight) */}
+      <LazyIpadGrand3DCutscenes
+        mode={is3DEnabled ? activeCutscene : null}
         room={room}
         players={players}
-        hourSecondsLeft={hourSecondsLeft}
-        debateSecondsLeft={debateSecondsLeft}
-        isLoading={isLoading}
-        onStartGame={onStartGame}
-        onOpenShareModal={onOpenShareModal}
-        onGrabCheese={onGrabCheese}
-        onPlayAgain={onPlayAgain}
-        onOpenScoreModal={onOpenScoreModal}
-        onForceAdvancePhase={onForceAdvancePhase}
+        onComplete={() => setActiveCutscene(null)}
+        onSkip={() => setActiveCutscene(null)}
       />
 
-      {/* 3. Cinematic Suspense Cutscenes (Midnight Chime, Dawn Rooster Alarm, 3-2-1 Suspect Flip) */}
-      <CheeseThiefCinematicCutscenes room={room} players={players} />
+      {/* 4. Classic 2D Cutscenes (Night Hour Chime kept active; Dawn & Verdict handled by 3D Cinema when 3D is ON) */}
+      <CheeseThiefCinematicCutscenes
+        room={room}
+        players={players}
+        suppressDawnCutscene={is3DEnabled}
+        suppressVerdictCutscene={is3DEnabled}
+      />
     </div>
   );
 };

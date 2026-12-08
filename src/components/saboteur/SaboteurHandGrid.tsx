@@ -19,6 +19,7 @@ interface SaboteurHandGridProps {
   onCardTap: (cardId: string) => void;
   onToggleRotate?: () => void;
   onToggleDiscardMode: () => void;
+  is3DMode?: boolean;
 }
 
 export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
@@ -34,6 +35,7 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
   onCardTap,
   onToggleRotate,
   onToggleDiscardMode,
+  is3DMode = true,
 }) => {
   const [viewLayout, setViewLayout] = useState<'fan' | 'grid'>('fan');
 
@@ -298,6 +300,7 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
         isMyTurn={isMyTurn}
         isBlockedFromPath={isBlockedFromPath}
         isJailed={isJailed}
+        is3DMode={is3DMode}
       />
     </div>
   );

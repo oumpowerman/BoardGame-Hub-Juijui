@@ -4,6 +4,7 @@ import {
   isSuperAdminEmailAllowed,
   signEnterpriseSessionToken,
   verifyFirebaseIdTokenServerSide,
+  verifySupabaseAccessTokenServerSide,
 } from './authGuard.ts';
 import { getAllowedAdminEmails } from './commercialRepository.ts';
 import {
@@ -54,7 +55,7 @@ export function createSocialEloRouter(
     }
   });
 
-  // 2. Register or update player account (PIN or Google OAuth)
+  // 2. Register or update player account (PIN or Google OAuth via Supabase Auth)
   router.post('/users/register', mw.optionalAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const body = req.body || {};
@@ -62,7 +63,19 @@ export function createSocialEloRouter(
       let resolvedEmail = typeof body.email === 'string' ? body.email.trim() : undefined;
       let verifiedSuperAdmin = Boolean(req.actor?.isSuperAdmin);
 
-      if (typeof body.firebaseIdToken === 'string' && body.firebaseIdToken.length > 30) {
+      if (typeof body.supabaseAccessToken === 'string' && body.supabaseAccessToken.length > 30) {
+        const verified = await verifySupabaseAccessTokenServerSide(body.supabaseAccessToken);
+        if (verified) {
+          if (!req.actor?.isSuperAdmin && !resolvedUid) {
+            resolvedUid = verified.uid;
+          }
+          resolvedEmail = verified.email || resolvedEmail;
+          const allowedAdmins = await getAllowedAdminEmails();
+          verifiedSuperAdmin =
+            verifiedSuperAdmin ||
+            isSuperAdminEmailAllowed(verified.email, allowedAdmins);
+        }
+      } else if (typeof body.firebaseIdToken === 'string' && body.firebaseIdToken.length > 30) {
         const verified = await verifyFirebaseIdTokenServerSide(body.firebaseIdToken);
         if (verified) {
           if (!req.actor?.isSuperAdmin) {

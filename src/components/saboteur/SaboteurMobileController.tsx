@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Box,
   Check,
   Coins,
+  Compass,
   Eye,
   EyeOff,
   Flame,
@@ -30,6 +32,7 @@ import {
 import {
   SAB_GOAL_COORDS,
   SabBoardMap,
+  SabPlacedTile,
   getValidPlacementsForCard,
 } from '../../utils/saboteurEngine';
 import { BaseModal } from '../BaseModal';
@@ -40,6 +43,12 @@ import {
   SaboteurCinematicCutscenes,
   SaboteurDwarfMissionCardBox,
 } from './SaboteurFamilyAndCutscenes';
+import {
+  Mobile3DCameraView,
+  SaboteurMobile3DMineBoard,
+} from './three3d/SaboteurMobile3DMineBoard';
+import { Saboteur3DCardPreview } from './three3d/Saboteur3DCardPreview';
+import { Saboteur3DInspectModal } from './three3d/Saboteur3DInspectModal';
 
 export interface PrivateRevealInfo {
   kind: 'map' | 'inspect' | 'swap_hats';
@@ -93,6 +102,13 @@ export const SaboteurMobileController: React.FC<
   const [cardOnlyMode, setCardOnlyMode] = useState<boolean>(
     Boolean(room.sabIpadConnected)
   );
+  const [is3DMineMode, setIs3DMineMode] = useState<boolean>(true);
+  const [cameraViewMode, setCameraViewMode] =
+    useState<Mobile3DCameraView>('high');
+  const [inspectedBoardTile, setInspectedBoardTile] = useState<{
+    tile: SabPlacedTile;
+    coordKey: string;
+  } | null>(null);
   const [privateReveal, setPrivateReveal] = useState<PrivateRevealInfo | null>(
     null
   );
@@ -272,17 +288,30 @@ export const SaboteurMobileController: React.FC<
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={() => setIs3DMineMode((v) => !v)}
+            className={`min-h-[38px] px-2.5 py-1 rounded-xl border text-[11px] font-black cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              is3DMineMode
+                ? 'bg-amber-400 text-stone-950 border-amber-300 shadow'
+                : 'bg-stone-800 hover:bg-stone-700 text-stone-200 border-stone-700'
+            }`}
+            title="สลับโหมดแสดงผลเหมืองและการ์ด 3D / 2D"
+          >
+            <Box className="w-3.5 h-3.5" />
+            {is3DMineMode ? '3D' : '2D'}
+          </button>
+          <button
+            type="button"
             onClick={() => setCardOnlyMode((v) => !v)}
-            className={`px-2.5 py-1 rounded-xl border text-[11px] font-black cursor-pointer whitespace-nowrap ${
+            className={`min-h-[38px] px-2.5 py-1 rounded-xl border text-[11px] font-black cursor-pointer whitespace-nowrap ${
               cardOnlyMode
-                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                ? 'bg-amber-500/25 text-amber-200 border-amber-400/70'
                 : 'bg-stone-800 hover:bg-stone-700 text-amber-200 border-stone-700'
             }`}
             title="ซ่อนแผนที่ย่อบนมือถือเมื่อดูแผนที่เหมืองจากจอ iPad กลางโต๊ะ"
           >
-            {cardOnlyMode ? '🃏 โหมดเฉพาะไพ่' : '🗺️ แสดงแผนที่ย่อ'}
+            {cardOnlyMode ? '🃏 เฉพาะไพ่' : '🗺️ แผนที่'}
           </button>
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-black tabular-nums">
+          <span className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-black tabular-nums">
             <Coins className="w-3.5 h-3.5" />
             {myGold}
           </span>
@@ -394,8 +423,8 @@ export const SaboteurMobileController: React.FC<
         isRockfallTargeting ||
         isMapTargeting) && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-black text-amber-300">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-black text-amber-300 min-w-0">
               {isSelectedPath && !discardMode
                 ? isBlockedFromPath
                   ? 'คุณวางอุโมงค์ไม่ได้ (ติดกรงหรืออุปกรณ์พัง)'
@@ -405,8 +434,8 @@ export const SaboteurMobileController: React.FC<
                 : isMapTargeting
                 ? 'แตะการ์ดเป้าหมาย (?) เพื่อแอบส่อง!'
                 : room.sabIpadConnected
-                ? 'แผนที่เหมือง (ซิงก์ตรงกับจอกลาง iPad)'
-                : 'กระดานเหมือง 9 × 5'}
+                ? `แผนที่เหมือง ${is3DMineMode ? '3D ' : ''}(ซิงก์ตรงกับ iPad)`
+                : `กระดานเหมือง ${is3DMineMode ? '3D ' : ''}9 × 5`}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -414,16 +443,29 @@ export const SaboteurMobileController: React.FC<
                 <button
                   type="button"
                   onClick={() => setRotated((r) => !r)}
-                  className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                   หมุน 180°
                 </button>
               )}
+              {is3DMineMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCameraViewMode((v) => (v === 'high' ? 'tilted' : 'high'))
+                  }
+                  className="min-h-[40px] px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-amber-500/45 text-amber-200 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  title="สลับมุมกล้องสูงวางง่าย / มุมเอียง 3D ลึก"
+                >
+                  <Compass className="w-3.5 h-3.5 text-amber-400" />
+                  {cameraViewMode === 'high' ? 'มุมสูง' : 'มุมเอียง 3D'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsFullMapOpen(true)}
-                className="h-9 px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="min-h-[40px] px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
                 title="ขยายแผนที่เต็มจอ"
                 aria-label="ขยายแผนที่เต็มจอ"
               >
@@ -433,26 +475,112 @@ export const SaboteurMobileController: React.FC<
             </div>
           </div>
 
-          <SaboteurMineBoard
-            board={board}
-            validPlacementCoords={validPathCoords}
-            selectableRockfallMode={isRockfallTargeting}
-            selectableGoalMapMode={isMapTargeting}
-            highlightCoord={room.sabLastEvent?.highlightCoord}
-            privatePeekedGoals={myPlayer?.sabPeekedGoals}
-            onSelectEmptyCoord={handlePlaceTile}
-            onSelectRockfallCoord={handleRockfallCoord}
-            onSelectGoalSlot={handleMapGoalSlot}
-            sizeMode="mobile"
-          />
+          {/* Render inline 3D board ONLY when fullscreen modal is closed to stay within 1 active mine WebGL context */}
+          {is3DMineMode && !isFullMapOpen ? (
+            <SaboteurMobile3DMineBoard
+              board={board}
+              validPlacementCoords={validPathCoords}
+              selectedPathCardId={isSelectedPath && !discardMode ? selectedCardId : null}
+              selectedPathRotated={rotated}
+              selectableRockfallMode={isRockfallTargeting}
+              selectableGoalMapMode={isMapTargeting}
+              highlightCoord={room.sabLastEvent?.highlightCoord}
+              privatePeekedGoals={myPlayer?.sabPeekedGoals}
+              cameraViewMode={cameraViewMode}
+              sizeMode="mobile"
+              onSelectEmptyCoord={handlePlaceTile}
+              onSelectRockfallCoord={handleRockfallCoord}
+              onSelectGoalSlot={handleMapGoalSlot}
+              onInspectTile={(tile, coord) =>
+                setInspectedBoardTile({ tile, coordKey: coord })
+              }
+              onWebGLError={() => setIs3DMineMode(false)}
+            />
+          ) : (
+            <SaboteurMineBoard
+              board={board}
+              validPlacementCoords={validPathCoords}
+              selectableRockfallMode={isRockfallTargeting}
+              selectableGoalMapMode={isMapTargeting}
+              highlightCoord={room.sabLastEvent?.highlightCoord}
+              privatePeekedGoals={myPlayer?.sabPeekedGoals}
+              onSelectEmptyCoord={handlePlaceTile}
+              onSelectRockfallCoord={handleRockfallCoord}
+              onSelectGoalSlot={handleMapGoalSlot}
+              sizeMode="mobile"
+            />
+          )}
         </div>
       )}
+
+      {/* Selected Path Card Live 3D Turntable Preview Strip (instant 180° orientation check!) */}
+      {isMyTurn &&
+        !discardMode &&
+        isSelectedPath &&
+        selectedCardId &&
+        selectedDef &&
+        is3DMineMode &&
+        !isFullMapOpen &&
+        !privateReveal &&
+        !inspectedBoardTile && (
+          <div className="p-3 rounded-2xl bg-stone-900/95 border border-amber-500/60 flex items-center gap-3">
+            <div className="w-20 h-20 shrink-0">
+              <Saboteur3DCardPreview
+                cardId={selectedCardId}
+                rotated={rotated}
+                interactiveSpin={false}
+                className="w-full h-full"
+                fallback={
+                  <div className="w-full h-full p-1 rounded-xl bg-stone-950 border border-stone-700">
+                    <SaboteurTileSvg cardId={selectedCardId} rotated={rotated} />
+                  </div>
+                }
+              />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-[11px] font-bold text-amber-400">
+                พรีวิวโมเดลอุโมงค์ 3D {rotated ? '· หมุน 180°' : '· ทิศปกติ'}
+              </div>
+              <div className="text-sm font-black text-white truncate">
+                {selectedDef.nameTh}
+              </div>
+              <div className="text-[11px] text-stone-300">
+                {isBlockedFromPath
+                  ? 'ติดสถานะห้ามวางอุโมงค์ — กดทิ้งไพ่หรือซ่อมอุปกรณ์ก่อน'
+                  : validPathCoords.length > 0
+                  ? `แตะแท่นสีทองบนเหมือง 3D เพื่อวาง (${validPathCoords.length} ตำแหน่ง)`
+                  : 'ยังไม่มีช่องวางในทิศนี้ ลองกดหมุน 180° หรือเลือกใบอื่น'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="min-w-[40px] min-h-[40px] rounded-xl bg-stone-800 text-stone-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="ยกเลิกการ์ดที่เลือก"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
       {/* Contextual Action Tray when Action Card is Selected */}
       {isMyTurn && !discardMode && isSelectedAction && selectedDef && (
         <div className="p-3.5 rounded-2xl bg-stone-900 border-2 border-amber-500/70 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
+          <div className="flex items-start justify-between gap-3">
+            {is3DMineMode &&
+              selectedCardId &&
+              !isFullMapOpen &&
+              !privateReveal &&
+              !inspectedBoardTile && (
+                <div className="w-20 h-20 shrink-0">
+                  <Saboteur3DCardPreview
+                    cardId={selectedCardId}
+                    interactiveSpin
+                    className="w-full h-full"
+                  />
+                </div>
+              )}
+            <div className="min-w-0 flex-1">
               <h4 className="text-sm font-black text-amber-300">
                 ใช้การ์ด: {selectedDef.nameTh}
               </h4>
@@ -463,7 +591,7 @@ export const SaboteurMobileController: React.FC<
             <button
               type="button"
               onClick={clearSelection}
-              className="p-1.5 rounded-lg bg-stone-800 text-stone-400 hover:text-white cursor-pointer"
+              className="min-w-[40px] min-h-[40px] rounded-xl bg-stone-800 text-stone-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
               aria-label="ยกเลิกการ์ดที่เลือก"
             >
               <X className="w-4 h-4" />
@@ -669,7 +797,7 @@ export const SaboteurMobileController: React.FC<
         </div>
       )}
 
-      {/* Player Fan-Deck Hand (Tap to select on turn · Hold any card to inspect rules) */}
+      {/* Player Fan-Deck Hand (Tap to select on turn · Hold any card to inspect rules & 3D model) */}
       <SaboteurHandGrid
         hand={hand}
         isMyTurn={isMyTurn}
@@ -680,6 +808,7 @@ export const SaboteurMobileController: React.FC<
         selectedCardId={selectedCardId}
         discardSelectedIds={discardSelectedIds}
         rotated={rotated}
+        is3DMode={is3DMineMode}
         onCardTap={handleCardTap}
         onToggleRotate={() => setRotated((r) => !r)}
         onToggleDiscardMode={() => {
@@ -700,43 +829,98 @@ export const SaboteurMobileController: React.FC<
       {/* Suspenseful Framer Motion Cutscenes */}
       <SaboteurCinematicCutscenes room={room} />
 
+      {/* 360° 3D Board Tile & Dwarven Prop Inspector (when tapping any placed tile on mobile 3D board) */}
+      <Saboteur3DInspectModal
+        isOpen={Boolean(inspectedBoardTile)}
+        inspectedTile={inspectedBoardTile?.tile}
+        inspectedCoordKey={inspectedBoardTile?.coordKey}
+        onClose={() => setInspectedBoardTile(null)}
+      />
+
       {/* Fullscreen Zoomed Mine Board Modal (for precise tap placement on small phones) */}
       <BaseModal
         isOpen={isFullMapOpen}
         onClose={() => setIsFullMapOpen(false)}
-        title="แผนที่เหมืองแบบเต็มจอ"
+        title={`แผนที่เหมืองแบบเต็มจอ ${is3DMineMode ? '(3D)' : '(2D)'}`}
         subtitle="SABOTEUR 2 MINE MAP"
         maxWidth="full"
       >
         <div className="space-y-3">
-          {isSelectedPath && !discardMode && (
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-100 border border-amber-300">
-              <span className="text-xs font-extrabold text-amber-950">
-                แตะช่องสีทองเพื่อวาง &ldquo;{selectedDef?.nameTh}&rdquo;
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIs3DMineMode((v) => !v)}
+                className={`min-h-[42px] px-3 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer border ${
+                  is3DMineMode
+                    ? 'bg-amber-500 text-stone-950 border-amber-400'
+                    : 'bg-slate-800 text-white border-slate-700'
+                }`}
+              >
+                <Box className="w-4 h-4" />
+                {is3DMineMode ? 'โหมดเหมือง 3D' : 'โหมดเหมือง 2D'}
+              </button>
+              {is3DMineMode && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCameraViewMode((v) => (v === 'high' ? 'tilted' : 'high'))
+                  }
+                  className="min-h-[42px] px-3 rounded-xl bg-slate-900 text-amber-300 border border-amber-500/50 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Compass className="w-4 h-4" />
+                  {cameraViewMode === 'high' ? 'มุมสูงวางง่าย' : 'มุมเอียง 3D'}
+                </button>
+              )}
+            </div>
+
+            {isSelectedPath && !discardMode && (
               <button
                 type="button"
                 onClick={() => setRotated((r) => !r)}
-                className="min-h-[40px] px-3 rounded-xl bg-amber-500 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[42px] px-3.5 rounded-xl bg-amber-500 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
               >
                 <RotateCw className="w-4 h-4" />
-                หมุน 180°
+                หมุน 180° ({selectedDef?.nameTh})
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
-          <SaboteurMineBoard
-            board={board}
-            validPlacementCoords={validPathCoords}
-            selectableRockfallMode={isRockfallTargeting}
-            selectableGoalMapMode={isMapTargeting}
-            highlightCoord={room.sabLastEvent?.highlightCoord}
-            privatePeekedGoals={myPlayer?.sabPeekedGoals}
-            onSelectEmptyCoord={handlePlaceTile}
-            onSelectRockfallCoord={handleRockfallCoord}
-            onSelectGoalSlot={handleMapGoalSlot}
-            sizeMode="modal"
-          />
+          {is3DMineMode ? (
+            <SaboteurMobile3DMineBoard
+              board={board}
+              validPlacementCoords={validPathCoords}
+              selectedPathCardId={isSelectedPath && !discardMode ? selectedCardId : null}
+              selectedPathRotated={rotated}
+              selectableRockfallMode={isRockfallTargeting}
+              selectableGoalMapMode={isMapTargeting}
+              highlightCoord={room.sabLastEvent?.highlightCoord}
+              privatePeekedGoals={myPlayer?.sabPeekedGoals}
+              cameraViewMode={cameraViewMode}
+              sizeMode="modal"
+              onSelectEmptyCoord={handlePlaceTile}
+              onSelectRockfallCoord={handleRockfallCoord}
+              onSelectGoalSlot={handleMapGoalSlot}
+              onInspectTile={(tile, coord) => {
+                setIsFullMapOpen(false);
+                setInspectedBoardTile({ tile, coordKey: coord });
+              }}
+              onWebGLError={() => setIs3DMineMode(false)}
+            />
+          ) : (
+            <SaboteurMineBoard
+              board={board}
+              validPlacementCoords={validPathCoords}
+              selectableRockfallMode={isRockfallTargeting}
+              selectableGoalMapMode={isMapTargeting}
+              highlightCoord={room.sabLastEvent?.highlightCoord}
+              privatePeekedGoals={myPlayer?.sabPeekedGoals}
+              onSelectEmptyCoord={handlePlaceTile}
+              onSelectRockfallCoord={handleRockfallCoord}
+              onSelectGoalSlot={handleMapGoalSlot}
+              sizeMode="modal"
+            />
+          )}
         </div>
       </BaseModal>
 
@@ -751,11 +935,40 @@ export const SaboteurMobileController: React.FC<
         {privateReveal && (
           <div className="text-center space-y-4 py-2">
             {privateReveal.kind === 'map' && (
-              <div className="w-28 h-28 mx-auto">
-                <SaboteurTileSvg
-                  cardId={privateReveal.isGold ? 'goal_gold' : 'goal_stone_a'}
-                  revealed
-                />
+              <div className="space-y-2">
+                {is3DMineMode ? (
+                  <Saboteur3DCardPreview
+                    privateGoalReveal={{
+                      isGold: Boolean(privateReveal.isGold),
+                    }}
+                    interactiveSpin
+                    className="w-full h-48 mx-auto"
+                    fallback={
+                      <div className="w-28 h-28 mx-auto">
+                        <SaboteurTileSvg
+                          cardId={
+                            privateReveal.isGold ? 'goal_gold' : 'goal_stone_a'
+                          }
+                          revealed
+                        />
+                      </div>
+                    }
+                  />
+                ) : (
+                  <div className="w-28 h-28 mx-auto">
+                    <SaboteurTileSvg
+                      cardId={privateReveal.isGold ? 'goal_gold' : 'goal_stone_a'}
+                      revealed
+                    />
+                  </div>
+                )}
+                {is3DMineMode && (
+                  <p className="text-[11px] font-bold text-amber-700">
+                    {privateReveal.isGold
+                      ? '🪙 พบหีบขุมทองคำ 3D! ลากนิ้วหมุนชมได้ 360° (ข้อมูลลับเฉพาะเครื่องคุณ)'
+                      : '🪨 การ์ดนี้เป็นหินเปล่า 3D ลากนิ้วหมุนชมได้ 360°'}
+                  </p>
+                )}
               </div>
             )}
 

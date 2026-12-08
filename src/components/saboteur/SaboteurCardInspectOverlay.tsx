@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Clock, Hand } from 'lucide-react';
 import { getSabCardGuideInfo } from '../../data/saboteurCardGuide';
 import { SaboteurActionCardVisual, SaboteurTileSvg } from './SaboteurTileSvg';
+import { Saboteur3DCardPreview } from './three3d/Saboteur3DCardPreview';
 
 interface SaboteurCardInspectOverlayProps {
   cardId: string | null;
@@ -10,17 +11,37 @@ interface SaboteurCardInspectOverlayProps {
   isMyTurn: boolean;
   isBlockedFromPath: boolean;
   isJailed: boolean;
+  is3DMode?: boolean;
 }
 
 export const SaboteurCardInspectOverlay: React.FC<
   SaboteurCardInspectOverlayProps
-> = ({ cardId, rotated = false, isMyTurn, isBlockedFromPath, isJailed }) => {
+> = ({
+  cardId,
+  rotated = false,
+  isMyTurn,
+  isBlockedFromPath,
+  isJailed,
+  is3DMode = true,
+}) => {
   const guide = cardId ? getSabCardGuideInfo(cardId) : null;
 
   const showPathBlockedHint =
     Boolean(guide) &&
     guide?.def.kind === 'path' &&
     isBlockedFromPath;
+
+  const fallback2DVisual = guide ? (
+    guide.def.kind === 'path' ? (
+      <div className="w-full aspect-square p-1">
+        <SaboteurTileSvg cardId={guide.cardId} rotated={rotated} />
+      </div>
+    ) : (
+      <div className="w-full h-full p-1">
+        <SaboteurActionCardVisual cardId={guide.cardId} />
+      </div>
+    )
+  ) : null;
 
   return (
     <AnimatePresence>
@@ -31,7 +52,7 @@ export const SaboteurCardInspectOverlay: React.FC<
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4 bg-stone-950/75 backdrop-blur-sm select-none"
+          className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4 bg-stone-950/80 select-none"
           aria-live="polite"
         >
           <motion.div
@@ -42,17 +63,27 @@ export const SaboteurCardInspectOverlay: React.FC<
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className={`w-full max-w-md rounded-2xl bg-[#1c1613] border ${guide.accentBorder} shadow-2xl overflow-hidden`}
           >
-            {/* Top Showcase: Enlarged Card Visual + Title & Unboxed Metadata */}
+            {/* Top Showcase: Enlarged 3D Card Model (or 2D fallback) + Title & Metadata */}
             <div className="p-4 sm:p-5 flex items-center gap-4 border-b border-stone-800/90 bg-[#231b17]">
-              <div className="w-24 sm:w-28 aspect-[3/4] shrink-0 rounded-xl bg-stone-900/90 border border-stone-700/80 p-1.5 flex items-center justify-center">
-                {guide.def.kind === 'path' ? (
-                  <div className="w-full aspect-square">
-                    <SaboteurTileSvg cardId={guide.cardId} rotated={rotated} />
-                  </div>
-                ) : (
-                  <SaboteurActionCardVisual cardId={guide.cardId} />
-                )}
-              </div>
+              {is3DMode ? (
+                <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0">
+                  <Saboteur3DCardPreview
+                    cardId={guide.cardId}
+                    rotated={rotated}
+                    interactiveSpin={false}
+                    className="w-full h-full"
+                    fallback={
+                      <div className="w-full h-full rounded-xl bg-stone-900/90 border border-stone-700/80 flex items-center justify-center">
+                        {fallback2DVisual}
+                      </div>
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="w-24 sm:w-28 aspect-[3/4] shrink-0 rounded-xl bg-stone-900/90 border border-stone-700/80 p-1.5 flex items-center justify-center">
+                  {fallback2DVisual}
+                </div>
+              )}
 
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="text-xs font-semibold text-stone-400 flex items-center gap-1.5 flex-wrap">

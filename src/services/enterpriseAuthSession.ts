@@ -1,4 +1,4 @@
-import { auth } from '../firebase/config';
+import { getActiveSupabaseSession } from './supabaseBrowserClient';
 
 // Held strictly in JS memory (never localStorage/sessionStorage)
 let inMemoryEnterpriseToken: string | null = null;
@@ -6,7 +6,16 @@ let inMemoryEnterpriseToken: string | null = null;
 export interface EnterpriseServerStatus {
   databaseMode: 'supabase-postgres' | 'hybrid-local';
   schemaV2Ready?: boolean;
+  schemaV3Ready?: boolean;
   wsEnabled: boolean;
+  realtimeMode?: 'supabase-realtime' | 'local-ws' | 'polling';
+  legacyFirebaseEnabled?: boolean;
+  supabase?: {
+    url: string;
+    anonKey: string;
+    authEnabled: boolean;
+    realtimeEnabled: boolean;
+  };
   pinAuth: {
     pinManagedByEnv: boolean;
     hasPinConfigured: boolean;
@@ -37,14 +46,12 @@ export async function getEnterpriseAuthHeaders(): Promise<Record<string, string>
   }
 
   try {
-    if (auth.currentUser) {
-      const idToken = await auth.currentUser.getIdToken();
-      if (idToken) {
-        headers.Authorization = `Bearer ${idToken}`;
-      }
+    const sbSession = await getActiveSupabaseSession();
+    if (sbSession?.accessToken) {
+      headers.Authorization = `Bearer ${sbSession.accessToken}`;
     }
   } catch {
-    // Proceed unauthenticated if Firebase user token unavailable
+    // Proceed unauthenticated if Supabase Auth session is unavailable
   }
 
   return headers;
@@ -72,7 +79,11 @@ export async function enterpriseFetch<T>(
   }
 
   if (!res.ok) {
-    const errObj = parsed as { error?: string; message?: string; requiresInitialClaim?: boolean } | null;
+    const errObj = parsed as {
+      error?: string;
+      message?: string;
+      requiresInitialClaim?: boolean;
+    } | null;
     const err = new Error(
       errObj?.error || errObj?.message || `HTTP ${res.status}`
     ) as Error & { status?: number; data?: unknown };
@@ -92,23 +103,35 @@ export async function fetchEnterpriseStatus(
 }
 
 export async function exchangeEnterpriseSession(params: {
-  uid: string;
-  accountName: string;
+  uid?: string;
+  accountName?: string;
   email?: string;
   avatarUrl?: string;
-}): Promise<{ token: string; isSuperAdmin: boolean } | null> {
+  supabaseAccessToken?: string;
+  firebaseIdToken?: string;
+}): Promise<{
+  token: string;
+  isSuperAdmin: boolean;
+  profile?: Record<string, unknown>;
+} | null> {
   try {
-    let firebaseIdToken: string | undefined;
-    if (auth.currentUser) {
-      firebaseIdToken = await auth.currentUser.getIdToken().catch(() => undefined);
+    let supabaseAccessToken = params.supabaseAccessToken;
+    if (!supabaseAccessToken && !params.firebaseIdToken) {
+      const sbSession = await getActiveSupabaseSession().catch(() => null);
+      if (sbSession?.accessToken) {
+        supabaseAccessToken = sbSession.accessToken;
+      }
     }
+
     const res = await enterpriseFetch<{
       token: string;
       isSuperAdmin: boolean;
+      profile?: Record<string, unknown>;
     }>('/api/enterprise/auth/session', {
       method: 'POST',
       body: JSON.stringify({
-        firebaseIdToken,
+        supabaseAccessToken,
+        firebaseIdToken: params.firebaseIdToken,
         uid: params.uid,
         accountName: params.accountName,
         email: params.email,
@@ -130,14 +153,14 @@ export async function loginSuperAdminWithPinServer(
 ): Promise<{
   ok: boolean;
   requiresInitialClaim?: boolean;
+  token?: string;
   error?: string;
-  profile?: { uid: string; email?: string; accountName: string };
 }> {
   try {
     const res = await enterpriseFetch<{
       ok: boolean;
       token: string;
-      profile: { uid: string; email?: string; accountName: string };
+      profile: unknown;
     }>('/api/enterprise/auth/admin-pin', {
       method: 'POST',
       body: JSON.stringify({ email, pin }),
@@ -145,13 +168,13 @@ export async function loginSuperAdminWithPinServer(
     if (res.token) {
       setInMemoryEnterpriseToken(res.token);
     }
-    return { ok: true, profile: res.profile };
+    return { ok: true, token: res.token };
   } catch (err) {
     const e = err as Error & { data?: { requiresInitialClaim?: boolean } };
     return {
       ok: false,
       requiresInitialClaim: Boolean(e.data?.requiresInitialClaim),
-      error: e.message || 'เข้าสู่ระบบ Super Admin ไม่สำเร็จ',
+      error: e.message,
     };
   }
 }
@@ -159,28 +182,23 @@ export async function loginSuperAdminWithPinServer(
 export async function claimSuperAdminPinServer(
   email: string,
   pin: string
-): Promise<{
-  ok: boolean;
-  error?: string;
-  profile?: { uid: string; email?: string; accountName: string };
-}> {
+): Promise<{ ok: boolean; token?: string; error?: string }> {
   try {
-    const res = await enterpriseFetch<{
-      ok: boolean;
-      token: string;
-      profile: { uid: string; email?: string; accountName: string };
-    }>('/api/enterprise/auth/admin-pin/claim', {
-      method: 'POST',
-      body: JSON.stringify({ email, pin }),
-    });
+    const res = await enterpriseFetch<{ ok: boolean; token: string }>(
+      '/api/enterprise/auth/admin-pin/claim',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, pin }),
+      }
+    );
     if (res.token) {
       setInMemoryEnterpriseToken(res.token);
     }
-    return { ok: true, profile: res.profile };
+    return { ok: true, token: res.token };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'ตั้งรหัส PIN ไม่สำเร็จ',
+      error: err instanceof Error ? err.message : 'ไม่สามารถตั้งรหัส PIN ได้',
     };
   }
 }

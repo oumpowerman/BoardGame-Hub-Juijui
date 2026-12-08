@@ -291,11 +291,18 @@ export const CheeseThiefFamilyPenaltyCard: React.FC<{
 interface CheeseThiefCinematicCutscenesProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
+  suppressDawnCutscene?: boolean;
+  suppressVerdictCutscene?: boolean;
 }
 
 export const CheeseThiefCinematicCutscenes: React.FC<
   CheeseThiefCinematicCutscenesProps
-> = ({ room, players }) => {
+> = ({
+  room,
+  players,
+  suppressDawnCutscene = false,
+  suppressVerdictCutscene = false,
+}) => {
   const [activeHourCutscene, setActiveHourCutscene] = useState<number | null>(
     null
   );
@@ -333,7 +340,7 @@ export const CheeseThiefCinematicCutscenes: React.FC<
     const next = room.status;
     prevStatusRef.current = next;
 
-    if (next === 'voting' && prev !== 'voting') {
+    if (next === 'voting' && prev !== 'voting' && !suppressDawnCutscene) {
       setShowDawnCutscene(true);
       const timer = window.setTimeout(() => {
         setShowDawnCutscene(false);
@@ -341,7 +348,7 @@ export const CheeseThiefCinematicCutscenes: React.FC<
       return () => window.clearTimeout(timer);
     }
 
-    if (next === 'game_over' && prev !== 'game_over') {
+    if (next === 'game_over' && prev !== 'game_over' && !suppressVerdictCutscene) {
       setVerdictCountdown(3);
       const t1 = window.setTimeout(() => setVerdictCountdown(2), 650);
       const t2 = window.setTimeout(() => setVerdictCountdown(1), 1300);

@@ -4,7 +4,8 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parsePromptPayTarget } from '../../src/utils/promptpayQr.ts';
-import { PaginatedResult } from './types.ts';
+import { getSupabaseAdmin } from './supabaseClient.ts';
+import { COMMERCIAL_CONFIG_ID, PaginatedResult } from './types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,7 +13,7 @@ const __dirname = path.dirname(__filename);
 export type PaidCoreTierId = 'pro' | 'ultra' | 'enterprise';
 
 export interface SlipOkServerSettings {
-  enabled: boolean;
+  enabled: boolean | null;
   branchId: string;
   apiKey: string;
   updatedAt: string;
@@ -75,8 +76,12 @@ export interface SlipOkVerifyApiResult {
 function resolveSlipStorePath(): string {
   const explicitDir = (process.env.ENTERPRISE_DATA_DIR || '').trim();
   if (explicitDir) {
-    fs.mkdirSync(explicitDir, { recursive: true });
-    return path.resolve(explicitDir, '.enterprise-slips.json');
+    try {
+      fs.mkdirSync(explicitDir, { recursive: true });
+      return path.resolve(explicitDir, '.enterprise-slips.json');
+    } catch {
+      // Fallback to tmpdir below
+    }
   }
   const isNodeTest =
     Boolean(process.env.NODE_TEST_CONTEXT) ||
@@ -86,6 +91,9 @@ function resolveSlipStorePath(): string {
     const tmpDir = path.join(os.tmpdir(), `tabletop-nexus-test-${process.pid}`);
     fs.mkdirSync(tmpDir, { recursive: true });
     return path.join(tmpDir, '.enterprise-slips.json');
+  }
+  if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'tabletop-nexus-slips.json');
   }
   return path.resolve(__dirname, '../../.enterprise-slips.json');
 }
@@ -101,7 +109,7 @@ function createEmptyStore(): SlipStoreFile {
       updatedAt: nowIso,
     },
     slipOk: {
-      enabled: false,
+      enabled: null,
       branchId: '',
       apiKey: '',
       updatedAt: nowIso,
@@ -125,6 +133,10 @@ function loadSlipStore(): SlipStoreFile {
         slipOk: {
           ...base.slipOk,
           ...(parsed.slipOk || {}),
+          enabled:
+            typeof parsed.slipOk?.enabled === 'boolean'
+              ? parsed.slipOk.enabled
+              : null,
         },
         slips: Array.isArray(parsed.slips) ? parsed.slips : [],
       };
@@ -146,7 +158,7 @@ function persistSlipStore(): void {
     fs.writeFileSync(tmpFile, JSON.stringify(slipStore, null, 2), 'utf8');
     fs.renameSync(tmpFile, SLIP_STORE_FILE);
   } catch {
-    // Ignore write failures in read-only environments
+    // Ignore write failures in read-only serverless environments
   }
 }
 
@@ -176,19 +188,85 @@ function maskSecretKey(raw: string): string {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
-export function getPromptPayServerSettings(): PromptPayServerSettings {
+function sanitizeIlikeTerm(raw: string): string {
+  return raw.trim().replace(/[%,()*]/g, '').slice(0, 80);
+}
+
+function isMissingV3SchemaError(
+  err: { code?: string; message?: string } | null
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || '');
+  const msg = String(err.message || '');
+  return (
+    code === '42703' ||
+    code === '42P01' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    msg.includes('verified_slips') ||
+    msg.includes('promptpay_target') ||
+    msg.includes('slipok_')
+  );
+}
+
+let cachedV3Ready: { ready: boolean; checkedAt: number } | null = null;
+
+export async function checkSupabaseV3SlipSchemaReady(
+  force = false
+): Promise<boolean> {
+  const sb = getSupabaseAdmin();
+  if (!sb) return false;
+  if (!force && cachedV3Ready && Date.now() - cachedV3Ready.checkedAt < 20_000) {
+    return cachedV3Ready.ready;
+  }
+  const [cfgRes, slipsRes] = await Promise.all([
+    sb
+      .from('commercial_config')
+      .select('id, promptpay_target, slipok_enabled')
+      .eq('id', COMMERCIAL_CONFIG_ID)
+      .limit(1),
+    sb.from('verified_slips').select('id').limit(1),
+  ]);
+  const ready = !cfgRes.error && !slipsRes.error;
+  cachedV3Ready = { ready, checkedAt: Date.now() };
+  return ready;
+}
+
+export async function getPromptPayServerSettings(): Promise<PromptPayServerSettings> {
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('commercial_config')
+      .select('promptpay_target, promptpay_account_name, updated_at')
+      .eq('id', COMMERCIAL_CONFIG_ID)
+      .maybeSingle();
+    if (!error && data) {
+      return {
+        target: String(data.promptpay_target || ''),
+        accountName: String(data.promptpay_account_name || ''),
+        updatedAt: String(data.updated_at || slipStore.promptPay.updatedAt),
+      };
+    }
+    if (error && !isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
   return { ...slipStore.promptPay };
 }
 
-export function updatePromptPayServerSettings(patch: {
+export async function updatePromptPayServerSettings(patch: {
   target?: string;
   accountName?: string;
-}): PromptPayServerSettings {
+}): Promise<PromptPayServerSettings> {
   const nowIso = new Date().toISOString();
+  const current = await getPromptPayServerSettings();
+  let nextTarget = current.target;
+  let nextAccountName = current.accountName;
+
   if (patch.target !== undefined) {
     const trimmed = String(patch.target || '').trim();
     if (!trimmed) {
-      slipStore.promptPay.target = '';
+      nextTarget = '';
     } else {
       const parsed = parsePromptPayTarget(trimmed);
       if (!parsed) {
@@ -196,51 +274,99 @@ export function updatePromptPayServerSettings(patch: {
           'เลขพร้อมเพย์ไม่ถูกต้อง กรุณากรอกเบอร์มือถือ 10 หลัก, เลขบัตร 13 หลัก หรือ e-Wallet 15 หลัก'
         );
       }
-      slipStore.promptPay.target = parsed.normalized;
+      nextTarget = parsed.normalized;
     }
   }
   if (patch.accountName !== undefined) {
-    slipStore.promptPay.accountName = String(patch.accountName || '')
-      .trim()
-      .slice(0, 80);
+    nextAccountName = String(patch.accountName || '').trim().slice(0, 80);
   }
-  slipStore.promptPay.updatedAt = nowIso;
+
+  slipStore.promptPay = {
+    target: nextTarget,
+    accountName: nextAccountName,
+    updatedAt: nowIso,
+  };
   persistSlipStore();
-  return getPromptPayServerSettings();
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { error } = await sb.from('commercial_config').upsert({
+      id: COMMERCIAL_CONFIG_ID,
+      promptpay_target: nextTarget,
+      promptpay_account_name: nextAccountName,
+      updated_at: nowIso,
+    });
+    if (error && !isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  return { ...slipStore.promptPay };
 }
 
-export function getEffectiveSlipOkCredentials(): {
+export async function getEffectiveSlipOkCredentials(): Promise<{
   enabled: boolean;
   branchId: string;
   apiKey: string;
   managedByEnv: boolean;
   isConfigured: boolean;
-} {
+  updatedAt: string;
+}> {
   const envBranch = (process.env.SLIPOK_BRANCH_ID || '').trim();
   const envKey = (process.env.SLIPOK_API_KEY || '').trim();
-  if (envBranch && envKey) {
+  const hasEnvCreds = Boolean(envBranch && envKey);
+
+  let storedEnabled: boolean | null = slipStore.slipOk.enabled;
+  let storedBranch = slipStore.slipOk.branchId.trim();
+  let storedApiKey = slipStore.slipOk.apiKey.trim();
+  let updatedAt = slipStore.slipOk.updatedAt;
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('commercial_config')
+      .select('slipok_enabled, slipok_branch_id, slipok_api_key, updated_at')
+      .eq('id', COMMERCIAL_CONFIG_ID)
+      .maybeSingle();
+    if (!error && data) {
+      storedEnabled =
+        typeof data.slipok_enabled === 'boolean' ? data.slipok_enabled : null;
+      storedBranch = String(data.slipok_branch_id || '').trim();
+      storedApiKey = String(data.slipok_api_key || '').trim();
+      updatedAt = String(data.updated_at || updatedAt);
+    } else if (error && !isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  if (hasEnvCreds) {
+    const envDisabledExplicitly =
+      String(process.env.SLIPOK_ENABLED || '').toLowerCase() === 'false';
+    const enabled =
+      storedEnabled !== null ? storedEnabled : !envDisabledExplicitly;
     return {
-      enabled: slipStore.slipOk.updatedAt ? slipStore.slipOk.enabled : true,
+      enabled,
       branchId: envBranch,
       apiKey: envKey,
       managedByEnv: true,
       isConfigured: true,
+      updatedAt,
     };
   }
-  const branchId = slipStore.slipOk.branchId.trim();
-  const apiKey = slipStore.slipOk.apiKey.trim();
-  const isConfigured = Boolean(branchId && apiKey);
+
+  const isConfigured = Boolean(storedBranch && storedApiKey);
   return {
-    enabled: Boolean(slipStore.slipOk.enabled && isConfigured),
-    branchId,
-    apiKey,
+    enabled: Boolean(storedEnabled === true && isConfigured),
+    branchId: storedBranch,
+    apiKey: storedApiKey,
     managedByEnv: false,
     isConfigured,
+    updatedAt,
   };
 }
 
-export function getPublicSlipOkAdminView(): PublicSlipOkAdminView {
-  const effective = getEffectiveSlipOkCredentials();
+export async function getPublicSlipOkAdminView(): Promise<PublicSlipOkAdminView> {
+  const effective = await getEffectiveSlipOkCredentials();
   return {
     enabled: effective.enabled,
     branchId: effective.branchId,
@@ -248,44 +374,72 @@ export function getPublicSlipOkAdminView(): PublicSlipOkAdminView {
     maskedApiKey: maskSecretKey(effective.apiKey),
     managedByEnv: effective.managedByEnv,
     isConfigured: effective.isConfigured,
-    updatedAt: slipStore.slipOk.updatedAt,
+    updatedAt: effective.updatedAt,
   };
 }
 
-export function updateSlipOkServerSettings(patch: {
+export async function updateSlipOkServerSettings(patch: {
   enabled?: boolean;
   branchId?: string;
   apiKey?: string;
-}): PublicSlipOkAdminView {
+}): Promise<PublicSlipOkAdminView> {
   const nowIso = new Date().toISOString();
   const envBranch = (process.env.SLIPOK_BRANCH_ID || '').trim();
   const envKey = (process.env.SLIPOK_API_KEY || '').trim();
+  const managedByEnv = Boolean(envBranch && envKey);
 
-  if (patch.branchId !== undefined && !(envBranch && envKey)) {
-    slipStore.slipOk.branchId = String(patch.branchId || '')
+  const current = await getEffectiveSlipOkCredentials();
+  let nextBranchId = managedByEnv ? current.branchId : current.branchId;
+  let nextApiKey = managedByEnv ? current.apiKey : current.apiKey;
+  let nextEnabled: boolean | null =
+    typeof patch.enabled === 'boolean' ? patch.enabled : current.enabled;
+
+  if (!managedByEnv && patch.branchId !== undefined) {
+    nextBranchId = String(patch.branchId || '')
       .trim()
       .replace(/[^a-zA-Z0-9_-]/g, '')
       .slice(0, 48);
   }
-  if (patch.apiKey !== undefined && !(envBranch && envKey)) {
+  if (!managedByEnv && patch.apiKey !== undefined) {
     const cleanKey = String(patch.apiKey || '').trim().slice(0, 256);
     if (cleanKey.length > 0) {
-      slipStore.slipOk.apiKey = cleanKey;
+      nextApiKey = cleanKey;
+      if (patch.enabled === undefined) {
+        nextEnabled = true;
+      }
     }
   }
-  if (typeof patch.enabled === 'boolean') {
-    slipStore.slipOk.enabled = patch.enabled;
-  } else if (patch.apiKey && patch.apiKey.trim().length > 0) {
-    slipStore.slipOk.enabled = true;
+
+  slipStore.slipOk = {
+    enabled: nextEnabled,
+    branchId: managedByEnv ? slipStore.slipOk.branchId : nextBranchId,
+    apiKey: managedByEnv ? slipStore.slipOk.apiKey : nextApiKey,
+    updatedAt: nowIso,
+  };
+  persistSlipStore();
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const dbPatch: Record<string, unknown> = {
+      id: COMMERCIAL_CONFIG_ID,
+      slipok_enabled: nextEnabled,
+      updated_at: nowIso,
+    };
+    if (!managedByEnv) {
+      dbPatch.slipok_branch_id = nextBranchId;
+      dbPatch.slipok_api_key = nextApiKey;
+    }
+    const { error } = await sb.from('commercial_config').upsert(dbPatch);
+    if (error && !isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
   }
 
-  slipStore.slipOk.updatedAt = nowIso;
-  persistSlipStore();
   return getPublicSlipOkAdminView();
 }
 
-export function isSlipOkReadyForPublicPayments(): boolean {
-  const effective = getEffectiveSlipOkCredentials();
+export async function isSlipOkReadyForPublicPayments(): Promise<boolean> {
+  const effective = await getEffectiveSlipOkCredentials();
   return Boolean(effective.enabled && effective.branchId && effective.apiKey);
 }
 
@@ -296,22 +450,59 @@ export function normalizeTransRef(raw: string | null | undefined): string {
     .replace(/\s+/g, '');
 }
 
-export function isTransRefAlreadyUsed(rawTransRef: string): boolean {
+function mapDbSlipRow(row: Record<string, unknown>): VerifiedSlipRecord {
+  return {
+    id: String(row.id),
+    transRef: String(row.trans_ref),
+    tierId: (String(row.tier_id) as PaidCoreTierId) || 'pro',
+    tierName: String(row.tier_name || ''),
+    expectedAmount: Number(row.expected_amount || 0),
+    verifiedAmount: Number(row.verified_amount || 0),
+    sendingBank: String(row.sending_bank || ''),
+    receivingBank: String(row.receiving_bank || ''),
+    senderName: String(row.sender_name || ''),
+    receiverName: String(row.receiver_name || ''),
+    transDate: String(row.trans_date || ''),
+    transTime: String(row.trans_time || ''),
+    issuedLicenseCode: String(row.issued_license_code || ''),
+    status: 'verified',
+    createdAt: String(row.created_at || new Date().toISOString()),
+  };
+}
+
+export async function isTransRefAlreadyUsed(rawTransRef: string): Promise<boolean> {
   const clean = normalizeTransRef(rawTransRef);
   if (!clean) return false;
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('verified_slips')
+      .select('id')
+      .eq('trans_ref', clean)
+      .limit(1);
+    if (!error) {
+      return Array.isArray(data) && data.length > 0;
+    }
+    if (!isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
+
   return slipStore.slips.some((s) => normalizeTransRef(s.transRef) === clean);
 }
 
-export function recordVerifiedSlip(
+export async function recordVerifiedSlip(
   input: Omit<VerifiedSlipRecord, 'id' | 'status' | 'createdAt'>
-): VerifiedSlipRecord {
+): Promise<VerifiedSlipRecord> {
   const cleanRef = normalizeTransRef(input.transRef);
   if (!cleanRef) {
     throw new Error('ไม่พบเลขอ้างอิงธุรกรรม (transRef) ในสลิป');
   }
-  if (isTransRefAlreadyUsed(cleanRef)) {
+  if (await isTransRefAlreadyUsed(cleanRef)) {
     throw new Error('สลิปนี้ถูกใช้งานเปิดสิทธิ์แพ็กเกจไปแล้ว');
   }
+
   const entry: VerifiedSlipRecord = {
     ...input,
     id: `slip_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
@@ -319,20 +510,86 @@ export function recordVerifiedSlip(
     status: 'verified',
     createdAt: new Date().toISOString(),
   };
+
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    const { data, error } = await sb
+      .from('verified_slips')
+      .insert({
+        id: entry.id,
+        trans_ref: entry.transRef,
+        tier_id: entry.tierId,
+        tier_name: entry.tierName,
+        expected_amount: entry.expectedAmount,
+        verified_amount: entry.verifiedAmount,
+        sending_bank: entry.sendingBank,
+        receiving_bank: entry.receivingBank,
+        sender_name: entry.senderName,
+        receiver_name: entry.receiverName,
+        trans_date: entry.transDate,
+        trans_time: entry.transTime,
+        issued_license_code: entry.issuedLicenseCode,
+        status: 'verified',
+        created_at: entry.createdAt,
+      })
+      .select('*')
+      .maybeSingle();
+
+    if (!error && data) {
+      return mapDbSlipRow(data as Record<string, unknown>);
+    }
+    if (error?.code === '23505') {
+      throw new Error('สลิปนี้ถูกใช้งานเปิดสิทธิ์แพ็กเกจไปแล้ว');
+    }
+    if (error && !isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
+
   slipStore.slips = [entry, ...slipStore.slips];
   persistSlipStore();
   return entry;
 }
 
-export function listVerifiedSlipsPaginated(params: {
+export async function listVerifiedSlipsPaginated(params: {
   search?: string;
   page?: number;
   pageSize?: number;
-}): PaginatedResult<VerifiedSlipRecord> {
+}): Promise<PaginatedResult<VerifiedSlipRecord>> {
   const page = Math.max(1, Number(params.page) || 1);
   const pageSize = Math.max(5, Math.min(50, Number(params.pageSize) || 15));
-  const search = String(params.search || '').trim().toLowerCase();
+  const rawSearch = sanitizeIlikeTerm(params.search || '');
 
+  const sb = getSupabaseAdmin();
+  if (sb) {
+    let q = sb.from('verified_slips').select('*', { count: 'exact' });
+    if (rawSearch) {
+      q = q.or(
+        `trans_ref.ilike.%${rawSearch}%,issued_license_code.ilike.%${rawSearch}%,sender_name.ilike.%${rawSearch}%,tier_name.ilike.%${rawSearch}%`
+      );
+    }
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
+    const { data, count, error } = await q
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (!error) {
+      const totalCount = Number(count || 0);
+      return {
+        items: (data || []).map((r) => mapDbSlipRow(r as Record<string, unknown>)),
+        totalCount,
+        page,
+        pageSize,
+        totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+      };
+    }
+    if (!isMissingV3SchemaError(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  const search = rawSearch.toLowerCase();
   const filtered = slipStore.slips.filter((item) => {
     if (!search) return true;
     return (
@@ -404,7 +661,10 @@ export function parseSlipDataUrl(
   return { buffer, mimeType: mime, extension };
 }
 
-function mapSlipOkErrorCodeToThai(code: string | undefined, fallback?: string): string {
+function mapSlipOkErrorCodeToThai(
+  code: string | undefined,
+  fallback?: string
+): string {
   switch (String(code || '')) {
     case '1002':
       return 'การเชื่อมต่อ SlipOK API Key ไม่ถูกต้อง กรุณาแจ้งผู้ดูแลระบบ';
@@ -428,7 +688,7 @@ export async function verifySlipImageWithSlipOk(params: {
   expectedAmount: number;
   fetcher?: typeof fetch;
 }): Promise<SlipOkVerifyApiResult> {
-  const creds = getEffectiveSlipOkCredentials();
+  const creds = await getEffectiveSlipOkCredentials();
   if (!creds.enabled || !creds.branchId || !creds.apiKey) {
     return {
       ok: false,
@@ -466,7 +726,8 @@ export async function verifySlipImageWithSlipOk(params: {
     return {
       ok: false,
       errorCode: 'NETWORK_ERROR',
-      message: 'ไม่สามารถเชื่อมต่อระบบตรวจสลิป SlipOK ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
+      message:
+        'ไม่สามารถเชื่อมต่อระบบตรวจสลิป SlipOK ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง',
     };
   }
 
@@ -516,7 +777,7 @@ export async function verifySlipImageWithSlipOk(params: {
     };
   }
 
-  if (isTransRefAlreadyUsed(transRef)) {
+  if (await isTransRefAlreadyUsed(transRef)) {
     return {
       ok: false,
       errorCode: '1012',

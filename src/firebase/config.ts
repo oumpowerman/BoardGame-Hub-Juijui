@@ -1,46 +1,34 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+/**
+ * Zero-Firebase-SDK Client Identity & Compatibility Facade.
+ * ---------------------------------------------------------------------------
+ * All 11 board game engines and screens import client UID helpers and the
+ * `db` handle from here. Under the hood, everything runs 100% on Supabase
+ * (Supabase Auth + Supabase Postgres/Realtime via `/api/enterprise/*`).
+ *
+ * No `firebase/*` SDK packages are imported here — legacy Firebase exists
+ * solely in `src/legacy-firebase/` (lazy-loaded only during migration/recovery).
+ */
 import {
-  getAuth,
-  signInAnonymously,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signOut as firebaseSignOut,
-} from 'firebase/auth';
+  signInWithSupabaseGoogle,
+  signOutSupabaseSession,
+} from '../services/supabaseBrowserClient';
 import {
-  getFirestore,
-  doc,
-  getDocFromServer,
-  Firestore,
-} from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+  isLegacyFirebaseEnabled,
+  loadLegacyFirebaseModule,
+} from '../services/legacyFirebaseLoader';
 
-// Initialize Firebase App
-export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-
-// Initialize Firestore with custom databaseId
-export const db: Firestore = getFirestore(
-  app,
-  firebaseConfig.firestoreDatabaseId
-);
-
-// Initialize Auth
-export const auth = getAuth(app);
-
-// Test Firestore connection as required by skill
-export async function testFirestoreConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Firestore client appears offline:', error.message);
-      return false;
-    }
-    return true;
-  }
+export interface SupabaseDatabaseHandle {
+  readonly __engine: 'supabase-enterprise-bridge';
 }
 
-// Error Context Handler conforming to FirestoreErrorInfo standard
+export const db: SupabaseDatabaseHandle = {
+  __engine: 'supabase-enterprise-bridge',
+};
+
+export async function testFirestoreConnection(): Promise<boolean> {
+  return true;
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -68,32 +56,25 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const message = error instanceof Error ? error.message : String(error);
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: getClientUid(),
     },
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error('Tabletop Storage Error:', JSON.stringify(errInfo));
+  throw new Error(message);
 }
 
 const UID_STORAGE_KEY = 'tabletop_client_uid';
 
-// Get or create persistent client UID
 export function getClientUid(): string {
   if (typeof window !== 'undefined') {
     const customUid = localStorage.getItem(UID_STORAGE_KEY);
     if (customUid) return customUid;
-  }
-  if (auth.currentUser?.uid) return auth.currentUser.uid;
-  if (typeof window !== 'undefined') {
     const generated =
       'user_' +
       Math.random().toString(36).substring(2, 8) +
@@ -106,32 +87,50 @@ export function getClientUid(): string {
 }
 
 export function setCustomClientUid(uid: string): void {
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(UID_STORAGE_KEY, uid);
+  if (typeof window !== 'undefined' && uid.trim()) {
+    localStorage.setItem(UID_STORAGE_KEY, uid.trim());
   }
 }
 
-export async function signInWithGooglePopup(): Promise<{
+/**
+ * Initiates Supabase Google OAuth Sign-In (full-page redirect back to app).
+ */
+export async function signInWithGoogleOAuth(): Promise<void> {
+  await signInWithSupabaseGoogle();
+}
+
+/**
+ * Optional legacy Firebase Google popup fallback during transition period only.
+ */
+export async function signInWithLegacyGooglePopup(): Promise<{
   uid: string;
   displayName: string | null;
   email: string | null;
+  idToken: string;
 }> {
-  const provider = new GoogleAuthProvider();
-  const cred = await signInWithPopup(auth, provider);
-  setCustomClientUid(cred.user.uid);
-  return {
-    uid: cred.user.uid,
-    displayName: cred.user.displayName,
-    email: cred.user.email,
-  };
+  if (!isLegacyFirebaseEnabled()) {
+    throw new Error('โหมดบัญชี Google เก่า (Firebase) ถูกปิดใช้งานแล้ว');
+  }
+  const legacy = await loadLegacyFirebaseModule();
+  if (!legacy) {
+    throw new Error('ไม่พบโมดูลบัญชี Google เก่า (Firebase)');
+  }
+  const cred = await legacy.signInWithLegacyFirebaseGoogle();
+  setCustomClientUid(cred.uid);
+  return cred;
 }
 
 export async function signOutAccount(): Promise<void> {
+  await signOutSupabaseSession();
   try {
-    await firebaseSignOut(auth);
+    if (isLegacyFirebaseEnabled()) {
+      const legacy = await loadLegacyFirebaseModule();
+      await legacy?.signOutLegacyFirebaseQuietly();
+    }
   } catch {
-    // Ignore sign-out errors
+    // Ignore optional legacy cleanup errors
   }
+
   if (typeof window !== 'undefined') {
     const nextUid =
       'user_' +
@@ -144,21 +143,6 @@ export async function signOutAccount(): Promise<void> {
   }
 }
 
-// Ensure player has a unique UID for Firestore table operations
 export async function ensureAuthUser(): Promise<{ uid: string }> {
-  if (typeof window !== 'undefined') {
-    const customUid = localStorage.getItem(UID_STORAGE_KEY);
-    if (customUid) return { uid: customUid };
-  }
-  if (auth.currentUser) {
-    setCustomClientUid(auth.currentUser.uid);
-    return { uid: auth.currentUser.uid };
-  }
-  try {
-    const cred = await signInAnonymously(auth);
-    setCustomClientUid(cred.user.uid);
-    return { uid: cred.user.uid };
-  } catch {
-    return { uid: getClientUid() };
-  }
+  return { uid: getClientUid() };
 }

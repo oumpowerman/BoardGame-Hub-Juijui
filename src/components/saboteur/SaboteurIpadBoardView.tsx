@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
+  Box,
   ChevronDown,
   ChevronUp,
   Coins,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Tablet,
   Volume2,
+  ZoomIn,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
@@ -23,7 +25,10 @@ import {
   SabRoleId,
   getSabToolLabel,
 } from '../../data/saboteurCards';
-import { countVisibleCrystals } from '../../utils/saboteurEngine';
+import {
+  SabPlacedTile,
+  countVisibleCrystals,
+} from '../../utils/saboteurEngine';
 import {
   computeSaboteurRolePoolBreakdown,
   resolveSabRoleConfig,
@@ -35,6 +40,9 @@ import {
   SaboteurPickaxeRhythmSoundcheckBar,
   getSaboteurDwarfFamilyTitle,
 } from './SaboteurFamilyAndCutscenes';
+import { SaboteurIpad3DMineArena } from './three3d/SaboteurIpad3DMineArena';
+import { Saboteur3DInspectModal } from './three3d/Saboteur3DInspectModal';
+import { Saboteur3DShowcaseItem } from './three3d/saboteur3DModels';
 
 interface SaboteurIpadBoardViewProps {
   room: FirestoreRoom;
@@ -75,6 +83,13 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
 }) => {
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
   const [showRhythmBar, setShowRhythmBar] = useState<boolean>(false);
+  const [is3DMineMode, setIs3DMineMode] = useState<boolean>(true);
+  const [inspectModalState, setInspectModalState] = useState<{
+    isOpen: boolean;
+    tile?: SabPlacedTile | null;
+    coordKey?: string;
+    showcaseItem?: Saboteur3DShowcaseItem;
+  }>({ isOpen: false });
 
   const board = room.sabBoard || {};
   const roleConfig = resolveSabRoleConfig(room);
@@ -301,6 +316,36 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={() => setIs3DMineMode((v) => !v)}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  is3DMineMode
+                    ? 'bg-amber-400 text-stone-950 border-amber-200 shadow-[0_0_14px_rgba(245,158,11,0.45)]'
+                    : 'bg-stone-800 hover:bg-stone-700 text-amber-300 border-stone-700'
+                }`}
+                title="สลับโหมดเหมืองถ้ำ 3D / กระดาน 2D"
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>{is3DMineMode ? 'เหมือง 3D: เปิด' : 'เหมือง 3D: ปิด'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setInspectModalState({
+                    isOpen: true,
+                    tile: null,
+                    showcaseItem: 'pickaxe',
+                  })
+                }
+                className="h-8 px-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-amber-500/40 text-amber-200 text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                title="ส่องโมเดลอุปกรณ์คนแคระ 3D แบบ 360 องศา"
+              >
+                <ZoomIn className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden md:inline">ส่องอุปกรณ์ 3D</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowRhythmBar((v) => !v)}
                 className={`h-8 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                   showRhythmBar || isNearGoalCards
@@ -478,13 +523,32 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             )}
         </div>
 
-        {/* CENTER 100%: 9x5 Underground Gold Mine Tunnel Board */}
-        <div className="flex-1 min-h-0 flex items-center justify-center overflow-auto py-1">
-          <SaboteurMineBoard
-            board={board}
-            highlightCoord={room.sabLastEvent?.highlightCoord}
-            sizeMode="ipad"
-          />
+        {/* CENTER 100%: 9x5 Underground Gold Mine Tunnel Board (3D Cavern Diorama or 2D Classic Grid) */}
+        <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden py-1">
+          {is3DMineMode ? (
+            <SaboteurIpad3DMineArena
+              board={board}
+              highlightCoord={room.sabLastEvent?.highlightCoord}
+              lastEventKind={room.sabLastEvent?.type}
+              onInspectTileOrProp={(payload) =>
+                setInspectModalState({
+                  isOpen: true,
+                  tile: payload.tile || null,
+                  coordKey: payload.coordKey,
+                  showcaseItem: payload.showcaseItem || 'pickaxe',
+                })
+              }
+              onWebGLError={() => setIs3DMineMode(false)}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center overflow-auto">
+              <SaboteurMineBoard
+                board={board}
+                highlightCoord={room.sabLastEvent?.highlightCoord}
+                sizeMode="ipad"
+              />
+            </div>
+          )}
         </div>
 
         {/* BOTTOM PERIMETER: Dwarven Miner Seats */}
@@ -494,6 +558,16 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
           </div>
         )}
       </main>
+
+      <Saboteur3DInspectModal
+        isOpen={inspectModalState.isOpen}
+        inspectedTile={inspectModalState.tile}
+        inspectedCoordKey={inspectModalState.coordKey}
+        initialShowcaseItem={inspectModalState.showcaseItem}
+        onClose={() =>
+          setInspectModalState((prev) => ({ ...prev, isOpen: false }))
+        }
+      />
 
       {/* Suspenseful Framer Motion Cutscenes (3-2-1 Goal Flip, Rockfall Tremor, Tool Sabotage/Repair) */}
       <SaboteurCinematicCutscenes room={room} />

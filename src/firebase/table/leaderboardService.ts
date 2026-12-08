@@ -1,4 +1,4 @@
-import type { Unsubscribe } from 'firebase/firestore';
+export type Unsubscribe = () => void;
 import { FirestoreLeaderboardEntry, FirestorePlayer } from './types';
 import { enterpriseFetch } from '../../services/enterpriseAuthSession';
 import { enterpriseWsClient } from '../../services/enterpriseWsClient';

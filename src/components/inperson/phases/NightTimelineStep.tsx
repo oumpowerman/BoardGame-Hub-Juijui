@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../../firebase/tableService';
 import { HOUR_THAI_NAMES } from './phaseUtils';
+import { LazyNightWakeUp3DStage } from '../../cheesethief/three3d/CheeseThief3DLazy';
 
 interface NightTimelineStepProps {
   currentRoom: FirestoreRoom;
@@ -32,6 +33,8 @@ interface NightTimelineStepProps {
   isMyHour: boolean;
   coAwakeWithMeNow: FirestorePlayer[];
   hourSecondsLeft: number;
+  is3DEnabled?: boolean;
+  onWebGLFallback?: () => void;
   onGrabCheese: () => void;
   onPeekPlayerCup: (targetPlayerId: string) => void;
   onAdvanceNightHour: (hour: number) => void;
@@ -51,6 +54,8 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
   isMyHour,
   coAwakeWithMeNow,
   hourSecondsLeft,
+  is3DEnabled = false,
+  onWebGLFallback,
   onGrabCheese,
   onPeekPlayerCup,
   onAdvanceNightHour,
@@ -182,6 +187,27 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
         </span>
       </div>
 
+      {/* 3D INTERACTIVE NIGHT WAKE-UP POV VIEWPORT */}
+      {is3DEnabled && (
+        <LazyNightWakeUp3DStage
+          currentHour={currentHour}
+          stolenHour={currentRoom.stolenHour}
+          cheeseStolen={Boolean(currentRoom.cheeseStolen)}
+          isMyHour={isMyHour}
+          isThief={myPlayer?.role === 'cheese_thief'}
+          hasGrabbedCheese={Boolean(myPlayer?.hasGrabbedCheese)}
+          isFourPlayerDualDice={isFourPlayerDualDice}
+          myPlayerId={currentUid}
+          players={players}
+          coAwakeWithMeNow={coAwakeWithMeNow}
+          peekedTargetId={myPlayer?.peekedTargetId}
+          peekedDiceValue={myPlayer?.peekedDiceValue}
+          onGrabCheese={onGrabCheese}
+          onPeekPlayerCup={onPeekPlayerCup}
+          onWebGLError={onWebGLFallback}
+        />
+      )}
+
       {/* HIGH-CONTRAST FULL-CARD STATE: SLEEPING VS AWAKE */}
       <AnimatePresence mode="wait">
         {isMyHour ? (
@@ -193,7 +219,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
-            className="p-5 sm:p-7 rounded-3xl border-3 border-amber-400 bg-gradient-to-b from-amber-50 via-amber-100/90 to-yellow-100 text-amber-950 shadow-xl space-y-4 text-center relative overflow-hidden"
+            className="p-4 sm:p-6 rounded-3xl border-3 border-amber-400 bg-gradient-to-b from-amber-50 via-amber-100/90 to-yellow-100 text-amber-950 shadow-xl space-y-4 text-center relative overflow-hidden"
           >
             {/* Ambient Awake Glow */}
             <div className="absolute top-0 right-0 w-40 h-40 bg-amber-300/30 rounded-full blur-2xl pointer-events-none" />
@@ -203,7 +229,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amber-900" />
                 <span>ถึงชั่วโมงของคุณแล้ว!</span>
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-amber-950 tracking-tight pt-1">
+              <div className="text-xl sm:text-2xl font-black text-amber-950 tracking-tight pt-1">
                 👀 ลืมตาเดี๋ยวนี้! (ตี {currentHour}:00 น.)
               </div>
               <div className="text-xs text-amber-800 font-bold">
@@ -215,8 +241,8 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
               </div>
             </div>
 
-            {/* CUTE ANIMATED CHEESE STATUS PEDESTAL (GLANCEABLE SAFE VS STOLEN) */}
-            {currentHour < currentRoom.stolenHour ? (
+            {/* CUTE ANIMATED 2D CHEESE STATUS PEDESTAL (shown in 2D mode; 3D viewport shows this live in 3D!) */}
+            {!is3DEnabled && (currentHour < currentRoom.stolenHour ? (
               /* STATE 1: CHEESE IS SAFE -> Bouncy Floating Cheese Animation */
               <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-yellow-50 to-emerald-50 border-2 border-emerald-300 shadow-sm flex flex-col sm:flex-row items-center justify-center gap-4 text-center sm:text-left relative overflow-hidden">
                 <div className="relative flex items-center justify-center w-20 h-20 rounded-2xl bg-white border-2 border-amber-300 shadow-xs shrink-0">
@@ -341,7 +367,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
                   </p>
                 </div>
               </div>
-            )}
+            ))}
 
             {/* ACTION 1: Cheese Thief Steal Action */}
             {myPlayer?.role === 'cheese_thief' && currentHour === currentRoom.stolenHour && (
@@ -465,52 +491,50 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
           </motion.div>
         ) : (
           /* ========================================================= */
-          /* SLEEPING STATE: Deep Midnight Pastel with Animated Eyes   */
+          /* SLEEPING STATE: Compact in 3D mode, Full Card in 2D mode  */
           /* ========================================================= */
           <motion.div
             key="sleeping-state"
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
-            className="p-6 sm:p-8 rounded-3xl border-2 border-indigo-900/60 bg-gradient-to-b from-[#0f172a] via-[#1e1b4b] to-[#0b0f19] text-slate-100 shadow-2xl space-y-4 text-center relative overflow-hidden"
+            className={`${
+              is3DEnabled ? 'p-4 sm:p-5 space-y-2.5' : 'p-6 sm:p-8 space-y-4'
+            } rounded-3xl border-2 border-indigo-900/60 bg-gradient-to-b from-[#0f172a] via-[#1e1b4b] to-[#0b0f19] text-slate-100 shadow-2xl text-center relative overflow-hidden`}
           >
-            {/* Ambient Night Stars Effect */}
-            <div className="absolute top-2 left-6 text-indigo-400/40 text-xs font-mono">✦</div>
-            <div className="absolute top-8 right-10 text-amber-300/30 text-sm font-mono">★</div>
-            <div className="absolute bottom-4 left-12 text-indigo-300/30 text-xs font-mono">✧</div>
+            {!is3DEnabled && (
+              <>
+                <div className="absolute top-2 left-6 text-indigo-400/40 text-xs font-mono">✦</div>
+                <div className="absolute top-8 right-10 text-amber-300/30 text-sm font-mono">★</div>
+                <div className="absolute bottom-4 left-12 text-indigo-300/30 text-xs font-mono">✧</div>
 
-            {/* Animated Closed Eyes Icon */}
-            <div className="py-2">
-              <div className="w-20 h-20 mx-auto rounded-full bg-indigo-950/80 border border-indigo-700/50 flex flex-col items-center justify-center shadow-inner">
-                <EyeOff className="w-8 h-8 text-indigo-300 animate-pulse" />
-                <span className="text-[10px] font-mono text-indigo-300 font-bold mt-1">
-                  z Z Z
-                </span>
-              </div>
-            </div>
+                <div className="py-2">
+                  <div className="w-20 h-20 mx-auto rounded-full bg-indigo-950/80 border border-indigo-700/50 flex flex-col items-center justify-center shadow-inner">
+                    <EyeOff className="w-8 h-8 text-indigo-300 animate-pulse" />
+                    <span className="text-[10px] font-mono text-indigo-300 font-bold mt-1">
+                      z Z Z
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
 
-            <div className="space-y-1.5">
-              <div className="text-xl sm:text-2xl font-black text-slate-100 tracking-tight">
+            <div className="space-y-1">
+              <div className="text-lg sm:text-xl font-black text-slate-100 tracking-tight">
                 💤 หลับตาอยู่... อย่าแอบมองโต๊ะ
               </div>
               <div className="text-xs sm:text-sm font-bold text-indigo-300">
-                ขณะนี้เวลา ตี {currentHour}:00 น. · คุณไม่ได้ตื่นในชั่วโมงนี้
-              </div>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                ชั่วโมงที่คุณต้องตื่นคือ{' '}
+                ขณะนี้เวลา ตี {currentHour}:00 น. · ชั่วโมงตื่นของคุณคือ{' '}
                 <strong className="text-amber-300 font-bold">
                   ตี {myWakeHour}:00 น.
                   {isFourPlayerDualDice && myPlayer?.role === 'cheese_thief' && mySecondHour
                     ? ` และ ตี ${mySecondHour}:00 น.`
                     : ''}
                 </strong>
-                <br />
-                ฟังสัญญาณเสียงจากผู้คุมเกม หรือรอเสียงกริ่งปลุก
-              </p>
+              </div>
             </div>
 
-            {/* Countdown Badge inside Sleeping Card */}
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-950/70 border border-indigo-800/80 rounded-2xl text-xs font-mono text-indigo-200">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-indigo-950/70 border border-indigo-800/80 rounded-2xl text-xs font-mono text-indigo-200">
               <Clock className="w-4 h-4 text-indigo-400" />
               <span>
                 {isNightPaused

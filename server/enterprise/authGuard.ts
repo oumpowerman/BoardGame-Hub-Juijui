@@ -1,19 +1,43 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { getSupabaseAdmin } from './supabaseClient.ts';
 import {
   ActorContext,
   PRIMARY_SUPER_ADMIN_EMAIL,
   normalizeEmail,
 } from './types.ts';
 
-function resolveSessionSigningSecret(): string {
-  if (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16) {
-    return process.env.ADMIN_SESSION_SECRET.trim();
+function readLegacyFirebaseApiKey(): string | null {
+  if (String(process.env.DISABLE_LEGACY_FIREBASE || '').toLowerCase() === 'true') {
+    return null;
   }
-  const secretFile = path.resolve(process.cwd(), '.enterprise-session.secret');
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (!fs.existsSync(configPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: string };
+    return typeof raw.apiKey === 'string' && raw.apiKey.trim() ? raw.apiKey.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSessionSigningSecret(): string {
+  const envSecret = (
+    process.env.ADMIN_SESSION_SECRET ||
+    process.env.ENTERPRISE_SESSION_SECRET ||
+    ''
+  ).trim();
+  if (envSecret.length >= 16) {
+    return envSecret;
+  }
+  const isServerless =
+    process.env.VERCEL === '1' || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const secretFile = isServerless
+    ? path.join(os.tmpdir(), 'tabletop-nexus-session.secret')
+    : path.resolve(process.cwd(), '.enterprise-session.secret');
   try {
     if (fs.existsSync(secretFile)) {
       const existing = fs.readFileSync(secretFile, 'utf8').trim();
@@ -119,32 +143,89 @@ export function verifyEnterpriseSessionToken(token: string): ActorContext | null
   }
 }
 
-interface VerifiedFirebaseIdentity {
+export interface VerifiedExternalIdentity {
   uid: string;
   email: string;
+  displayName?: string;
+  avatarUrl?: string;
+  provider: 'supabase' | 'legacy-firebase';
 }
 
-const verifiedFirebaseTokenCache = new Map<
+const verifiedExternalTokenCache = new Map<
   string,
-  { identity: VerifiedFirebaseIdentity; expMs: number }
+  { identity: VerifiedExternalIdentity; expMs: number }
 >();
 
 /**
- * Verifies a Firebase Auth ID Token server-side using Firebase Identity Toolkit lookup
- * against the configured project API key. Never trusts unsigned client JWT claims.
+ * Primary server-side token verifier using Supabase Auth (`auth.getUser(jwt)`).
+ * Never trusts unsigned client claims.
  */
-export async function verifyFirebaseIdTokenServerSide(
-  idToken: string
-): Promise<VerifiedFirebaseIdentity | null> {
-  const clean = idToken.trim();
+export async function verifySupabaseAccessTokenServerSide(
+  accessToken: string
+): Promise<VerifiedExternalIdentity | null> {
+  const clean = accessToken.trim();
   if (!clean || clean.length < 40) return null;
 
-  const cached = verifiedFirebaseTokenCache.get(clean);
+  const cacheKey = `sb:${clean}`;
+  const cached = verifiedExternalTokenCache.get(cacheKey);
   if (cached && cached.expMs > Date.now()) {
     return cached.identity;
   }
 
-  const apiKey = firebaseConfig?.apiKey;
+  const sb = getSupabaseAdmin();
+  if (!sb) return null;
+
+  try {
+    const { data, error } = await sb.auth.getUser(clean);
+    if (error || !data?.user?.id) return null;
+    const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+    const identity: VerifiedExternalIdentity = {
+      uid: data.user.id,
+      email: normalizeEmail(data.user.email),
+      displayName:
+        typeof meta.full_name === 'string'
+          ? meta.full_name
+          : typeof meta.name === 'string'
+          ? meta.name
+          : undefined,
+      avatarUrl:
+        typeof meta.avatar_url === 'string'
+          ? meta.avatar_url
+          : typeof meta.picture === 'string'
+          ? meta.picture
+          : undefined,
+      provider: 'supabase',
+    };
+    if (verifiedExternalTokenCache.size > 500) {
+      verifiedExternalTokenCache.clear();
+    }
+    verifiedExternalTokenCache.set(cacheKey, {
+      identity,
+      expMs: Date.now() + 2 * 60 * 1000,
+    });
+    return identity;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Optional legacy Firebase Auth ID Token verification during transition.
+ * Automatically disabled when DISABLE_LEGACY_FIREBASE=true or config is removed.
+ */
+export async function verifyFirebaseIdTokenServerSide(
+  idToken: string
+): Promise<VerifiedExternalIdentity | null> {
+  const clean = idToken.trim();
+  if (!clean || clean.length < 40) return null;
+
+  const cacheKey = `fb:${clean}`;
+  const cached = verifiedExternalTokenCache.get(cacheKey);
+  if (cached && cached.expMs > Date.now()) {
+    return cached.identity;
+  }
+
+  const apiKey = readLegacyFirebaseApiKey();
   if (!apiKey) return null;
 
   try {
@@ -165,14 +246,15 @@ export async function verifyFirebaseIdTokenServerSide(
     const user = data.users?.[0];
     if (!user?.localId) return null;
 
-    const identity: VerifiedFirebaseIdentity = {
+    const identity: VerifiedExternalIdentity = {
       uid: user.localId,
       email: normalizeEmail(user.email),
+      provider: 'legacy-firebase',
     };
-    if (verifiedFirebaseTokenCache.size > 500) {
-      verifiedFirebaseTokenCache.clear();
+    if (verifiedExternalTokenCache.size > 500) {
+      verifiedExternalTokenCache.clear();
     }
-    verifiedFirebaseTokenCache.set(clean, {
+    verifiedExternalTokenCache.set(cacheKey, {
       identity,
       expMs: Date.now() + 5 * 60 * 1000,
     });
@@ -208,6 +290,16 @@ export function createAuthMiddlewares(getAdminEmails: () => Promise<string[]>) {
           }
         }
         return signed;
+      }
+
+      const supabaseId = await verifySupabaseAccessTokenServerSide(token);
+      if (supabaseId) {
+        const allowed = await getAdminEmails();
+        return {
+          uid: supabaseId.uid,
+          email: supabaseId.email,
+          isSuperAdmin: isSuperAdminEmailAllowed(supabaseId.email, allowed),
+        };
       }
 
       const firebaseId = await verifyFirebaseIdTokenServerSide(token);

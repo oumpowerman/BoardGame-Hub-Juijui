@@ -2,13 +2,51 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+function createVersionManifestPlugin(appVersion: string, builtAt: string): Plugin {
+  const payload = JSON.stringify({ version: appVersion, builtAt }, null, 2);
+
+  return {
+    name: 'tabletop-nexus-version-manifest',
+    configureServer(server) {
+      server.middlewares.use('/version.json', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.end(payload);
+      });
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'version.json',
+        source: payload,
+      });
+    },
+  };
+}
 
 export default defineConfig(() => {
+  const gitSha = (
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.COMMIT_REF ||
+    ''
+  )
+    .trim()
+    .slice(0, 8);
+  const buildStamp = Date.now().toString(36);
+  const appVersion = gitSha ? `${gitSha}-${buildStamp}` : `v-${buildStamp}`;
+  const builtAt = new Date().toISOString();
+
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILT_AT__: JSON.stringify(builtAt),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      createVersionManifestPlugin(appVersion, builtAt),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
@@ -52,6 +90,10 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          navigateFallbackDenylist: [/^\/api\//, /^\/version\.json$/],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {

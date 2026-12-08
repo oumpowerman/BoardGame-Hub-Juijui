@@ -16,18 +16,18 @@ import {
 test('SlipRepository masks API keys, persists PromptPay target, and blocks duplicate transRef slips', async () => {
   resetSlipStoreForTests();
 
-  const pp = updatePromptPayServerSettings({
+  const pp = await updatePromptPayServerSettings({
     target: '081-234-5678',
     accountName: 'TabletopNexus Studio',
   });
   assert.equal(pp.target, '0812345678');
   assert.equal(pp.accountName, 'TabletopNexus Studio');
 
-  assert.throws(() =>
+  await assert.rejects(() =>
     updatePromptPayServerSettings({ target: '08X-XXX-XXXX' })
   );
 
-  const adminView = updateSlipOkServerSettings({
+  const adminView = await updateSlipOkServerSettings({
     enabled: true,
     branchId: '12345',
     apiKey: 'SLIPOK_SECRET_KEY_987654',
@@ -38,7 +38,7 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
   assert.equal(adminView.maskedApiKey.includes('SLIP'), true);
   assert.equal(adminView.maskedApiKey.includes('987654'), false);
 
-  const publicCheck = getPublicSlipOkAdminView();
+  const publicCheck = await getPublicSlipOkAdminView();
   assert.equal(publicCheck.isConfigured, true);
 
   const code = generateAutoCouponCode('ultra');
@@ -81,7 +81,7 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
   assert.equal(verifyOk.transRef, 'TXN_2026_0001');
   assert.equal(verifyOk.verifiedAmount, 399);
 
-  recordVerifiedSlip({
+  await recordVerifiedSlip({
     transRef: verifyOk.transRef!,
     tierId: 'ultra',
     tierName: 'Ultra',
@@ -96,7 +96,7 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
     issuedLicenseCode: code,
   });
 
-  assert.equal(isTransRefAlreadyUsed('txn_2026_0001'), true);
+  assert.equal(await isTransRefAlreadyUsed('txn_2026_0001'), true);
 
   // Replay attempt must fail cleanly
   const replay = await verifySlipImageWithSlipOk({
@@ -109,7 +109,7 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
   assert.equal(replay.ok, false);
   assert.equal(replay.errorCode, '1012');
 
-  const page1 = listVerifiedSlipsPaginated({ page: 1, pageSize: 10 });
+  const page1 = await listVerifiedSlipsPaginated({ page: 1, pageSize: 10 });
   assert.equal(page1.totalCount, 1);
   assert.equal(page1.items[0].issuedLicenseCode, code);
 });

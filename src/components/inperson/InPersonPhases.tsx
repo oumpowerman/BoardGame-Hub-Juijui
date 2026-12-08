@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { Box, Film, Layers } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { STEP_LIST } from './phases/phaseUtils';
 import { RoleDealStep } from './phases/RoleDealStep';
@@ -12,6 +13,8 @@ import {
   CheeseThiefCinematicCutscenes,
   CheeseThiefNightDecoyRhythmBar,
 } from '../cheesethief/CheeseThiefFamilyAndCutscenes';
+import { useCheeseThief3DMode } from '../cheesethief/three3d/useCheeseThief3DMode';
+import { LazyCheeseTheft3DCutscene } from '../cheesethief/three3d/CheeseThief3DLazy';
 
 export interface InPersonPhasesProps {
   currentRoom: FirestoreRoom;
@@ -80,6 +83,24 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
     string[]
   >([]);
 
+  const {
+    displayMode,
+    is3DEnabled,
+    webglAvailable,
+    setDisplayMode,
+    handleWebGLFallback,
+  } = useCheeseThief3DMode();
+
+  // 3D Cheese Theft Cutscene State
+  const [theftCutscene, setTheftCutscene] = useState<{
+    open: boolean;
+    variant: 'thief_self' | 'witness' | 'mystery_dawn';
+  }>({ open: false, variant: 'mystery_dawn' });
+
+  const hasSeenTheftCutsceneRef = useRef<boolean>(false);
+  const prevCheeseStolenRef = useRef<boolean>(Boolean(currentRoom.cheeseStolen));
+  const prevPhaseRef = useRef<string>(currentRoom.status);
+
   const totalPlayers = players.length;
   const isFourPlayerDualDice = totalPlayers === 4;
   const myPlayer = players.find((p) => p.id === currentUid);
@@ -95,6 +116,72 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
       currentRoom.nightHour === mySecondHour);
 
   const thiefPlayer = players.find((p) => p.role === 'cheese_thief');
+
+  // Reset per-round cutscene tracker on new rounds
+  useEffect(() => {
+    if (
+      currentRoom.status === 'role_deal' ||
+      currentRoom.status === 'dice_roll' ||
+      currentRoom.status === 'lobby'
+    ) {
+      hasSeenTheftCutsceneRef.current = false;
+      setTheftCutscene((prev) => (prev.open ? { ...prev, open: false } : prev));
+    }
+  }, [currentRoom.status, currentRoom.id]);
+
+  // Trigger 3D Theft Cutscene for a co-awake witness when cheese is stolen during stolenHour
+  useEffect(() => {
+    const nowStolen = Boolean(currentRoom.cheeseStolen);
+    const wasStolen = prevCheeseStolenRef.current;
+    prevCheeseStolenRef.current = nowStolen;
+
+    if (
+      is3DEnabled &&
+      nowStolen &&
+      !wasStolen &&
+      currentRoom.status === 'night_phases' &&
+      isMyHour &&
+      currentRoom.nightHour === currentRoom.stolenHour &&
+      myPlayer?.role !== 'cheese_thief' &&
+      !hasSeenTheftCutsceneRef.current
+    ) {
+      hasSeenTheftCutsceneRef.current = true;
+      setTheftCutscene({ open: true, variant: 'witness' });
+    }
+  }, [
+    is3DEnabled,
+    currentRoom.cheeseStolen,
+    currentRoom.status,
+    currentRoom.nightHour,
+    currentRoom.stolenHour,
+    isMyHour,
+    myPlayer?.role,
+  ]);
+
+  // Trigger anonymous 3D Theft Flashback Cutscene at Dawn (voting) if player didn't see it live at night
+  useEffect(() => {
+    const prev = prevPhaseRef.current;
+    const next = currentRoom.status;
+    prevPhaseRef.current = next;
+
+    if (
+      is3DEnabled &&
+      next === 'voting' &&
+      (prev === 'night_phases' || prev === 'follower_phase') &&
+      !hasSeenTheftCutsceneRef.current
+    ) {
+      hasSeenTheftCutsceneRef.current = true;
+      setTheftCutscene({ open: true, variant: 'mystery_dawn' });
+    }
+  }, [is3DEnabled, currentRoom.status]);
+
+  const handleGrabCheeseWithCutscene = () => {
+    onGrabCheese();
+    if (is3DEnabled) {
+      hasSeenTheftCutsceneRef.current = true;
+      setTheftCutscene({ open: true, variant: 'thief_self' });
+    }
+  };
 
   // Who else is awake at the current nightHour?
   const awakePlayersAtCurrentHour = players.filter((p) => {
@@ -142,7 +229,64 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
   const isHost = currentRoom.hostId === currentUid;
 
   return (
-    <div className="space-y-5 pb-6">
+    <div className="space-y-4 pb-6">
+      {/* Compact Display Mode Switcher Bar (3D Default on Mobile / Instant 2D Toggle) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-950">
+          <Box className="w-4 h-4 text-amber-600" />
+          <span>โหมดแสดงผลมือถือ</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {is3DEnabled &&
+            (currentRoom.status === 'voting' ||
+              currentRoom.status === 'game_over') && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTheftCutscene({ open: true, variant: 'mystery_dawn' })
+                }
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-extrabold cursor-pointer active:scale-95 transition-transform"
+              >
+                <Film className="w-3.5 h-3.5 text-amber-700" />
+                <span>ดูคัทซีน 3D</span>
+              </button>
+            )}
+
+          <div
+            role="group"
+            aria-label="สลับโหมดแสดงผล 3D หรือ 2D"
+            className="inline-flex rounded-xl border border-amber-300 bg-amber-50/90 p-0.5 shadow-2xs"
+          >
+            <button
+              type="button"
+              disabled={!webglAvailable}
+              onClick={() => setDisplayMode('3d')}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg text-xs font-black transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                displayMode === '3d' && webglAvailable
+                  ? 'bg-amber-400 text-amber-950 shadow-xs'
+                  : 'text-amber-900/70 hover:text-amber-950'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>3D</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDisplayMode('2d')}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                displayMode === '2d' || !webglAvailable
+                  ? 'bg-amber-400 text-amber-950 shadow-xs'
+                  : 'text-amber-900/70 hover:text-amber-950'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>2D</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* 6-Step Progress Bar */}
       <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 p-2 bg-white/90 border border-amber-200/80 rounded-2xl">
         {STEP_LIST.map((item) => {
@@ -192,6 +336,8 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
             isFourPlayerDualDice={isFourPlayerDualDice}
             rollingDice={rollingDice}
             rolledDicePair={rolledDicePair}
+            is3DEnabled={is3DEnabled}
+            onWebGLFallback={handleWebGLFallback}
             onRollDiceInCup={onRollDiceInCup}
             onConfirmDiceCupChoice={onConfirmDiceCupChoice}
             onForceAdvancePhase={onForceAdvancePhase}
@@ -216,7 +362,9 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
               isMyHour={isMyHour}
               coAwakeWithMeNow={coAwakeWithMeNow}
               hourSecondsLeft={hourSecondsLeft}
-              onGrabCheese={onGrabCheese}
+              is3DEnabled={is3DEnabled}
+              onWebGLFallback={handleWebGLFallback}
+              onGrabCheese={handleGrabCheeseWithCutscene}
               onPeekPlayerCup={onPeekPlayerCup}
               onAdvanceNightHour={onAdvanceNightHour}
               onToggleNightPause={onToggleNightPause}
@@ -271,8 +419,21 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
         )}
       </AnimatePresence>
 
+      {/* Fullscreen 3D Cheese Theft Cutscene (Skippable Anytime) */}
+      <LazyCheeseTheft3DCutscene
+        isOpen={is3DEnabled && theftCutscene.open}
+        variant={theftCutscene.variant}
+        thiefName={thiefPlayer?.name}
+        onComplete={() => setTheftCutscene((prev) => ({ ...prev, open: false }))}
+        onSkip={() => setTheftCutscene((prev) => ({ ...prev, open: false }))}
+      />
+
       {/* Suspenseful Framer Motion Cutscenes (Midnight Chime, Dawn Rooster Alarm, 3-2-1 Suspect Flip) */}
-      <CheeseThiefCinematicCutscenes room={currentRoom} players={players} />
+      <CheeseThiefCinematicCutscenes
+        room={currentRoom}
+        players={players}
+        suppressDawnCutscene={is3DEnabled}
+      />
     </div>
   );
 };

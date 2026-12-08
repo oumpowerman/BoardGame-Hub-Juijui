@@ -56,6 +56,9 @@ function resolveCommercialFallbackFile(): string {
     fs.mkdirSync(tmpDir, { recursive: true });
     return path.join(tmpDir, '.enterprise-commercial.json');
   }
+  if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'tabletop-nexus-commercial.json');
+  }
   return path.resolve(__dirname, '../../.enterprise-commercial.json');
 }
 
@@ -269,7 +272,10 @@ export async function getCommercialConfig(): Promise<EnterpriseCommercialConfig>
 
     const tiers = sanitizePackageTiers(cfgRow?.package_tiers || DEFAULT_PACKAGE_TIERS);
 
-    const ppSettings = getPromptPayServerSettings();
+    const [ppSettings, slipOkReady] = await Promise.all([
+      getPromptPayServerSettings(),
+      isSlipOkReadyForPublicPayments(),
+    ]);
 
     return {
       id: COMMERCIAL_CONFIG_ID,
@@ -300,7 +306,7 @@ export async function getCommercialConfig(): Promise<EnterpriseCommercialConfig>
       promptPayInfo: String(cfgRow?.promptpay_info || defaults.promptPayInfo),
       promptPayTarget: ppSettings.target,
       promptPayAccountName: ppSettings.accountName,
-      slipOkEnabled: isSlipOkReadyForPublicPayments(),
+      slipOkEnabled: slipOkReady,
       packageTiers: tiers,
       howToPlayCards: sanitizeHowToPlayCards(mediaRow?.package_tiers),
       updatedAt: String(cfgRow?.updated_at || defaults.updatedAt),
@@ -320,14 +326,17 @@ export async function getCommercialConfig(): Promise<EnterpriseCommercialConfig>
   fallbackState.config.activeSeatNames = names;
   fallbackState.config.leaderUid = effectiveLeader;
 
-  const ppSettings = getPromptPayServerSettings();
+  const [ppSettings, slipOkReady] = await Promise.all([
+    getPromptPayServerSettings(),
+    isSlipOkReadyForPublicPayments(),
+  ]);
 
   return {
     ...fallbackState.config,
     promptPayTarget: ppSettings.target || fallbackState.config.promptPayTarget || '',
     promptPayAccountName:
       ppSettings.accountName || fallbackState.config.promptPayAccountName || '',
-    slipOkEnabled: isSlipOkReadyForPublicPayments(),
+    slipOkEnabled: slipOkReady,
     packageTiers: sanitizePackageTiers(fallbackState.config.packageTiers),
     howToPlayCards: sanitizeHowToPlayCards(fallbackState.config.howToPlayCards),
     activeSeatCount: uids.length,
@@ -608,7 +617,7 @@ export async function updateCommercialConfig(
     patch.promptPayTarget !== undefined ||
     patch.promptPayAccountName !== undefined
   ) {
-    updatePromptPayServerSettings({
+    await updatePromptPayServerSettings({
       target: patch.promptPayTarget,
       accountName: patch.promptPayAccountName,
     });

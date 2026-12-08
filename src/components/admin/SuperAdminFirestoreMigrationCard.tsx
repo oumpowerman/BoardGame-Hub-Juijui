@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { collection, getDocs, limit, query } from 'firebase/firestore';
 import {
   AlertCircle,
   Check,
@@ -12,12 +11,12 @@ import {
   Search,
   UploadCloud,
 } from 'lucide-react';
-import { db } from '../../firebase/config';
 import {
   EnterpriseServerStatus,
   enterpriseFetch,
   fetchEnterpriseStatus,
 } from '../../services/enterpriseAuthSession';
+import { loadLegacyFirebaseModule } from '../../services/legacyFirebaseLoader';
 
 const SUPABASE_V2_SQL = `-- ============================================================================
 -- TabletopNexus Supabase Migration v2: Profiles, PIN Auth, Friends, Room Invites & ELO
@@ -74,6 +73,45 @@ CREATE INDEX IF NOT EXISTS idx_room_invites_to_uid ON public.room_invites (to_ui
 ALTER TABLE public.friend_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.room_invites ENABLE ROW LEVEL SECURITY;`;
 
+const SUPABASE_V3_SQL = `-- ============================================================================
+-- TabletopNexus Supabase Migration v3: PromptPay QR & SlipOK Verified Slips
+-- Run this additive SQL once inside Supabase Dashboard -> SQL Editor.
+-- Safe to re-run (100% idempotent, preserves all existing rows & packages).
+-- ============================================================================
+
+ALTER TABLE public.commercial_config
+  ADD COLUMN IF NOT EXISTS promptpay_target TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS promptpay_account_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS slipok_enabled BOOLEAN,
+  ADD COLUMN IF NOT EXISTS slipok_branch_id TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS slipok_api_key TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS public.verified_slips (
+  id TEXT PRIMARY KEY,
+  trans_ref TEXT NOT NULL UNIQUE,
+  tier_id TEXT NOT NULL CHECK (tier_id IN ('pro', 'ultra', 'enterprise')),
+  tier_name TEXT NOT NULL DEFAULT '',
+  expected_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  verified_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+  sending_bank TEXT NOT NULL DEFAULT '',
+  receiving_bank TEXT NOT NULL DEFAULT '',
+  sender_name TEXT NOT NULL DEFAULT '',
+  receiver_name TEXT NOT NULL DEFAULT '',
+  trans_date TEXT NOT NULL DEFAULT '',
+  trans_time TEXT NOT NULL DEFAULT '',
+  issued_license_code TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'verified',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_verified_slips_created_at
+  ON public.verified_slips (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_verified_slips_license_code
+  ON public.verified_slips (issued_license_code);
+
+ALTER TABLE public.verified_slips ENABLE ROW LEVEL SECURITY;`;
+
 interface ScannedFirestoreData {
   users: Array<Record<string, unknown>>;
   leaderboard: Array<Record<string, unknown>>;
@@ -124,6 +162,8 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(true);
   const [showSqlBox, setShowSqlBox] = useState<boolean>(false);
   const [copiedSql, setCopiedSql] = useState<boolean>(false);
+  const [showV3SqlBox, setShowV3SqlBox] = useState<boolean>(false);
+  const [copiedV3Sql, setCopiedV3Sql] = useState<boolean>(false);
 
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -143,6 +183,9 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
       setStatus(s);
       if (s.databaseMode === 'supabase-postgres' && !s.schemaV2Ready) {
         setShowSqlBox(true);
+      }
+      if (s.databaseMode === 'supabase-postgres' && !s.schemaV3Ready) {
+        setShowV3SqlBox(true);
       }
     } catch {
       // Ignore transient status failure
@@ -166,97 +209,35 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
     }
   };
 
+  const handleCopyV3Sql = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_V3_SQL);
+      setCopiedV3Sql(true);
+      notify('success', 'คัดลอกสคริปต์ SQL ส่วนเสริม (v3 PromptPay & SlipOK) แล้ว');
+      window.setTimeout(() => setCopiedV3Sql(false), 2000);
+    } catch {
+      notify('error', 'ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาลากคลุมคัดลอกจากกล่องข้อความ');
+    }
+  };
+
   const handleScanFirestore = async () => {
     setIsScanning(true);
     setScanError(null);
     setMigrateError(null);
     setMigrationTotals(null);
     try {
-      const [usersSnap, lbSnap, reqSnap, invSnap] = await Promise.all([
-        getDocs(query(collection(db, 'users'), limit(1000))),
-        getDocs(query(collection(db, 'leaderboard'), limit(1000))),
-        getDocs(query(collection(db, 'friend_requests'), limit(1000))),
-        getDocs(query(collection(db, 'room_invites'), limit(1000))),
-      ]);
+      const legacyMod = await loadLegacyFirebaseModule();
+      if (!legacyMod) {
+        throw new Error(
+          'โมดูล Legacy Firebase ถูกปิดหรือนำออกแล้ว (DISABLE_LEGACY_FIREBASE=true)'
+        );
+      }
 
-      const users = usersSnap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          uid: String(raw.uid || d.id),
-          accountName: String(raw.accountName || 'ผู้เล่น'),
-          accountNameLower: raw.accountNameLower
-            ? String(raw.accountNameLower)
-            : undefined,
-          email: raw.email ? String(raw.email) : undefined,
-          avatarUrl: raw.avatarUrl ? String(raw.avatarUrl) : undefined,
-          pinHash: raw.pinHash ? String(raw.pinHash) : undefined,
-          friendCode: raw.friendCode ? String(raw.friendCode) : undefined,
-          friends: Array.isArray(raw.friends)
-            ? raw.friends.map(String).filter(Boolean)
-            : [],
-          packageTier: raw.packageTier ? String(raw.packageTier) : undefined,
-          licenseKey: raw.licenseKey ? String(raw.licenseKey) : undefined,
-          isSuperAdmin: Boolean(raw.isSuperAdmin),
-          isBanned: Boolean(raw.isBanned),
-          createdAt: toIsoString(raw.createdAt),
-          updatedAt: toIsoString(raw.updatedAt),
-        };
-      });
-
-      const leaderboard = lbSnap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          uid: d.id,
-          playerName: raw.playerName ? String(raw.playerName) : undefined,
-          overallElo: Number(raw.overallElo ?? 1500),
-          matchesPlayed: Number(raw.matchesPlayed ?? 0),
-          wins: Number(raw.wins ?? 0),
-          favoriteGame: raw.favoriteGame ? String(raw.favoriteGame) : undefined,
-          updatedAt: toIsoString(raw.updatedAt),
-        };
-      });
-
-      const friendRequests = reqSnap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          fromUid: String(raw.fromUid || ''),
-          fromName: String(raw.fromName || 'ผู้เล่น'),
-          fromFriendCode: String(raw.fromFriendCode || ''),
-          toUid: String(raw.toUid || ''),
-          toName: String(raw.toName || 'ผู้เล่น'),
-          status:
-            raw.status === 'accepted' || raw.status === 'declined'
-              ? raw.status
-              : 'pending',
-          createdAt: toIsoString(raw.createdAt) || new Date().toISOString(),
-        };
-      });
-
-      const roomInvites = invSnap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          roomId: String(raw.roomId || ''),
-          roomCode: String(raw.roomCode || ''),
-          roomName: String(raw.roomName || 'ห้องเกม'),
-          fromUid: String(raw.fromUid || ''),
-          fromName: String(raw.fromName || 'ผู้เล่น'),
-          toUid: String(raw.toUid || ''),
-          createdAt: toIsoString(raw.createdAt) || new Date().toISOString(),
-        };
-      });
-
-      setScanned({
-        users,
-        leaderboard,
-        friendRequests,
-        roomInvites,
-        scannedAt: new Date().toLocaleTimeString('th-TH'),
-      });
+      const result = await legacyMod.scanLegacyFirestoreForAdminMigration();
+      setScanned(result);
       notify(
         'success',
-        `สแกนข้อมูล Firestore สำเร็จ: พบ ${users.length} บัญชี และ ${leaderboard.length} อันดับ ELO`
+        `สแกนข้อมูล Firestore สำเร็จ: พบ ${result.users.length} บัญชี และ ${result.leaderboard.length} อันดับ ELO`
       );
     } catch (err) {
       const msg =
@@ -369,6 +350,7 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
 
   const isSupabaseConnected = status?.databaseMode === 'supabase-postgres';
   const isV2Ready = Boolean(status?.schemaV2Ready);
+  const isV3Ready = Boolean(status?.schemaV3Ready);
   const migrationBlockedBySql = isSupabaseConnected && !isV2Ready;
   const totalScannedRecords = scanned
     ? scanned.users.length +
@@ -390,7 +372,7 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
               จัดการฐานข้อมูลและย้ายข้อมูลจาก Firestore เข้า Supabase
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              ผสานบัญชีผู้เล่นเดิม, รหัส PIN, คะแนน ELO, เพื่อน และคำขอเพื่อนเข้าสู่ Supabase (คงแพ็กเกจและสิทธิ์เดิมไว้ครบถ้วน)
+              ผสานบัญชีผู้เล่นเดิม, รหัส PIN, คะแนน ELO, เพื่อน และเปิดตาราง PromptPay/SlipOK บน Supabase
             </p>
           </div>
         </div>
@@ -401,15 +383,20 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>กำลังตรวจฐานข้อมูล...</span>
             </span>
-          ) : isSupabaseConnected && isV2Ready ? (
+          ) : isSupabaseConnected && isV2Ready && isV3Ready ? (
             <span className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Supabase PostgreSQL (v2 พร้อมใช้งาน)</span>
+              <span>Supabase PostgreSQL (v2 + v3 SlipOK พร้อมใช้งาน)</span>
+            </span>
+          ) : isSupabaseConnected && isV2Ready && !isV3Ready ? (
+            <span className="text-xs font-semibold text-amber-700 inline-flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>v2 พร้อมแล้ว · รอรัน SQL (v3 SlipOK)</span>
             </span>
           ) : isSupabaseConnected ? (
             <span className="text-xs font-semibold text-amber-700 inline-flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>รอรันสคริปต์ SQL ส่วนเสริม (v2)</span>
+              <span>รอรันสคริปต์ SQL ส่วนเสริม (v2 + v3)</span>
             </span>
           ) : (
             <span className="text-xs font-medium text-slate-600">
@@ -431,6 +418,50 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
           </button>
         </div>
       </div>
+
+      {/* Supabase Full-Stack Readiness Strip (Auth + Realtime + Legacy Isolation) */}
+      {status && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="text-[11px] text-slate-500">Supabase Realtime</div>
+            <div
+              className={`font-bold mt-0.5 ${
+                status.realtimeMode === 'supabase-realtime'
+                  ? 'text-emerald-700'
+                  : 'text-amber-700'
+              }`}
+            >
+              {status.realtimeMode === 'supabase-realtime'
+                ? 'เชื่อมต่อสดผ่าน Supabase Realtime'
+                : status.realtimeMode === 'local-ws'
+                ? 'Local WebSocket (ใส่ SUPABASE_ANON_KEY เพื่อเปิดบน Vercel)'
+                : 'ยังไม่ได้ตั้งค่า SUPABASE_ANON_KEY'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="text-[11px] text-slate-500">Supabase Google Auth</div>
+            <div
+              className={`font-bold mt-0.5 ${
+                status.supabase?.authEnabled
+                  ? 'text-emerald-700'
+                  : 'text-amber-700'
+              }`}
+            >
+              {status.supabase?.authEnabled
+                ? 'พร้อมใช้งาน (Supabase Auth + PIN)'
+                : 'รอตั้งค่า SUPABASE_ANON_KEY'}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div className="text-[11px] text-slate-500">Legacy Firebase (แยกไฟล์พร้อมถอด)</div>
+            <div className="font-bold mt-0.5 text-slate-800">
+              {status.legacyFirebaseEnabled !== false
+                ? 'เปิดเฉพาะโหมดย้าย/กู้ข้อมูลเก่า'
+                : 'ปิดใช้งานแล้ว (Supabase 100%)'}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Additive v2 SQL Helper */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
@@ -475,6 +506,63 @@ export const SuperAdminFirestoreMigrationCard: React.FC<
             </p>
             <pre className="p-3 rounded-lg bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-56">
               {SUPABASE_V2_SQL}
+            </pre>
+          </div>
+        )}
+      </div>
+
+      {/* Additive v3 SQL Helper (PromptPay QR & SlipOK Verified Slips) */}
+      <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowV3SqlBox((v) => !v)}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer"
+          >
+            <ChevronDown
+              className={`w-4 h-4 text-slate-500 transition-transform ${
+                showV3SqlBox ? 'rotate-180' : ''
+              }`}
+            />
+            <span>
+              สคริปต์ SQL ส่วนเสริม (v3) สำหรับ PromptPay QR และตารางประวัติสลิป SlipOK
+            </span>
+            {isSupabaseConnected && (
+              <span
+                className={`text-[11px] font-bold ${
+                  isV3Ready ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {isV3Ready ? '· พร้อมแล้ว' : '· รอรัน'}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyV3Sql()}
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            {copiedV3Sql ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>{copiedV3Sql ? 'คัดลอก SQL แล้ว' : 'คัดลอก SQL (v3)'}</span>
+          </button>
+        </div>
+
+        {showV3SqlBox && (
+          <div className="px-4 pb-4 space-y-2 border-t border-slate-200 pt-3">
+            <p className="text-[11px] text-slate-600">
+              นำสคริปต์ด้านล่างไปรันใน{' '}
+              <strong className="text-slate-900">
+                Supabase Dashboard → SQL Editor → Run
+              </strong>{' '}
+              เพื่อให้ระบบบันทึกเลขพร้อมเพย์และกันสลิปซ้ำถาวรบน Supabase (เหมาะสำหรับ Vercel Serverless)
+            </p>
+            <pre className="p-3 rounded-lg bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-56">
+              {SUPABASE_V3_SQL}
             </pre>
           </div>
         )}

@@ -15,8 +15,11 @@ import {
 import {
   ensureAuthUser,
   setCustomClientUid,
-  signInWithGooglePopup,
+  signInWithGoogleOAuth,
+  signInWithLegacyGooglePopup,
 } from '../../firebase/config';
+import { loadBrowserSupabaseConfig } from '../../services/supabaseBrowserClient';
+import { exchangeEnterpriseSession } from '../../services/enterpriseAuthSession';
 import {
   authenticateExistingAccount,
   getUserProfile,
@@ -330,8 +333,27 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      const googleUser = await signInWithGooglePopup();
+      const sbCfg = await loadBrowserSupabaseConfig();
+      if (sbCfg.authEnabled) {
+        await signInWithGoogleOAuth();
+        return;
+      }
+
+      if (!sbCfg.legacyFirebaseEnabled) {
+        throw new Error(
+          'ยังไม่ได้ตั้งค่า SUPABASE_ANON_KEY สำหรับเข้าสู่ระบบด้วย Google กรุณาเพิ่มใน Vercel Environment Variables หรือใช้รหัส PIN 4 หลักแทน'
+        );
+      }
+
+      const googleUser = await signInWithLegacyGooglePopup();
       const emailLower = (googleUser.email || '').trim().toLowerCase();
+      await exchangeEnterpriseSession({
+        firebaseIdToken: googleUser.idToken,
+        uid: googleUser.uid,
+        accountName: googleUser.displayName || undefined,
+        email: emailLower || undefined,
+      });
+
       const existingProfile = await getUserProfile(googleUser.uid);
       if (existingProfile && !accountName.trim()) {
         if (
@@ -381,10 +403,17 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
           isSuperAdmin: emailLower === PRIMARY_SUPER_ADMIN_EMAIL,
         }
       );
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tabletop_player_name', profile.accountName);
+        localStorage.setItem('tabletop_account_logged_in', '1');
+        if (emailLower) {
+          localStorage.setItem('tabletop_admin_email', emailLower);
+        }
+      }
       onLoginSuccess(profile);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error && err.message.includes('มีผู้ใช้งานแล้ว')
+        err instanceof Error
           ? err.message
           : 'ไม่สามารถเปิดหน้าต่าง Google Sign-In ได้ในขณะนี้ กรุณาเข้าสู่ระบบด้วยชื่อบัญชีหรืออีเมลด้านบน'
       );

@@ -17,6 +17,7 @@ import {
 } from '../../firebase/tableService';
 import { getDyingMessageCardById } from '../../data/dyingMessageCards';
 import { tableAudio } from '../../utils/tableAudio';
+import { Evidence3DPropTurntable } from './three3d/Evidence3DPropTurntable';
 
 interface DyingMessageEvidenceFanDeckProps {
   candidateCardIds: string[];
@@ -383,25 +384,27 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
           </div>
 
           <div
-            className={`p-6 rounded-3xl border-2 text-center space-y-3 shadow-inner relative overflow-hidden ${
+            className={`p-4 sm:p-5 rounded-3xl border-2 text-center space-y-3 shadow-inner relative overflow-hidden ${
               isInspectedEliminatedFake
                 ? 'bg-slate-100 border-rose-300'
                 : `${inspectedCard.pastelBg} ${inspectedCard.pastelBorder}`
             }`}
           >
-            <div className="text-7xl select-none filter drop-shadow-md">
-              {inspectedCard.emoji}
-            </div>
-            <div className="space-y-1 relative z-10">
-              <h4
-                className={`text-2xl font-black ${
-                  isInspectedEliminatedFake || currentTag === 'likely_fake'
-                    ? 'text-slate-400 line-through'
-                    : inspectedCard.pastelText
-                }`}
-              >
-                {inspectedCard.titleTh}
-              </h4>
+            <Evidence3DPropTurntable card={inspectedCard} showCrimeCrowbarPair />
+
+            <div className="space-y-1 relative z-10 pt-1">
+              <div className="inline-flex items-center gap-2 text-xl font-black text-slate-800">
+                <span>{inspectedCard.emoji}</span>
+                <h4
+                  className={`text-xl sm:text-2xl font-black ${
+                    isInspectedEliminatedFake || currentTag === 'likely_fake'
+                      ? 'text-slate-400 line-through'
+                      : inspectedCard.pastelText
+                  }`}
+                >
+                  {inspectedCard.titleTh}
+                </h4>
+              </div>
               <p className="text-sm text-slate-700 font-semibold max-w-md mx-auto leading-relaxed">
                 {inspectedCard.subtitleTh}
               </p>

@@ -1,5 +1,3 @@
-import type { Unsubscribe } from 'firebase/firestore';
-import { auth } from './config';
 import { recordFriendPlayedWith } from '../utils/friendSortUtils';
 import {
   enterpriseFetch,
@@ -8,10 +6,10 @@ import {
   setInMemoryEnterpriseToken,
 } from '../services/enterpriseAuthSession';
 import { enterpriseWsClient } from '../services/enterpriseWsClient';
-import {
-  mirrorAccountBackupToFirestore,
-  recoverAndAuthenticateLegacyFirestoreAccount,
-} from './legacyFirestoreAuthFallback';
+import { getActiveSupabaseSession } from '../services/supabaseBrowserClient';
+import { loadLegacyFirebaseModule } from '../services/legacyFirebaseLoader';
+
+export type Unsubscribe = () => void;
 
 export interface UserProfile {
   uid: string;
@@ -320,13 +318,14 @@ export async function registerOrUpdateUserProfile(
     throw new Error('กรุณาตั้งชื่อ Account อย่างน้อย 2 ตัวอักษร');
   }
 
-  let firebaseIdToken: string | undefined;
+  let supabaseAccessToken: string | undefined;
   try {
-    if (auth.currentUser && auth.currentUser.uid === uid) {
-      firebaseIdToken = await auth.currentUser.getIdToken().catch(() => undefined);
+    const sbSession = await getActiveSupabaseSession();
+    if (sbSession?.accessToken) {
+      supabaseAccessToken = sbSession.accessToken;
     }
   } catch {
-    // Ignore Firebase token errors for non-Google PIN users
+    // Ignore when using PIN-only login
   }
 
   const res = await enterpriseFetch<{
@@ -343,7 +342,7 @@ export async function registerOrUpdateUserProfile(
       avatarUrl: options?.avatarUrl,
       friendCode: options?.friendCode,
       friends: options?.friends,
-      firebaseIdToken,
+      supabaseAccessToken,
     }),
   });
 
@@ -355,18 +354,6 @@ export async function registerOrUpdateUserProfile(
     localStorage.setItem('tabletop_player_name', mapped.accountName);
     localStorage.setItem('tabletop_account_logged_in', '1');
   }
-  void mirrorAccountBackupToFirestore({
-    uid: mapped.uid,
-    accountName: mapped.accountName,
-    pin: options?.pin,
-    email: mapped.email,
-    friendCode: mapped.friendCode,
-    friends: mapped.friends,
-    isSuperAdmin: mapped.isSuperAdmin,
-    packageTier: mapped.packageTier,
-    createdAt: mapped.createdAt,
-    updatedAt: mapped.updatedAt,
-  });
   void refreshUserSocialBucket(mapped.uid);
   return mapped;
 }
@@ -387,22 +374,7 @@ export async function updateAccountPin(
     }
   );
   void refreshUserSocialBucket(uid);
-  const mapped = res.profile ? mapServerProfile(res.profile) : null;
-  if (mapped) {
-    void mirrorAccountBackupToFirestore({
-      uid: mapped.uid,
-      accountName: mapped.accountName,
-      pin: newPin.trim(),
-      email: mapped.email,
-      friendCode: mapped.friendCode,
-      friends: mapped.friends,
-      isSuperAdmin: mapped.isSuperAdmin,
-      packageTier: mapped.packageTier,
-      createdAt: mapped.createdAt,
-      updatedAt: mapped.updatedAt,
-    });
-  }
-  return mapped;
+  return res.profile ? mapServerProfile(res.profile) : null;
 }
 
 export async function findUsersByQuery(
@@ -468,39 +440,42 @@ export async function authenticateExistingAccount(
       );
     }
 
-    // Automatic legacy Firestore recovery when account is not yet migrated to Enterprise Server
+    // Automatic lazy legacy Firestore recovery when account is not yet migrated to Supabase
     const looksNotFound =
       Boolean(e.data?.notFound) ||
       (e.status === 401 && (e.message || '').includes('ไม่พบบัญชี'));
     if (looksNotFound) {
-      const recovered = await recoverAndAuthenticateLegacyFirestoreAccount(
-        cleanId,
-        cleanPin,
-        legacyFriendCode
-      );
-      if (recovered.status === 'requires_legacy_friend_code') {
-        throw new LegacyPinMigrationRequiredError(
-          'บัญชีเดิมนี้สร้างก่อนระบบ PIN 4 หลัก กรุณากรอกรหัสเพื่อน (Friend Code เช่น CT...) เพื่อยืนยันตัวตนและตั้งรหัส PIN นี้'
+      const legacyMod = await loadLegacyFirebaseModule();
+      if (legacyMod) {
+        const recovered = await legacyMod.recoverAndAuthenticateLegacyFirestoreAccount(
+          cleanId,
+          cleanPin,
+          legacyFriendCode
         );
-      }
-      if (recovered.status === 'wrong_pin') {
-        throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-      }
-      if (recovered.status === 'matched') {
-        const rec = recovered.record;
-        const syncedProfile = await registerOrUpdateUserProfile(
-          rec.uid,
-          rec.accountName,
-          {
-            pin: cleanPin,
-            email: rec.email,
-            avatarUrl: rec.avatarUrl,
-            friendCode: rec.friendCode,
-            friends: rec.friends,
-            allowAutoSuffix: false,
-          }
-        );
-        return syncedProfile;
+        if (recovered.status === 'requires_legacy_friend_code') {
+          throw new LegacyPinMigrationRequiredError(
+            'บัญชีเดิมนี้สร้างก่อนระบบ PIN 4 หลัก กรุณากรอกรหัสเพื่อน (Friend Code เช่น CT...) เพื่อยืนยันตัวตนและตั้งรหัส PIN นี้'
+          );
+        }
+        if (recovered.status === 'wrong_pin') {
+          throw new Error('รหัส PIN 4 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+        }
+        if (recovered.status === 'matched') {
+          const rec = recovered.record;
+          const syncedProfile = await registerOrUpdateUserProfile(
+            rec.uid,
+            rec.accountName,
+            {
+              pin: cleanPin,
+              email: rec.email,
+              avatarUrl: rec.avatarUrl,
+              friendCode: rec.friendCode,
+              friends: rec.friends,
+              allowAutoSuffix: false,
+            }
+          );
+          return syncedProfile;
+        }
       }
     }
 

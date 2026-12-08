@@ -1,41 +1,60 @@
 /**
- * Zero-Touch Enterprise Persistence & Realtime Bridge for all 11 TabletopNexus Games.
+ * Zero-Firebase Enterprise Persistence & Realtime Bridge for all 11 TabletopNexus Games.
  *
- * Exposes Firestore-compatible primitives (`doc`, `collection`, `getDoc`, `getDocs`,
+ * Exposes familiar document/collection primitives (`doc`, `collection`, `getDoc`, `getDocs`,
  * `setDoc`, `updateDoc`, `deleteDoc`, `runTransaction`, `writeBatch`, `query`, `where`,
- * `orderBy`, `limit`, `onSnapshot`) for `rooms` and `rooms/{roomId}/players`.
+ * `orderBy`, `limit`, `onSnapshot`) backed 100% by Supabase PostgreSQL (`/api/enterprise/*`)
+ * and Supabase Realtime (with automatic local WebSocket fallback in dev).
  *
- * - Lobby queries read ONLY lightweight `lobby_rooms` headers (zero heavy board JSON).
- * - Room operations sync instantaneously over room-isolated WebSocket channels (`room:<id>`)
- *   and persist durably to Supabase PostgreSQL (or server hybrid fallback) via `/api/enterprise/*`.
- * - Non-room collections (e.g. `room_invites`) pass through cleanly to Firebase Firestore.
- * - Zero lines of game rules or state machine logic need modification.
+ * Zero bytes of `firebase/*` SDK are imported here.
  */
-import {
-  collection as fbCollection,
-  doc as fbDoc,
-  getDoc as fbGetDoc,
-  getDocs as fbGetDocs,
-  setDoc as fbSetDoc,
-  updateDoc as fbUpdateDoc,
-  deleteDoc as fbDeleteDoc,
-  query as fbQuery,
-  where as fbWhere,
-  orderBy as fbOrderBy,
-  limit as fbLimit,
-  onSnapshot as fbOnSnapshot,
-  runTransaction as fbRunTransaction,
-  writeBatch as fbWriteBatch,
-  FieldPath as FbFieldPath,
-  Timestamp,
-  type Transaction,
-  type Unsubscribe,
-} from 'firebase/firestore';
 import { enterpriseFetch } from './enterpriseAuthSession';
 import { enterpriseWsClient, EnterpriseWsEvent } from './enterpriseWsClient';
 
-export { Timestamp };
-export type { Transaction, Unsubscribe };
+export type Unsubscribe = () => void;
+
+export interface Transaction {
+  get(ref: any): Promise<BridgeDocSnapshot>;
+  set(ref: any, data: any, opts?: { merge?: boolean }): Transaction;
+  update(ref: any, dataOrField: any, ...more: any[]): Transaction;
+  delete(ref: any): Transaction;
+}
+
+export class Timestamp {
+  public readonly seconds: number;
+  public readonly nanoseconds: number;
+
+  constructor(seconds: number, nanoseconds = 0) {
+    this.seconds = Math.floor(seconds);
+    this.nanoseconds = Math.floor(nanoseconds);
+  }
+
+  static now(): Timestamp {
+    return Timestamp.fromMillis(Date.now());
+  }
+
+  static fromDate(date: Date): Timestamp {
+    return Timestamp.fromMillis(date.getTime());
+  }
+
+  static fromMillis(milliseconds: number): Timestamp {
+    const seconds = Math.floor(milliseconds / 1000);
+    const nanoseconds = Math.floor((milliseconds - seconds * 1000) * 1e6);
+    return new Timestamp(seconds, nanoseconds);
+  }
+
+  toMillis(): number {
+    return this.seconds * 1000 + Math.floor(this.nanoseconds / 1e6);
+  }
+
+  toDate(): Date {
+    return new Date(this.toMillis());
+  }
+
+  toJSON(): string {
+    return this.toDate().toISOString();
+  }
+}
 
 export class FieldPath {
   public readonly segments: string[];
@@ -108,18 +127,24 @@ interface RoomFullPayload {
 }
 
 function isBridgeDoc(ref: unknown): ref is BridgeDocRef {
-  return Boolean(ref && typeof ref === 'object' && (ref as BridgeDocRef).__bridgeType === 'doc');
+  return Boolean(
+    ref && typeof ref === 'object' && (ref as BridgeDocRef).__bridgeType === 'doc'
+  );
 }
 
 function isBridgeCollection(ref: unknown): ref is BridgeCollectionRef {
   return Boolean(
-    ref && typeof ref === 'object' && (ref as BridgeCollectionRef).__bridgeType === 'collection'
+    ref &&
+      typeof ref === 'object' &&
+      (ref as BridgeCollectionRef).__bridgeType === 'collection'
   );
 }
 
 function isBridgeQuery(ref: unknown): ref is BridgeQueryRef {
   return Boolean(
-    ref && typeof ref === 'object' && (ref as BridgeQueryRef).__bridgeType === 'query'
+    ref &&
+      typeof ref === 'object' &&
+      (ref as BridgeQueryRef).__bridgeType === 'query'
   );
 }
 
@@ -220,33 +245,22 @@ function applyClientDotPatch(
   return clone;
 }
 
-export function doc(firestoreDb: unknown, ...pathSegments: string[]): any {
+export function doc(_firestoreDb: unknown, ...pathSegments: string[]): any {
   const flat = pathSegments.flatMap((s) => s.split('/').filter(Boolean));
   if (isRoomSegments(flat)) {
     if (flat.length === 2) {
-      return {
-        __bridgeType: 'doc',
-        target: 'room',
-        roomId: flat[1],
-        id: flat[1],
-        path: `rooms/${flat[1]}`,
-      } satisfies BridgeDocRef;
+      return makeRoomDocRef(flat[1]);
     }
     if (flat.length === 4 && flat[2] === 'players') {
-      return {
-        __bridgeType: 'doc',
-        target: 'player',
-        roomId: flat[1],
-        playerId: flat[3],
-        id: flat[3],
-        path: `rooms/${flat[1]}/players/${flat[3]}`,
-      } satisfies BridgeDocRef;
+      return makePlayerDocRef(flat[1], flat[3]);
     }
   }
-  return (fbDoc as (...args: unknown[]) => unknown)(firestoreDb, ...pathSegments);
+  throw new Error(
+    `Unsupported collection path "${flat.join('/')}" — all non-room records use Supabase /api/enterprise endpoints.`
+  );
 }
 
-export function collection(firestoreDb: unknown, ...pathSegments: string[]): any {
+export function collection(_firestoreDb: unknown, ...pathSegments: string[]): any {
   const flat = pathSegments.flatMap((s) => s.split('/').filter(Boolean));
   if (isRoomSegments(flat)) {
     if (flat.length === 1) {
@@ -265,7 +279,9 @@ export function collection(firestoreDb: unknown, ...pathSegments: string[]): any
       } satisfies BridgeCollectionRef;
     }
   }
-  return (fbCollection as (...args: unknown[]) => unknown)(firestoreDb, ...pathSegments);
+  throw new Error(
+    `Unsupported collection path "${flat.join('/')}" — all non-room records use Supabase /api/enterprise endpoints.`
+  );
 }
 
 export function where(field: string, op: string, value: unknown): any {
@@ -275,8 +291,7 @@ export function where(field: string, op: string, value: unknown): any {
     field,
     op,
     value,
-    __fb: fbWhere(field, op as any, value),
-  };
+  } satisfies BridgeConstraint;
 }
 
 export function orderBy(field: string, direction: 'asc' | 'desc' = 'asc'): any {
@@ -285,8 +300,7 @@ export function orderBy(field: string, direction: 'asc' | 'desc' = 'asc'): any {
     kind: 'orderBy',
     field,
     direction,
-    __fb: fbOrderBy(field, direction),
-  };
+  } satisfies BridgeConstraint;
 }
 
 export function limit(limitCount: number): any {
@@ -294,20 +308,18 @@ export function limit(limitCount: number): any {
     __bridgeConstraint: true,
     kind: 'limit',
     limitCount,
-    __fb: fbLimit(limitCount),
-  };
+  } satisfies BridgeConstraint;
 }
 
 export function query(baseRef: any, ...constraints: any[]): any {
-  if (isBridgeCollection(baseRef)) {
-    return {
-      __bridgeType: 'query',
-      base: baseRef,
-      constraints: constraints.filter((c) => c && c.__bridgeConstraint),
-    } satisfies BridgeQueryRef;
+  if (!isBridgeCollection(baseRef)) {
+    throw new Error('Unsupported non-room query in Supabase room bridge');
   }
-  const fbConstraints = constraints.map((c) => (c && c.__fb ? c.__fb : c));
-  return (fbQuery as (...args: unknown[]) => unknown)(baseRef, ...fbConstraints);
+  return {
+    __bridgeType: 'query',
+    base: baseRef,
+    constraints: constraints.filter((c) => c && c.__bridgeConstraint),
+  } satisfies BridgeQueryRef;
 }
 
 async function fetchRoomFullSafe(roomId: string): Promise<RoomFullPayload | null> {
@@ -323,23 +335,23 @@ async function fetchRoomFullSafe(roomId: string): Promise<RoomFullPayload | null
 }
 
 export async function getDoc(ref: any): Promise<BridgeDocSnapshot> {
-  if (isBridgeDoc(ref)) {
-    const full = await fetchRoomFullSafe(ref.roomId);
-    if (!full) return makeDocSnap(ref.id, null, ref);
-    if (ref.target === 'room') {
-      return makeDocSnap(ref.roomId, full.room, ref);
-    }
-    const player = ref.playerId ? full.players[ref.playerId] || null : null;
-    return makeDocSnap(ref.id, player, ref);
+  if (!isBridgeDoc(ref)) {
+    return makeDocSnap('unknown', null);
   }
-  return (await fbGetDoc(ref)) as unknown as BridgeDocSnapshot;
+  const full = await fetchRoomFullSafe(ref.roomId);
+  if (!full) return makeDocSnap(ref.id, null, ref);
+  if (ref.target === 'room') {
+    return makeDocSnap(ref.roomId, full.room, ref);
+  }
+  const player = ref.playerId ? full.players[ref.playerId] || null : null;
+  return makeDocSnap(ref.id, player, ref);
 }
 
 export async function getDocs(refOrQuery: any): Promise<BridgeQuerySnapshot> {
   const isCol = isBridgeCollection(refOrQuery);
   const isQ = isBridgeQuery(refOrQuery);
   if (!isCol && !isQ) {
-    return (await fbGetDocs(refOrQuery)) as unknown as BridgeQuerySnapshot;
+    return makeQuerySnap([]);
   }
 
   const base = isQ ? refOrQuery.base : refOrQuery;
@@ -357,7 +369,6 @@ export async function getDocs(refOrQuery: any): Promise<BridgeQuerySnapshot> {
     return makeQuerySnap(list);
   }
 
-  // Lightweight Lobby header query
   const qs = new URLSearchParams();
   let codeLookup: string | null = null;
 
@@ -401,35 +412,32 @@ export async function setDoc(
   data: any,
   options?: { merge?: boolean }
 ): Promise<void> {
-  if (isBridgeDoc(ref)) {
-    if (ref.target === 'room') {
-      if (options?.merge) {
-        await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify(data),
-        });
-      } else {
-        await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-          method: 'PUT',
-          body: JSON.stringify(data),
-        });
-      }
-      return;
+  if (!isBridgeDoc(ref)) return;
+  if (ref.target === 'room') {
+    if (options?.merge) {
+      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      });
+    } else {
+      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      });
     }
-    if (ref.target === 'player' && ref.playerId) {
-      await enterpriseFetch(
-        `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
-          ref.playerId
-        )}?merge=${options?.merge ? 'true' : 'false'}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify(data),
-        }
-      );
-      return;
-    }
+    return;
   }
-  return fbSetDoc(ref, data as any, options as any);
+  if (ref.target === 'player' && ref.playerId) {
+    await enterpriseFetch(
+      `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
+        ref.playerId
+      )}?merge=${options?.merge ? 'true' : 'false'}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
+  }
 }
 
 export async function updateDoc(
@@ -437,63 +445,49 @@ export async function updateDoc(
   dataOrField: any,
   ...moreFieldsAndValues: any[]
 ): Promise<void> {
-  if (isBridgeDoc(ref)) {
-    const payload = normalizeUpdatePayload(dataOrField, moreFieldsAndValues);
-    if (ref.target === 'room') {
-      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-        method: 'PATCH',
+  if (!isBridgeDoc(ref)) return;
+  const payload = normalizeUpdatePayload(dataOrField, moreFieldsAndValues);
+  if (ref.target === 'room') {
+    await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    return;
+  }
+  if (ref.target === 'player' && ref.playerId) {
+    await enterpriseFetch(
+      `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
+        ref.playerId
+      )}?merge=true`,
+      {
+        method: 'PUT',
         body: JSON.stringify(payload),
-      });
-      return;
-    }
-    if (ref.target === 'player' && ref.playerId) {
-      await enterpriseFetch(
-        `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
-          ref.playerId
-        )}?merge=true`,
-        {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        }
-      );
-      return;
-    }
-  }
-  if (moreFieldsAndValues.length > 0 || dataOrField instanceof FieldPath || typeof dataOrField === 'string') {
-    const mappedFirst =
-      dataOrField instanceof FieldPath ? new FbFieldPath(...dataOrField.segments) : dataOrField;
-    const mappedRest = moreFieldsAndValues.map((arg, idx) =>
-      idx % 2 === 1 && arg instanceof FieldPath ? new FbFieldPath(...arg.segments) : arg
+      }
     );
-    return (fbUpdateDoc as (...args: any[]) => Promise<void>)(ref, mappedFirst, ...mappedRest);
   }
-  return fbUpdateDoc(ref, dataOrField as any);
 }
 
 export async function deleteDoc(ref: any): Promise<void> {
-  if (isBridgeDoc(ref)) {
-    if (ref.target === 'room') {
-      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-        method: 'DELETE',
-      });
-      return;
-    }
-    if (ref.target === 'player' && ref.playerId) {
-      await enterpriseFetch(
-        `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
-          ref.playerId
-        )}`,
-        {
-          method: 'DELETE',
-        }
-      );
-      return;
-    }
+  if (!isBridgeDoc(ref)) return;
+  if (ref.target === 'room') {
+    await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
+      method: 'DELETE',
+    });
+    return;
   }
-  return fbDeleteDoc(ref);
+  if (ref.target === 'player' && ref.playerId) {
+    await enterpriseFetch(
+      `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
+        ref.playerId
+      )}`,
+      {
+        method: 'DELETE',
+      }
+    );
+  }
 }
 
-export function writeBatch(firestoreDb: unknown): any {
+export function writeBatch(_firestoreDb: unknown): any {
   const bridgeOps: Array<{
     type: 'set' | 'update' | 'delete';
     target: 'room' | 'player';
@@ -501,7 +495,6 @@ export function writeBatch(firestoreDb: unknown): any {
     playerId?: string;
     data?: Record<string, unknown>;
   }> = [];
-  let fbBatch: ReturnType<typeof fbWriteBatch> | null = null;
 
   return {
     set(ref: any, data: any, opts?: { merge?: boolean }) {
@@ -513,9 +506,6 @@ export function writeBatch(firestoreDb: unknown): any {
           playerId: ref.playerId,
           data: data as Record<string, unknown>,
         });
-      } else {
-        if (!fbBatch) fbBatch = fbWriteBatch(firestoreDb as any);
-        fbBatch.set(ref, data as any, opts as any);
       }
       return this;
     },
@@ -528,9 +518,6 @@ export function writeBatch(firestoreDb: unknown): any {
           playerId: ref.playerId,
           data: normalizeUpdatePayload(dataOrField, more),
         });
-      } else {
-        if (!fbBatch) fbBatch = fbWriteBatch(firestoreDb as any);
-        (fbBatch.update as (...args: any[]) => any)(ref, dataOrField, ...more);
       }
       return this;
     },
@@ -542,9 +529,6 @@ export function writeBatch(firestoreDb: unknown): any {
           roomId: ref.roomId,
           playerId: ref.playerId,
         });
-      } else {
-        if (!fbBatch) fbBatch = fbWriteBatch(firestoreDb as any);
-        fbBatch.delete(ref);
       }
       return this;
     },
@@ -555,20 +539,17 @@ export function writeBatch(firestoreDb: unknown): any {
           body: JSON.stringify({ ops: bridgeOps }),
         });
       }
-      if (fbBatch) {
-        await fbBatch.commit();
-      }
     },
   };
 }
 
 /**
- * Optimistic Concurrency Transaction matching Firestore `runTransaction` semantics.
+ * Optimistic Concurrency Transaction backed by Supabase PostgreSQL versioning.
  * Automatically retries up to 4 times on HTTP 409 version conflicts.
  */
 export async function runTransaction<T>(
-  firestoreDb: unknown,
-  updateFunction: (tx: any) => Promise<T>
+  _firestoreDb: unknown,
+  updateFunction: (tx: Transaction) => Promise<T>
 ): Promise<T> {
   const MAX_RETRIES = 4;
 
@@ -581,13 +562,11 @@ export async function runTransaction<T>(
       playerId?: string;
       data?: Record<string, unknown>;
     }> = [];
-    let touchedNonBridge = false;
 
-    const tx = {
+    const tx: Transaction = {
       async get(ref: any) {
         if (!isBridgeDoc(ref)) {
-          touchedNonBridge = true;
-          return fbGetDoc(ref);
+          return makeDocSnap('unknown', null);
         }
         const full = await fetchRoomFullSafe(ref.roomId);
         if (!full) return makeDocSnap(ref.id, null, ref);
@@ -610,8 +589,6 @@ export async function runTransaction<T>(
             playerId: ref.playerId,
             data: data as Record<string, unknown>,
           });
-        } else {
-          touchedNonBridge = true;
         }
         return tx;
       },
@@ -624,8 +601,6 @@ export async function runTransaction<T>(
             playerId: ref.playerId,
             data: normalizeUpdatePayload(dataOrField, more),
           });
-        } else {
-          touchedNonBridge = true;
         }
         return tx;
       },
@@ -637,21 +612,14 @@ export async function runTransaction<T>(
             roomId: ref.roomId,
             playerId: ref.playerId,
           });
-        } else {
-          touchedNonBridge = true;
         }
         return tx;
       },
     };
 
-    if (touchedNonBridge) {
-      return fbRunTransaction(firestoreDb as any, updateFunction);
-    }
-
     const result = await updateFunction(tx);
     if (pendingOps.length === 0) return result;
 
-    // Fast path: single room update with optimistic version check
     if (
       pendingOps.length === 1 &&
       pendingOps[0].target === 'room' &&
@@ -678,7 +646,6 @@ export async function runTransaction<T>(
       }
     }
 
-    // Multi-op transaction commit via atomic batch
     await enterpriseFetch('/api/enterprise/rooms/batch', {
       method: 'POST',
       body: JSON.stringify({ ops: pendingOps }),
@@ -694,20 +661,26 @@ export function onSnapshot(
   onNext: (snap: BridgeDocSnapshot & BridgeQuerySnapshot) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  const emitNext = onNext as unknown as (snap: BridgeDocSnapshot | BridgeQuerySnapshot) => void;
+  const emitNext = onNext as unknown as (
+    snap: BridgeDocSnapshot | BridgeQuerySnapshot
+  ) => void;
 
-  // 1. Single Room Document Listener -> Room-Isolated WS Channel `room:<id>`
+  // 1. Single Room Document Listener -> Room-Isolated Realtime Channel `room:<id>`
   if (isBridgeDoc(refOrQuery) && refOrQuery.target === 'room') {
     const roomId = refOrQuery.roomId;
     const roomRef = refOrQuery;
     let active = true;
 
-    void fetchRoomFullSafe(roomId)
-      .then((full) => {
-        if (!active) return;
-        emitNext(makeDocSnap(roomId, full ? full.room : null, roomRef));
-      })
-      .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    const refresh = () => {
+      void fetchRoomFullSafe(roomId)
+        .then((full) => {
+          if (!active) return;
+          emitNext(makeDocSnap(roomId, full ? full.room : null, roomRef));
+        })
+        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    };
+
+    refresh();
 
     const unsub = enterpriseWsClient.subscribe(`room:${roomId}`, (evt: EnterpriseWsEvent) => {
       if (!active) return;
@@ -719,14 +692,30 @@ export function onSnapshot(
       }
     });
 
+    const onReconnect = () => {
+      if (active && document.visibilityState === 'visible') refresh();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onReconnect);
+      document.addEventListener('visibilitychange', onReconnect);
+    }
+
     return () => {
       active = false;
       unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onReconnect);
+        document.removeEventListener('visibilitychange', onReconnect);
+      }
     };
   }
 
-  // 2. Room Players Subcollection Listener -> Room-Isolated WS Channel `room:<id>`
-  if (isBridgeCollection(refOrQuery) && refOrQuery.target === 'players' && refOrQuery.roomId) {
+  // 2. Room Players Subcollection Listener -> Room-Isolated Realtime Channel `room:<id>`
+  if (
+    isBridgeCollection(refOrQuery) &&
+    refOrQuery.target === 'players' &&
+    refOrQuery.roomId
+  ) {
     const roomId = refOrQuery.roomId;
     let active = true;
 
@@ -741,11 +730,15 @@ export function onSnapshot(
       emitNext(makeQuerySnap(rows));
     };
 
-    void fetchRoomFullSafe(roomId)
-      .then((full) => {
-        if (active) emitPlayers(full);
-      })
-      .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    const refresh = () => {
+      void fetchRoomFullSafe(roomId)
+        .then((full) => {
+          if (active) emitPlayers(full);
+        })
+        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    };
+
+    refresh();
 
     const unsub = enterpriseWsClient.subscribe(`room:${roomId}`, (evt: EnterpriseWsEvent) => {
       if (!active) return;
@@ -756,9 +749,21 @@ export function onSnapshot(
       }
     });
 
+    const onReconnect = () => {
+      if (active && document.visibilityState === 'visible') refresh();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onReconnect);
+      document.addEventListener('visibilitychange', onReconnect);
+    }
+
     return () => {
       active = false;
       unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onReconnect);
+        document.removeEventListener('visibilitychange', onReconnect);
+      }
     };
   }
 
@@ -769,8 +774,11 @@ export function onSnapshot(
     let active = true;
     const lobbyMap = new Map<string, Record<string, unknown>>();
     const constraints: BridgeConstraint[] = isLobbyQuery ? refOrQuery.constraints : [];
-    const limitConstraint = constraints.find((c) => c.kind === 'limit')?.limitCount || 30;
-    const gameFilter = constraints.find((c) => c.kind === 'where' && c.field === 'gameId')?.value;
+    const limitConstraint =
+      constraints.find((c) => c.kind === 'limit')?.limitCount || 30;
+    const gameFilter = constraints.find(
+      (c) => c.kind === 'where' && c.field === 'gameId'
+    )?.value;
 
     const emitLobby = () => {
       const rows = Array.from(lobbyMap.entries())
@@ -783,20 +791,24 @@ export function onSnapshot(
       emitNext(makeQuerySnap(rows));
     };
 
-    void enterpriseFetch<{ items: Array<Record<string, unknown>> }>(
-      `/api/enterprise/lobby/rooms?pageSize=${limitConstraint}${
-        gameFilter ? `&gameId=${encodeURIComponent(String(gameFilter))}` : ''
-      }`
-    )
-      .then((res) => {
-        if (!active) return;
-        lobbyMap.clear();
-        for (const item of res.items || []) {
-          lobbyMap.set(String(item.id), item);
-        }
-        emitLobby();
-      })
-      .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    const refreshLobby = () => {
+      void enterpriseFetch<{ items: Array<Record<string, unknown>> }>(
+        `/api/enterprise/lobby/rooms?pageSize=${limitConstraint}${
+          gameFilter ? `&gameId=${encodeURIComponent(String(gameFilter))}` : ''
+        }`
+      )
+        .then((res) => {
+          if (!active) return;
+          lobbyMap.clear();
+          for (const item of res.items || []) {
+            lobbyMap.set(String(item.id), item);
+          }
+          emitLobby();
+        })
+        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    };
+
+    refreshLobby();
 
     const unsub = enterpriseWsClient.subscribe('lobby:updates', (evt: EnterpriseWsEvent) => {
       if (!active) return;
@@ -808,7 +820,10 @@ export function onSnapshot(
         emitLobby();
       } else if (evt.type === 'enterprise:lobby_upsert' && evt.payload) {
         const header = evt.payload as Record<string, unknown>;
-        lobbyMap.set(String(header.id), applyClientDotPatch(lobbyMap.get(String(header.id)) || {}, header));
+        lobbyMap.set(
+          String(header.id),
+          applyClientDotPatch(lobbyMap.get(String(header.id)) || {}, header)
+        );
         emitLobby();
       } else if (evt.type === 'enterprise:lobby_removed' && evt.roomId) {
         lobbyMap.delete(evt.roomId);
@@ -816,11 +831,23 @@ export function onSnapshot(
       }
     });
 
+    const onReconnect = () => {
+      if (active && document.visibilityState === 'visible') refreshLobby();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onReconnect);
+      document.addEventListener('visibilitychange', onReconnect);
+    }
+
     return () => {
       active = false;
       unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onReconnect);
+        document.removeEventListener('visibilitychange', onReconnect);
+      }
     };
   }
 
-  return fbOnSnapshot(refOrQuery, onNext as any, onError as any);
+  return () => {};
 }

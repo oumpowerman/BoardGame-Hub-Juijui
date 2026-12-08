@@ -14,6 +14,7 @@ import {
   getRoomFull,
   listLobbyRoomsPaginated,
 } from './roomRepository.ts';
+import { publishSupabaseRealtimeBroadcast } from './supabaseClient.ts';
 
 export class EnterpriseWsHub {
   private channels = new Map<string, Set<WebSocket>>();
@@ -96,6 +97,10 @@ export class EnterpriseWsHub {
   }
 
   private publish(channel: string, payload: unknown): void {
+    // 1. Push to Supabase Realtime managed WebSocket (works on Vercel Serverless & multi-instance!)
+    publishSupabaseRealtimeBroadcast(`tn:${channel}`, 'enterprise', payload);
+
+    // 2. Push to local Node WebSocket subscribers (local dev / single-node Cloud Run)
     const subs = this.channels.get(channel);
     if (!subs || subs.size === 0) return;
     const serialized = JSON.stringify(payload);

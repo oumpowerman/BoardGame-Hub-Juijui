@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  Box,
+  Compass,
   Crown,
   Map as MapIcon,
   RotateCcw,
@@ -33,6 +35,12 @@ import {
 } from './AyutthayaTradeAndDecreeModals';
 import { AyutthayaFanDeckHand } from './AyutthayaFanDeckHand';
 import { AyutthayaCinematicOverlays } from './AyutthayaCinematicOverlays';
+import {
+  Ayutthaya3DCameraView,
+  Ayutthaya3DIslandBoard,
+} from './three3d/Ayutthaya3DIslandBoard';
+import { Ayutthaya3DInspectModal } from './three3d/Ayutthaya3DInspectModal';
+import { Ayutthaya3DShowcaseId } from './three3d/ayutthaya3DModels';
 
 interface AyutthayaActivePlayViewProps {
   room: FirestoreRoom;
@@ -103,6 +111,11 @@ export const AyutthayaActivePlayView: React.FC<
   const [isHandOnlyMode, setIsHandOnlyMode] = useState<boolean>(
     Boolean(room.ipadConnected)
   );
+  const [is3DMode, setIs3DMode] = useState<boolean>(true);
+  const [cameraViewMode, setCameraViewMode] =
+    useState<Ayutthaya3DCameraView>('high');
+  const [inspectLandmark, setInspectLandmark] =
+    useState<Ayutthaya3DShowcaseId | null>(null);
 
   useEffect(() => {
     if (room.ipadConnected) {
@@ -428,38 +441,107 @@ export const AyutthayaActivePlayView: React.FC<
         </div>
       )}
 
-      {/* 5. Interactive Chao Phraya Map OR Hand-Only Companion Banner */}
+      {/* 5. Interactive Chao Phraya Map (3D Default + 2D Toggle) OR Hand-Only Companion Banner */}
       {!isHandOnlyMode || interactionMode !== 'none' ? (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
+          {/* Compact 3D / 2D, Camera Angle & 360° Inspector Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/35 bg-[#0B172A]/95 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIs3DMode((v) => !v)}
+                className={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition ${
+                  is3DMode
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+                title="สลับแผนที่เกาะเมืองอยุธยา 3D / 2D"
+              >
+                <Box className="h-4 w-4 text-amber-300" />
+                <span>{is3DMode ? 'กระดาน 3D' : 'กระดาน 2D'}</span>
+              </button>
+
+              {is3DMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCameraViewMode((v) =>
+                        v === 'high' ? 'tilted' : 'high'
+                      )
+                    }
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/40 bg-slate-900 px-3 py-1.5 text-xs font-bold text-amber-100 hover:bg-slate-800"
+                    title="สลับมุมกล้อง มุมสูงวางง่าย / มุมเอียง 3D"
+                  >
+                    <Compass className="h-4 w-4 text-amber-300" />
+                    <span>
+                      {cameraViewMode === 'high' ? 'มุมสูง' : 'มุมเอียง 3D'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setInspectLandmark('village')}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-900 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-slate-800"
+                    title="ส่องโมเดล 3D รอบเกาะ 360 องศา"
+                  >
+                    <span>ส่อง 3D</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {selectedBuildMode !== 'none' && (
+              <button
+                type="button"
+                onClick={() => setSelectedBuildMode('none')}
+                className="min-h-[40px] cursor-pointer rounded-xl border border-rose-500/50 bg-rose-950/70 px-3 py-1.5 text-xs font-bold text-rose-200"
+              >
+                ยกเลิกการวาง
+              </button>
+            )}
+          </div>
+
           {isHandOnlyMode && interactionMode !== 'none' && (
             <div className="flex items-center justify-between rounded-xl border border-amber-400/50 bg-amber-950/60 px-3 py-1.5 text-xs text-amber-200">
               <span>
                 👆 เลือกจุดวางบนแผนที่ด้านล่าง หรือแตะบนจอกลาง iPad ได้เลย
               </span>
-              {selectedBuildMode !== 'none' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedBuildMode('none')}
-                  className="rounded-lg bg-slate-900 px-2 py-0.5 text-[11px] font-bold text-slate-300"
-                >
-                  ยกเลิกการวาง
-                </button>
-              )}
             </div>
           )}
-          <AyutthayaHexMapSvg
-            gameState={gameState}
-            interactionMode={interactionMode}
-            validVertexIds={validVertices}
-            validEdgeIds={validEdges}
-            onSelectVertex={handleSelectVertex}
-            onSelectEdge={handleSelectEdge}
-            onSelectHex={(hexId) => {
-              if (isMyTurn && gameState.subPhase === 'monsoon_move') {
-                onMoveMonsoon(hexId);
-              }
-            }}
-          />
+
+          {is3DMode ? (
+            <Ayutthaya3DIslandBoard
+              gameState={gameState}
+              interactionMode={interactionMode}
+              validVertexIds={validVertices}
+              validEdgeIds={validEdges}
+              cameraViewMode={cameraViewMode}
+              onSelectVertex={handleSelectVertex}
+              onSelectEdge={handleSelectEdge}
+              onSelectHex={(hexId) => {
+                if (isMyTurn && gameState.subPhase === 'monsoon_move') {
+                  onMoveMonsoon(hexId);
+                }
+              }}
+              onInspectLandmark={setInspectLandmark}
+              onWebGLError={() => setIs3DMode(false)}
+            />
+          ) : (
+            <AyutthayaHexMapSvg
+              gameState={gameState}
+              interactionMode={interactionMode}
+              validVertexIds={validVertices}
+              validEdgeIds={validEdges}
+              onSelectVertex={handleSelectVertex}
+              onSelectEdge={handleSelectEdge}
+              onSelectHex={(hexId) => {
+                if (isMyTurn && gameState.subPhase === 'monsoon_move') {
+                  onMoveMonsoon(hexId);
+                }
+              }}
+            />
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-[#0B172A]/90 px-3.5 py-2.5 text-xs text-amber-100">
@@ -541,10 +623,19 @@ export const AyutthayaActivePlayView: React.FC<
         onSubmitDiscard={onSubmitMonsoonDiscard}
       />
 
+      <Ayutthaya3DInspectModal
+        isOpen={Boolean(inspectLandmark)}
+        initialItem={inspectLandmark ?? 'village'}
+        onClose={() => setInspectLandmark(null)}
+      />
+
       <AyutthayaCinematicOverlays
         gameState={gameState}
         canResetToLobby={isHost}
         onResetToLobby={onResetToLobby}
+        compactDiceBanner={
+          is3DMode && (!isHandOnlyMode || interactionMode !== 'none')
+        }
       />
     </div>
   );

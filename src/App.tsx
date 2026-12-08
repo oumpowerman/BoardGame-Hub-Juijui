@@ -46,9 +46,11 @@ import {
 } from './firebase/tableService';
 import {
   getClientUid,
+  setCustomClientUid,
   signOutAccount,
-  testFirestoreConnection,
 } from './firebase/config';
+import { getActiveSupabaseSession } from './services/supabaseBrowserClient';
+import { exchangeEnterpriseSession } from './services/enterpriseAuthSession';
 import {
   UserProfile,
   FriendRequestDoc,
@@ -170,9 +172,8 @@ export default function App() {
     }, 4000);
   };
 
-  // Check connection & restore logged-in user profile if previously authenticated
+  // Restore Supabase Auth (Google OAuth return) or PIN session on boot
   useEffect(() => {
-    testFirestoreConnection();
     const restoreSession = async () => {
       try {
         const urlParams =
@@ -185,6 +186,39 @@ export default function App() {
           urlParams?.get('mode') === 'board' &&
           Boolean(urlParams?.get('room'));
 
+        // 1. Check active Supabase Auth session (including Google OAuth callback redirect)
+        const sbSession = await getActiveSupabaseSession().catch(() => null);
+        if (sbSession?.accessToken) {
+          const exchanged = await exchangeEnterpriseSession({
+            supabaseAccessToken: sbSession.accessToken,
+            uid: sbSession.uid,
+            accountName:
+              sbSession.displayName ||
+              (sbSession.email ? sbSession.email.split('@')[0] : undefined),
+            email: sbSession.email || undefined,
+            avatarUrl: sbSession.avatarUrl || undefined,
+          });
+          const exchangedUid =
+            exchanged?.profile && typeof exchanged.profile.uid === 'string'
+              ? exchanged.profile.uid
+              : '';
+          const canonicalUid: string = exchangedUid || sbSession.uid;
+          setCustomClientUid(canonicalUid);
+          const profile = await getUserProfile(canonicalUid);
+          if (profile) {
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('tabletop_player_name', profile.accountName);
+              localStorage.setItem('tabletop_account_logged_in', '1');
+              if (profile.email) {
+                localStorage.setItem('tabletop_admin_email', profile.email);
+              }
+            }
+            setCurrentUser(profile);
+            return;
+          }
+        }
+
+        // 2. Restore existing PIN session from localStorage
         const isLoggedFlag =
           typeof window !== 'undefined' &&
           localStorage.getItem('tabletop_account_logged_in') === '1';
@@ -215,7 +249,7 @@ export default function App() {
         setIsCheckingAuth(false);
       }
     };
-    restoreSession();
+    void restoreSession();
   }, []);
 
   // Listen to currentUser profile, Friends, Friend Requests, and Room Invites in real time

@@ -37,6 +37,9 @@ function resolveSocialFallbackFile(): string {
     fs.mkdirSync(tmpDir, { recursive: true });
     return path.join(tmpDir, '.enterprise-social.json');
   }
+  if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), 'tabletop-nexus-social.json');
+  }
   return path.resolve(process.cwd(), '.enterprise-social.json');
 }
 

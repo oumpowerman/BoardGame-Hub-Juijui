@@ -1,5 +1,5 @@
-import type { Unsubscribe } from 'firebase/firestore';
-import { auth } from './config';
+export type Unsubscribe = () => void;
+import { getClientUid } from './config';
 import { UserProfile } from './userService';
 import {
   claimSuperAdminPinServer,
@@ -56,7 +56,6 @@ export function isSuperAdminUser(
 ): boolean {
   const emailCandidates = [
     userProfile?.email,
-    auth.currentUser?.email,
     typeof window !== 'undefined'
       ? localStorage.getItem('tabletop_admin_email')
       : null,
@@ -84,7 +83,7 @@ export async function syncUserProfileToEnterprise(
   await exchangeEnterpriseSession({
     uid: profile.uid,
     accountName: profile.accountName,
-    email: profile.email || auth.currentUser?.email || undefined,
+    email: profile.email || undefined,
     avatarUrl: profile.avatarUrl,
   });
 }
@@ -532,7 +531,7 @@ export async function releaseSeatFromQuota(
     body: JSON.stringify({
       targetUid,
       licenseCode: licenseKey || undefined,
-      callerUid: callerUid || auth.currentUser?.uid,
+      callerUid: callerUid || getClientUid(),
     }),
   });
 }

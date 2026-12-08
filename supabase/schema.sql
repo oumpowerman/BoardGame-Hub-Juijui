@@ -401,3 +401,37 @@ CREATE INDEX IF NOT EXISTS idx_room_invites_to_uid ON public.room_invites (to_ui
 
 ALTER TABLE public.friend_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.room_invites ENABLE ROW LEVEL SECURITY;
+
+-- ----------------------------------------------------------------------------
+-- 11. V3 PROMPTPAY QR & SLIPOK VERIFIED SLIPS LEDGER
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.commercial_config
+  ADD COLUMN IF NOT EXISTS promptpay_target TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS promptpay_account_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS slipok_enabled BOOLEAN DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS slipok_branch_id TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS slipok_api_key TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS public.verified_slips (
+  id TEXT PRIMARY KEY,
+  trans_ref TEXT NOT NULL UNIQUE,
+  tier_id TEXT NOT NULL,
+  tier_name TEXT NOT NULL,
+  expected_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  verified_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  sending_bank TEXT NOT NULL DEFAULT '',
+  receiving_bank TEXT NOT NULL DEFAULT '',
+  sender_name TEXT NOT NULL DEFAULT '',
+  receiver_name TEXT NOT NULL DEFAULT '',
+  trans_date TEXT NOT NULL DEFAULT '',
+  trans_time TEXT NOT NULL DEFAULT '',
+  issued_license_code TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'verified' CHECK (status IN ('verified')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_verified_slips_created_desc ON public.verified_slips (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_verified_slips_license_code ON public.verified_slips (issued_license_code);
+
+ALTER TABLE public.verified_slips ENABLE ROW LEVEL SECURITY;
+

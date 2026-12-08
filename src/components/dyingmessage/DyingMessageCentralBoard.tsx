@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
+  Box,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -36,6 +37,8 @@ import {
   getDyingMessageDetectiveFamilyTitle,
 } from './DyingMessageFamilyAndCutscenes';
 import { DyingMessageEvidenceInspectModal } from './DyingMessageFanDeckHand';
+import { DyingMessageIpad3DArena } from './three3d/DyingMessageIpad3DArena';
+import { resolveCard3DPropDescriptor } from './three3d/dyingMessage3DModels';
 
 interface DyingMessageCentralBoardProps {
   room: FirestoreRoom;
@@ -97,6 +100,7 @@ export const DyingMessageCentralBoard: React.FC<
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
   const [showSirenBar, setShowSirenBar] = useState<boolean>(false);
+  const [is3DTableMode, setIs3DTableMode] = useState<boolean>(true);
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
   const [inspectedRoundNumber, setInspectedRoundNumber] = useState<number>(1);
   const [activeEvidenceTab, setActiveEvidenceTab] = useState<'latest' | 'all' | number>('latest');
@@ -335,6 +339,20 @@ export const DyingMessageCentralBoard: React.FC<
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={() => setIs3DTableMode((v) => !v)}
+                className={`h-8 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  is3DTableMode
+                    ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-[0_0_14px_rgba(56,189,248,0.45)]'
+                    : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border-slate-700'
+                }`}
+                title="สลับโหมดโต๊ะ 3D / แฟ้มการ์ด 2D"
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>{is3DTableMode ? 'โต๊ะ 3D: เปิด' : 'โต๊ะ 3D: ปิด'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowSirenBar((v) => !v)}
                 className={`h-8 px-2.5 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                   showSirenBar || isVoting
@@ -448,22 +466,39 @@ export const DyingMessageCentralBoard: React.FC<
         </div>
 
         {/* CENTER 100%: Central Case File & 3D Glowing Evidence Board */}
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center max-w-6xl mx-auto w-full">
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center max-w-6xl mx-auto w-full gap-2.5">
+          {is3DTableMode && (
+            <div className="w-full h-[270px] sm:h-[340px] lg:h-[385px] shrink-0">
+              <DyingMessageIpad3DArena
+                room={room}
+                players={players}
+                displayedEvidenceRounds={displayedEvidenceRounds}
+                cardTags={cardTags}
+                isGameOver={isGameOver}
+                onInspectCard={(cid, rNum) => {
+                  setInspectedCardId(cid);
+                  setInspectedRoundNumber(rNum);
+                  tableAudio.playCardFlip();
+                }}
+                onWebGLError={() => setIs3DTableMode(false)}
+              />
+            </div>
+          )}
+
           {room.status === 'lobby' && (
-            <div className="p-7 rounded-3xl bg-slate-900/90 border-2 border-sky-500/40 text-center space-y-4 max-w-xl w-full shadow-2xl">
-              <div className="text-4xl">🔎</div>
-              <h3 className="text-xl sm:text-2xl font-black text-white">
-                โต๊ะสืบคดีเบาะแสมรณะ #{room.roomCode} พร้อมแล้ว!
+            <div className="p-5 rounded-3xl bg-slate-900/90 border-2 border-sky-500/40 text-center space-y-3 max-w-xl w-full shadow-2xl">
+              <h3 className="text-lg sm:text-xl font-black text-white">
+                โต๊ะสืบคดีเบาะแสมรณะ 3D #{room.roomCode} พร้อมแล้ว! (นักสืบ {players.length} คน)
               </h3>
-              <p className="text-xs sm:text-sm text-slate-300">
-                มีนักสืบในวง {players.length} คน เมื่อพร้อมแล้วกดเปิดแฟ้มคดีด้านล่างได้เลย
+              <p className="text-xs text-slate-300">
+                บนโต๊ะกลางแสดงโมเดล 3D ชแลง สร้อยคอ และเสื้อผ้า เมื่อเริ่มเกมการ์ดทุกใบจะมีโมเดล 3D ของจริงวางอยู่บนการ์ด!
               </p>
               {onStartGameFromBoard && (
                 <button
                   type="button"
                   disabled={isLoading}
                   onClick={onStartGameFromBoard}
-                  className="px-6 py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm shadow-lg cursor-pointer"
+                  className="px-6 py-3 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm shadow-lg cursor-pointer"
                 >
                   ▶ เปิดแฟ้มคดีเริ่มเกมทันที ({players.length} คน)
                 </button>
@@ -472,15 +507,10 @@ export const DyingMessageCentralBoard: React.FC<
           )}
 
           {room.status === 'dm_role_deal' && (
-            <div className="p-7 rounded-3xl bg-slate-900/90 border-2 border-amber-400/50 text-center space-y-4 max-w-xl w-full shadow-2xl">
-              <div className="text-4xl">🃏</div>
-              <h3 className="text-xl sm:text-2xl font-black text-white">
-                กำลังแจกบัตรประจำตัวลับให้นักสืบทุกคน...
+            <div className="p-5 rounded-3xl bg-slate-900/90 border-2 border-amber-400/50 text-center space-y-3 max-w-xl w-full shadow-2xl">
+              <h3 className="text-lg sm:text-xl font-black text-white">
+                กำลังแจกบัตรประจำตัวลับให้นักสืบทุกคน... ({players.filter((p) => p.roleAcknowledged).length}/{players.length} คน)
               </h3>
-              <p className="text-xs sm:text-sm text-slate-300">
-                พร้อมแล้ว {players.filter((p) => p.roleAcknowledged).length}/
-                {players.length} คน
-              </p>
               {onForceAcknowledgeRoles &&
                 players.some((p) => !p.roleAcknowledged) && (
                   <button
@@ -497,33 +527,30 @@ export const DyingMessageCentralBoard: React.FC<
           {(room.status === 'dm_night_kill' ||
             room.status === 'dm_victim_clue' ||
             room.status === 'dm_special_roles') && (
-            <div className="p-8 rounded-3xl bg-gradient-to-b from-slate-900 via-[#151226] to-slate-950 border-2 border-purple-500/50 text-center space-y-3 max-w-xl w-full shadow-[0_0_50px_rgba(168,85,247,0.25)]">
-              <div className="py-1.5 px-4 rounded-full bg-amber-400 text-slate-950 font-mono font-black text-xs inline-block">
+            <div className="p-5 rounded-3xl bg-gradient-to-b from-slate-900 via-[#151226] to-slate-950 border-2 border-purple-500/50 text-center space-y-2 max-w-xl w-full shadow-[0_0_50px_rgba(168,85,247,0.25)]">
+              <div className="py-1 px-3.5 rounded-full bg-amber-400 text-slate-950 font-mono font-black text-xs inline-block">
                 ⚠️ CRIME SCENE IN PROGRESS · คืนที่ {roundNumber}
               </div>
-              <h3 className="text-xl sm:text-2xl font-black text-white">
+              <h3 className="text-lg sm:text-xl font-black text-white">
                 {room.status === 'dm_night_kill'
                   ? 'ไฟดับทั้งห้อง — ฆาตกรเงามืดกำลังเลือกเหยื่อ...'
                   : room.status === 'dm_victim_clue'
-                  ? `วิญญาณผู้ตาย (${room.dmVictimName || 'พยาน'}) กำลังวางโทเคนนิ้วชี้ลงบนการ์ดเบาะแสมรณะ...`
+                  ? `วิญญาณผู้ตาย (${room.dmVictimName || 'พยาน'}) กำลังวางโทเคนนิ้วชี้ลงบนการ์ดเบาะแสมรณะ 3D...`
                   : 'สารวัตรสายสืบกำลังตรวจสอบแฟ้มประวัติผู้ต้องสงสัย...'}
               </h3>
-              <p className="text-xs sm:text-sm text-purple-200">
-                โปรดหลับตารอสัญญาณเปิดแฟ้มหลักฐานเช้าวันใหม่บนจอ iPad นี้
-              </p>
             </div>
           )}
 
           {/* CENTRAL CASE FILE & 3D EVIDENCE CARDS BOARD */}
           {evidenceRounds.length > 0 &&
             (isDayDiscussion || isVoting || isRoundVerdict || isGameOver) && (
-              <div className="w-full space-y-3">
+              <div className="w-full space-y-2.5">
                 {/* Case File Control Ribbon */}
-                <div className="px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-sky-500/40 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="px-4 py-2 rounded-2xl bg-slate-900/95 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-400 text-slate-950 text-xs font-black">
                       <FolderOpen className="w-3.5 h-3.5" />
-                      แฟ้มหลักฐานมรณะ
+                      แฟ้มหลักฐานมรณะ 3D
                     </span>
 
                     {/* 3D Night Replacement Switcher if multiple nights of clues exist */}
@@ -570,7 +597,7 @@ export const DyingMessageCentralBoard: React.FC<
 
                     <span className="text-xs font-bold text-slate-300">
                       {isDayDiscussion
-                        ? 'มีเพียง 1 ใบที่เป็นเบาะแสจริงจากวิญญาณผู้ตาย อีก 2 ใบเป็นของปลอม!'
+                        ? 'แตะที่การ์ด 3D บนโต๊ะ หรือการ์ดด้านล่างเพื่อส่องหมุนดูโมเดลสิ่งของ 3D 360°!'
                         : isVoting
                         ? 'แตะปุ่ม "ชี้จับกุมคนนี้" ที่ชื่อผู้ต้องสงสัยรอบจอได้เลย!'
                         : isRoundVerdict
@@ -601,15 +628,15 @@ export const DyingMessageCentralBoard: React.FC<
                   </div>
                 </div>
 
-                {/* 3D Evidence Cards Board */}
-                <div className="space-y-3">
+                {/* Evidence Cards Quick-Inspect & Real/Fake Deduction Deck */}
+                <div className="space-y-2.5">
                   {displayedEvidenceRounds.map((evRound) => (
                     <motion.div
                       key={evRound.roundNumber}
                       initial={{ rotateX: -25, opacity: 0, y: 14 }}
                       animate={{ rotateX: 0, opacity: 1, y: 0 }}
                       transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-                      className="p-4 rounded-3xl bg-slate-900/90 border-2 border-purple-500/40 space-y-3 shadow-2xl"
+                      className="p-3.5 rounded-3xl bg-slate-900/90 border-2 border-purple-500/40 space-y-2.5 shadow-2xl"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -628,10 +655,11 @@ export const DyingMessageCentralBoard: React.FC<
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         {evRound.cardIds.map((cardId, idx) => {
                           const card = getDyingMessageCardById(cardId);
                           if (!card) return null;
+                          const propDescriptor = resolveCard3DPropDescriptor(card);
                           const isEliminatedFake = evRound.eliminatedFakeCardId === cardId;
                           const isRealTruthRevealed = isGameOver && evRound.realCardId === cardId;
                           const currentTag = cardTags[cardId];
@@ -648,7 +676,7 @@ export const DyingMessageCentralBoard: React.FC<
                                 setInspectedRoundNumber(evRound.roundNumber);
                                 tableAudio.playCardFlip();
                               }}
-                              className={`relative rounded-3xl p-4 border-2 flex flex-col justify-between min-h-[175px] cursor-pointer select-none text-slate-900 ${
+                              className={`relative rounded-3xl p-3.5 border-2 flex flex-col justify-between cursor-pointer select-none text-slate-900 ${
                                 isEliminatedFake
                                   ? 'bg-slate-200 border-rose-400 opacity-65'
                                   : isRealTruthRevealed
@@ -662,7 +690,7 @@ export const DyingMessageCentralBoard: React.FC<
                             >
                               {!isEliminatedFake && (
                                 <motion.div
-                                  animate={{ y: [0, -4, 0], scale: [1, 1.08, 1] }}
+                                  animate={{ y: [0, -3, 0], scale: [1, 1.06, 1] }}
                                   transition={{ duration: 2.1, repeat: Infinity, delay: idx * 0.3 }}
                                   className="absolute -top-3 right-3 px-2.5 py-0.5 rounded-full bg-purple-900 text-purple-100 border border-purple-300 text-[10px] font-black shadow-[0_0_14px_rgba(168,85,247,0.75)] flex items-center gap-1 pointer-events-none"
                                 >
@@ -670,20 +698,25 @@ export const DyingMessageCentralBoard: React.FC<
                                 </motion.div>
                               )}
 
-                              <div className="flex items-start justify-between gap-2 pt-1">
-                                <span className={`text-4xl sm:text-5xl select-none ${isEliminatedFake ? 'grayscale opacity-60' : ''}`}>
-                                  {card.emoji}
-                                </span>
+                              <div className="flex items-start justify-between gap-2 pt-0.5">
+                                <div className="flex items-center gap-2">
+                                  <span className={`text-3xl sm:text-4xl select-none ${isEliminatedFake ? 'grayscale opacity-60' : ''}`}>
+                                    {card.emoji}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-lg bg-slate-900 text-sky-300 text-[10px] font-black">
+                                    🧊 {propDescriptor.labelTh}
+                                  </span>
+                                </div>
                                 <span className="text-[11px] font-mono font-bold text-slate-500">
                                   #{idx + 1} · {card.categoryLabel}
                                 </span>
                               </div>
 
-                              <div className="space-y-1 my-2">
-                                <h4 className={`text-lg sm:text-xl font-black ${isEliminatedFake || currentTag === 'likely_fake' ? 'text-slate-500 line-through' : card.pastelText}`}>
+                              <div className="space-y-0.5 my-1.5">
+                                <h4 className={`text-base sm:text-lg font-black ${isEliminatedFake || currentTag === 'likely_fake' ? 'text-slate-500 line-through' : card.pastelText}`}>
                                   {card.titleTh}
                                 </h4>
-                                <p className="text-xs text-slate-700 font-semibold leading-relaxed">{card.subtitleTh}</p>
+                                <p className="text-xs text-slate-700 font-semibold leading-snug">{card.subtitleTh}</p>
                               </div>
 
                               {isEliminatedFake && (
@@ -718,7 +751,7 @@ export const DyingMessageCentralBoard: React.FC<
                                     <X className="w-3 h-3" /> ปลอม
                                   </button>
                                   <span className="ml-auto px-2 py-1 rounded-lg bg-sky-100 text-sky-900 text-[11px] font-bold flex items-center gap-1">
-                                    <ZoomIn className="w-3 h-3" /> ส่อง
+                                    <ZoomIn className="w-3 h-3" /> ส่อง 3D
                                   </span>
                                 </div>
                               )}
