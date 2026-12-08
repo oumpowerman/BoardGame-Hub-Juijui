@@ -7,7 +7,9 @@ import {
   createTabletopStage,
   createWoodenDie,
   createWoodenDiceCup,
+  dampAlpha,
   getDieQuaternionForValue,
+  smoothBounce,
 } from './cheeseThiefModels';
 import { useShakeAndSwipe } from './useShakeAndSwipe';
 
@@ -36,29 +38,40 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
   const canRollNow =
     !rollingDice && rolledDicePair.length === 0 && confirmedHour <= 0;
 
+  const callbacksRef = useRef({ onWebGLError });
+  callbacksRef.current = { onWebGLError };
+
   // Store reactive state in a ref so the Three.js loop never tears down on state changes
   const stateRef = useRef({
     rollingDice,
     rolledDicePair,
     confirmedHour,
     confirmedSecondaryHour,
-    rollStartedAt: 0,
-    revealStartedAt: 0,
-    confirmStartedAt: 0,
+    pendingRollStart: rollingDice,
+    pendingRevealStart: rolledDicePair.length > 0 && confirmedHour <= 0,
+    pendingConfirmStart: confirmedHour > 0,
+    pendingIdleReset: false,
     orbitYaw: 0,
   });
 
   useEffect(() => {
     const prev = stateRef.current;
-    const now = performance.now() * 0.001;
     if (rollingDice && !prev.rollingDice) {
-      prev.rollStartedAt = now;
+      prev.pendingRollStart = true;
     }
     if (rolledDicePair.length > 0 && prev.rolledDicePair.length === 0) {
-      prev.revealStartedAt = now;
+      prev.pendingRevealStart = true;
     }
     if (confirmedHour > 0 && prev.confirmedHour <= 0) {
-      prev.confirmStartedAt = now;
+      prev.pendingConfirmStart = true;
+    }
+    if (
+      !rollingDice &&
+      rolledDicePair.length === 0 &&
+      confirmedHour <= 0 &&
+      (prev.rollingDice || prev.rolledDicePair.length > 0 || prev.confirmedHour > 0)
+    ) {
+      prev.pendingIdleReset = true;
     }
     prev.rollingDice = rollingDice;
     prev.rolledDicePair = rolledDicePair;
@@ -110,11 +123,12 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
         nightMood: false,
       });
     } catch {
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 320, 160);
     const height = Math.max(container.clientHeight || 280, 160);
 
@@ -129,7 +143,7 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     scene.add(stage.group);
 
     const centerCheese = createSwissCheeseWedge(0.82);
-    centerCheese.position.set(0, 0.08, -2.15);
+    centerCheese.position.set(0, 0.062, -2.15);
     centerCheese.rotation.y = 0.55;
     scene.add(centerCheese);
 
@@ -160,32 +174,51 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 160);
-      const h = Math.max(container.clientHeight, 160);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 160, 160);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
+    let rollStartedElapsed = 0;
+    let revealStartedElapsed = 0;
+    let confirmStartedElapsed = 0;
+
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3();
     const currentLookAt = new THREE.Vector3(0, 0.45, 0.15);
+    const scratchCupPos = new THREE.Vector3();
+    const scratchDie1Pos = new THREE.Vector3();
+    const scratchDie2Pos = new THREE.Vector3();
     const qTemp1 = new THREE.Quaternion();
     const qTemp2 = new THREE.Quaternion();
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
-      const nowSec = performance.now() * 0.001;
+      elapsed += dt;
       const st = stateRef.current;
+
+      if (st.pendingIdleReset) {
+        st.pendingIdleReset = false;
+        st.orbitYaw = 0;
+        die1.rotation.set(0, 0, 0);
+        if (die2) die2.rotation.set(0, 0, 0);
+      }
+      if (st.pendingRollStart) {
+        st.pendingRollStart = false;
+        rollStartedElapsed = elapsed;
+        st.orbitYaw = 0;
+      }
+      if (st.pendingRevealStart) {
+        st.pendingRevealStart = false;
+        revealStartedElapsed = elapsed;
+      }
+      if (st.pendingConfirmStart) {
+        st.pendingConfirmStart = false;
+        confirmStartedElapsed = elapsed;
+      }
 
       // Subtle golden cheese shimmer in background
       centerCheese.rotation.y = 0.55 + Math.sin(elapsed * 0.8) * 0.12;
@@ -194,13 +227,15 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
       const isRevealed = !isConfirmed && st.rolledDicePair.length > 0;
       const isRolling = st.rollingDice;
 
+      const glowAlpha = dampAlpha(6.0, dt);
+
       if (isRolling) {
-        const rt = Math.max(0, nowSec - st.rollStartedAt);
-        // Vigorous rattling cup shake!
+        const rt = Math.max(0, elapsed - rollStartedElapsed);
         const shakeX = Math.sin(rt * 34) * 0.28;
-        const shakeY = 0.95 + Math.abs(Math.sin(rt * 22)) * 0.42;
+        const shakeY = 0.95 + smoothBounce(rt * 11) * 0.42;
         const shakeZ = 0.65 + Math.cos(rt * 28) * 0.16;
-        cup.position.lerp(new THREE.Vector3(shakeX, shakeY, shakeZ), 0.45);
+        scratchCupPos.set(shakeX, shakeY, shakeZ);
+        cup.position.lerp(scratchCupPos, dampAlpha(22.0, dt));
         cup.rotation.z = Math.sin(rt * 34) * 0.34;
         cup.rotation.x = Math.cos(rt * 26) * 0.24;
 
@@ -227,43 +262,48 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
           die2.rotation.z -= dt * 10;
         }
 
-        revealGlow.intensity = THREE.MathUtils.lerp(revealGlow.intensity, 1.3, 0.12);
+        revealGlow.intensity = THREE.MathUtils.lerp(
+          revealGlow.intensity,
+          1.3,
+          glowAlpha
+        );
         targetCamPos.set(0, 3.0, 3.9);
         targetLookAt.set(0, 0.75, 0.5);
       } else if (isRevealed) {
-        const t = Math.min(1, Math.max(0, (nowSec - st.revealStartedAt) / 0.55));
-        const bounce = Math.abs(Math.sin(t * Math.PI * 2.2)) * Math.pow(1 - t, 1.8) * 0.72;
+        const t = Math.min(1, Math.max(0, (elapsed - revealStartedElapsed) / 0.55));
+        const bounce =
+          smoothBounce(t * Math.PI * 1.1) * Math.pow(1 - t, 1.8) * 0.72;
 
-        // Cup lifts & tilts back so player can peek at the dice
-        cup.position.lerp(new THREE.Vector3(0, 1.25, -0.32), 0.12);
-        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, -0.68, 0.12);
-        cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, -0.1, 0.12);
+        const cupAlpha = dampAlpha(7.5, dt);
+        scratchCupPos.set(0, 1.25, -0.32);
+        cup.position.lerp(scratchCupPos, cupAlpha);
+        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, -0.68, cupAlpha);
+        cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, -0.1, cupAlpha);
+
+        const diePosAlpha = dampAlpha(14.0, dt);
+        const dieSlerpAlpha = dampAlpha(t < 0.35 ? 7.5 : 16.0, dt);
 
         const v1 = st.rolledDicePair[0] || 1;
         qTemp1.copy(getDieQuaternionForValue(v1, 0.22));
         die1.visible = true;
-        die1.position.lerp(
-          new THREE.Vector3(
-            die2 ? -0.44 : 0,
-            dieSize * 0.5 + bounce,
-            0.78
-          ),
-          0.22
-        );
-        die1.quaternion.slerp(qTemp1, t < 0.35 ? 0.12 : 0.26);
+        scratchDie1Pos.set(die2 ? -0.44 : 0, dieSize * 0.5 + bounce, 0.78);
+        die1.position.lerp(scratchDie1Pos, diePosAlpha);
+        die1.quaternion.slerp(qTemp1, dieSlerpAlpha);
 
         if (die2) {
           const v2 = st.rolledDicePair[1] || 2;
           qTemp2.copy(getDieQuaternionForValue(v2, -0.28));
           die2.visible = true;
-          die2.position.lerp(
-            new THREE.Vector3(0.44, dieSize * 0.5 + bounce * 0.85, 0.72),
-            0.22
-          );
-          die2.quaternion.slerp(qTemp2, t < 0.35 ? 0.12 : 0.26);
+          scratchDie2Pos.set(0.44, dieSize * 0.5 + bounce * 0.85, 0.72);
+          die2.position.lerp(scratchDie2Pos, diePosAlpha);
+          die2.quaternion.slerp(qTemp2, dieSlerpAlpha);
         }
 
-        revealGlow.intensity = THREE.MathUtils.lerp(revealGlow.intensity, 1.8, 0.1);
+        revealGlow.intensity = THREE.MathUtils.lerp(
+          revealGlow.intensity,
+          1.8,
+          glowAlpha
+        );
         const radius = 3.25;
         targetCamPos.set(
           Math.sin(st.orbitYaw) * radius,
@@ -272,53 +312,55 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
         );
         targetLookAt.set(0, 0.35, 0.72);
       } else if (isConfirmed) {
-        // Cup drops back to hide the die & slides forward toward the central cheese plate!
-        const ct = Math.min(1, Math.max(0, (nowSec - st.confirmStartedAt) / 0.85));
+        const ct = Math.min(1, Math.max(0, (elapsed - confirmStartedElapsed) / 0.85));
         const targetZ = ct < 0.35 ? 0.65 : -0.78;
-        cup.position.lerp(new THREE.Vector3(0, 0.0, targetZ), 0.14);
-        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, 0, 0.18);
-        cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, 0, 0.18);
+        const cupAlpha = dampAlpha(9.0, dt);
+        scratchCupPos.set(0, 0.0, targetZ);
+        cup.position.lerp(scratchCupPos, cupAlpha);
+        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, 0, cupAlpha);
+        cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, 0, cupAlpha);
 
-        die1.position.lerp(
-          new THREE.Vector3(0, dieSize * 0.5, cup.position.z),
-          0.25
-        );
+        scratchDie1Pos.set(0, dieSize * 0.5, cup.position.z);
+        die1.position.lerp(scratchDie1Pos, dampAlpha(15.0, dt));
         die1.visible = ct < 0.3;
         if (die2) die2.visible = false;
 
-        revealGlow.intensity = THREE.MathUtils.lerp(revealGlow.intensity, 0.6, 0.1);
-        targetCamPos.set(
-          Math.sin(elapsed * 0.35) * 0.65,
-          3.15,
-          3.55
+        revealGlow.intensity = THREE.MathUtils.lerp(
+          revealGlow.intensity,
+          0.6,
+          glowAlpha
         );
+        targetCamPos.set(Math.sin(elapsed * 0.35) * 0.65, 3.15, 3.55);
         targetLookAt.set(0, 0.45, -1.05);
       } else {
-        // Idle inviting dice cup waiting for swipe / shake / tap
-        cup.position.lerp(
-          new THREE.Vector3(0, Math.max(0, Math.sin(elapsed * 2.4) * 0.05), 0.65),
-          0.12
-        );
+        const idleAlpha = dampAlpha(7.0, dt);
+        scratchCupPos.set(0, smoothBounce(elapsed * 1.2) * 0.05, 0.65);
+        cup.position.lerp(scratchCupPos, idleAlpha);
         cup.rotation.x = THREE.MathUtils.lerp(
           cup.rotation.x,
           Math.sin(elapsed * 1.6) * 0.04,
-          0.12
+          idleAlpha
         );
         cup.rotation.z = THREE.MathUtils.lerp(
           cup.rotation.z,
           Math.cos(elapsed * 1.9) * 0.06,
-          0.12
+          idleAlpha
         );
         die1.visible = false;
         if (die2) die2.visible = false;
 
-        revealGlow.intensity = THREE.MathUtils.lerp(revealGlow.intensity, 0.45, 0.08);
+        revealGlow.intensity = THREE.MathUtils.lerp(
+          revealGlow.intensity,
+          0.45,
+          glowAlpha
+        );
         targetCamPos.set(Math.sin(elapsed * 0.4) * 0.35, 3.05, 4.05);
         targetLookAt.set(0, 0.52, 0.2);
       }
 
-      camera.position.lerp(targetCamPos, 0.1);
-      currentLookAt.lerp(targetLookAt, 0.1);
+      const camAlpha = dampAlpha(6.0, dt);
+      camera.position.lerp(targetCamPos, camAlpha);
+      currentLookAt.lerp(targetLookAt, camAlpha);
       camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
@@ -328,14 +370,14 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost
       );
       dispose();
     };
-  }, [isFourPlayerDualDice, playerAccentColor, onWebGLError]);
+  }, [isFourPlayerDualDice, playerAccentColor]);
 
   return (
     <div

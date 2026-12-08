@@ -10,7 +10,10 @@ import {
   computeReachablePorts,
   coordKey,
 } from '../../../utils/saboteurEngine';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import {
+  createBoardgameRenderer,
+  dampAlpha,
+} from '../../cheesethief/three3d/cheeseThiefModels';
 import {
   Saboteur3DShowcaseItem,
   create3DMineTileBlock,
@@ -21,12 +24,14 @@ import {
   createProcedural3DMinerLantern,
   createProcedural3DPickaxe,
   createProcedural3DRockfallPile,
+  disposeThreeObject,
 } from './saboteur3DModels';
 
 export interface SaboteurIpad3DMineArenaProps {
   board: SabBoardMap;
   highlightCoord?: string;
   lastEventKind?: string;
+  isPaused?: boolean;
   onInspectTileOrProp: (payload: {
     tile?: SabPlacedTile;
     coordKey?: string;
@@ -41,18 +46,20 @@ export const SaboteurIpad3DMineArena: React.FC<
   board,
   highlightCoord,
   lastEventKind,
+  isPaused = false,
   onInspectTileOrProp,
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
   const dragRef = useRef<{
     lastX: number | null;
     lastY: number | null;
     moved: boolean;
   }>({ lastX: null, lastY: null, moved: false });
 
-  const callbacksRef = useRef({ onInspectTileOrProp });
-  callbacksRef.current = { onInspectTileOrProp };
+  const callbacksRef = useRef({ onInspectTileOrProp, onWebGLError });
+  callbacksRef.current = { onInspectTileOrProp, onWebGLError };
 
   const liveRef = useRef({
     orbitYaw: 0,
@@ -61,6 +68,10 @@ export const SaboteurIpad3DMineArena: React.FC<
     activeHighlightWorldPos: new THREE.Vector3(0, 0, 0),
     activeEffectType: 'dig' as 'dig' | 'rockfall' | 'gold',
   });
+
+  useEffect(() => {
+    bundleRef.current?.setPaused(isPaused);
+  }, [isPaused]);
 
   // Compute connected torchlight set
   const connectedTileSet = useMemo(() => {
@@ -75,6 +86,17 @@ export const SaboteurIpad3DMineArena: React.FC<
     }
     return connected;
   }, [board]);
+
+  const liveDataRef = useRef({
+    board,
+    connectedTileSet,
+    highlightCoord,
+  });
+  liveDataRef.current = {
+    board,
+    connectedTileSet,
+    highlightCoord,
+  };
 
   const boardSignature = useMemo(() => {
     const entries = Object.entries(board)
@@ -106,11 +128,13 @@ export const SaboteurIpad3DMineArena: React.FC<
         nightMood: true,
       });
     } catch {
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    bundleRef.current = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 880, 320);
     const height = Math.max(container.clientHeight || 520, 240);
 
@@ -278,25 +302,18 @@ export const SaboteurIpad3DMineArena: React.FC<
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 240);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 320, 240);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
-      const dt = clock.getDelta();
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const lv = liveRef.current;
 
       // Flicker cavern torches
@@ -333,22 +350,23 @@ export const SaboteurIpad3DMineArena: React.FC<
         rockfallFx.visible = false;
       }
 
-      // Smooth damped camera orbit around the 9x5 3D underground mine
+      // Smooth frame-rate-independent damped camera orbit around the 9x5 3D underground mine
       const yaw = lv.orbitYaw + Math.sin(elapsed * 0.12) * 0.04;
       const pitchOffset = lv.orbitPitch;
       const radius = 6.25;
       const camY = THREE.MathUtils.clamp(6.85 + pitchOffset * 2.4, 4.2, 9.2);
+      const camAlpha = dampAlpha(5.0, dt);
 
       camera.position.x = THREE.MathUtils.lerp(
         camera.position.x,
         Math.sin(yaw) * radius,
-        0.08
+        camAlpha
       );
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, camY, 0.08);
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, camY, camAlpha);
       camera.position.z = THREE.MathUtils.lerp(
         camera.position.z,
         Math.cos(yaw) * radius,
-        0.08
+        camAlpha
       );
       camera.lookAt(0, 0, 0.15);
 
@@ -359,7 +377,8 @@ export const SaboteurIpad3DMineArena: React.FC<
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
+      bundleRef.current = null;
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener(
         'webglcontextlost',
@@ -368,7 +387,7 @@ export const SaboteurIpad3DMineArena: React.FC<
       sceneCtxRef.current = null;
       dispose();
     };
-  }, [onWebGLError]);
+  }, []);
 
   // Rebuild the 9x5 3D Mine Tunnel Grid whenever a tile is placed, demolished, or a goal card flips
   useEffect(() => {
@@ -378,14 +397,21 @@ export const SaboteurIpad3DMineArena: React.FC<
     while (ctx.tilesGroup.children.length > 0) {
       const child = ctx.tilesGroup.children[0];
       ctx.tilesGroup.remove(child);
+      disposeThreeObject(child);
     }
+
+    const {
+      board: latestBoard,
+      connectedTileSet: latestConnected,
+      highlightCoord: latestHighlight,
+    } = liveDataRef.current;
 
     let minX = SAB_GRID_MIN_X;
     let maxX = SAB_GRID_MAX_X;
     let minY = SAB_GRID_MIN_Y;
     let maxY = SAB_GRID_MAX_Y;
 
-    for (const t of Object.values(board)) {
+    for (const t of Object.values(latestBoard)) {
       if (t.x < minX) minX = t.x;
       if (t.x > maxX) maxX = t.x;
       if (t.y < minY) minY = t.y;
@@ -409,10 +435,10 @@ export const SaboteurIpad3DMineArena: React.FC<
     for (let gy = minY; gy <= maxY; gy++) {
       for (let gx = minX; gx <= maxX; gx++) {
         const key = coordKey(gx, gy);
-        const tile = board[key];
+        const tile = latestBoard[key];
         const worldX = (gx - (minX + maxX) / 2) * tileSize;
         const worldZ = (gy - (minY + maxY) / 2) * tileSize;
-        const isHighlighted = highlightCoord === key;
+        const isHighlighted = latestHighlight === key;
 
         if (isHighlighted) {
           liveRef.current.activeHighlightWorldPos.set(worldX, 0.15, worldZ);
@@ -422,7 +448,7 @@ export const SaboteurIpad3DMineArena: React.FC<
 
         if (tile) {
           const isTorchConnected =
-            connectedTileSet.has(key) || Boolean(tile.isGoal && !tile.revealed);
+            latestConnected.has(key) || Boolean(tile.isGoal && !tile.revealed);
 
           const tileBlock = create3DMineTileBlock(tile, {
             tileSize,
@@ -466,7 +492,7 @@ export const SaboteurIpad3DMineArena: React.FC<
         }
       }
     }
-  }, [boardSignature, board, connectedTileSet, highlightCoord]);
+  }, [boardSignature]);
 
   return (
     <div

@@ -1,10 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { DyingMessageEvidenceCard } from '../../../data/dyingMessageCards';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import {
+  createBoardgameRenderer,
+  disposeObjectTree,
+} from '../../cheesethief/three3d/cheeseThiefModels';
 import {
   create3DPropForEvidenceCard,
   createProcedural3DCrowbar,
+  resolveCard3DPropDescriptor,
 } from './dyingMessage3DModels';
 
 export interface Evidence3DPropTurntableProps {
@@ -22,6 +26,9 @@ export const Evidence3DPropTurntable: React.FC<
   Evidence3DPropTurntableProps
 > = ({ card, showCrimeCrowbarPair = false }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const subjectHolderRef = useRef<THREE.Group | null>(null);
+  const latestCardRef = useRef(card);
+  latestCardRef.current = card;
   const dragStateRef = useRef<{
     lastX: number | null;
     lastY: number | null;
@@ -34,7 +41,7 @@ export const Evidence3DPropTurntable: React.FC<
     userPitch: 0.15,
   });
 
-  const { descriptor } = create3DPropForEvidenceCard(card, 1);
+  const descriptor = resolveCard3DPropDescriptor(card);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -50,7 +57,8 @@ export const Evidence3DPropTurntable: React.FC<
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 440, 260);
     const height = Math.max(container.clientHeight || 220, 180);
 
@@ -87,35 +95,18 @@ export const Evidence3DPropTurntable: React.FC<
     pedRing.position.y = 0.01;
     scene.add(pedRing);
 
-    // 3D Prop Subject Group
     const subjectHolder = new THREE.Group();
-    const { group: propModel } = create3DPropForEvidenceCard(card, 1.38);
-    subjectHolder.add(propModel);
-
-    if (showCrimeCrowbarPair && descriptor.archetype !== 'crowbar') {
-      const miniCrowbar = createProcedural3DCrowbar(0.68);
-      miniCrowbar.position.set(0.55, 0.04, 0.25);
-      miniCrowbar.rotation.y = -0.4;
-      subjectHolder.add(miniCrowbar);
-    }
-
     scene.add(subjectHolder);
+    subjectHolderRef.current = subjectHolder;
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 240);
-      const h = Math.max(container.clientHeight, 160);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 240, 160);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
-      clock.getDelta();
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const st = dragStateRef.current;
 
       subjectHolder.rotation.y = elapsed * 0.55 + st.userYaw;
@@ -129,10 +120,35 @@ export const Evidence3DPropTurntable: React.FC<
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
+      subjectHolderRef.current = null;
       dispose();
     };
-  }, [card, descriptor.archetype, showCrimeCrowbarPair]);
+  }, []);
+
+  // Swap 3D prop subject in-place whenever the inspected card changes without rebuilding WebGL
+  useEffect(() => {
+    const holder = subjectHolderRef.current;
+    if (!holder) return;
+
+    while (holder.children.length > 0) {
+      const child = holder.children[0];
+      holder.remove(child);
+      disposeObjectTree(child);
+    }
+
+    const activeCard = latestCardRef.current;
+    const { group: propModel, descriptor: activeDesc } =
+      create3DPropForEvidenceCard(activeCard, 1.38);
+    holder.add(propModel);
+
+    if (showCrimeCrowbarPair && activeDesc.archetype !== 'crowbar') {
+      const miniCrowbar = createProcedural3DCrowbar(0.68);
+      miniCrowbar.position.set(0.55, 0.04, 0.25);
+      miniCrowbar.rotation.y = -0.4;
+      holder.add(miniCrowbar);
+    }
+  }, [card.id, showCrimeCrowbarPair]);
 
   return (
     <div

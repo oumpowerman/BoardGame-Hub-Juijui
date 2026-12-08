@@ -6,6 +6,8 @@ import {
   createCuteMouseFigurine,
   createSwissCheeseWedge,
   createTabletopStage,
+  dampAlpha,
+  smoothBounce,
 } from './cheeseThiefModels';
 
 export interface CheeseTheft3DCutsceneProps {
@@ -37,6 +39,9 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
+    setProgressPct(0);
+    setCaptionStep(0);
+
     let bundle: ReturnType<typeof createBoardgameRenderer>;
     try {
       bundle = createBoardgameRenderer(container, {
@@ -48,7 +53,8 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 360, 160);
     const height = Math.max(container.clientHeight || 560, 200);
 
@@ -115,31 +121,21 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 160);
-      const h = Math.max(container.clientHeight, 200);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 160, 200);
 
-    const startTime = performance.now() * 0.001;
-    let lastFrameTime = startTime;
+    const clock = new THREE.Clock();
+    let t = 0;
     let finished = false;
     let crumbsTriggered = false;
-    let lastUiUpdate = 0;
+    let lastUiUpdate = -1;
 
     const currentLookAt = new THREE.Vector3(0, 0.45, 0);
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3();
 
     const animate = () => {
-      const now = performance.now() * 0.001;
-      const dt = Math.min(now - lastFrameTime, 0.05);
-      lastFrameTime = now;
-      const t = now - startTime;
+      const dt = Math.min(clock.getDelta(), 0.05);
+      t += dt;
 
       if (t >= CUTSCENE_DURATION_SEC && !finished) {
         finished = true;
@@ -152,9 +148,13 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         const p = THREE.MathUtils.smoothstep(t, 0, 1.0);
         bandit.group.position.x = THREE.MathUtils.lerp(-2.7, -0.78, p);
         bandit.group.position.z = THREE.MathUtils.lerp(-0.4, 0.12, p);
-        bandit.group.position.y = Math.abs(Math.sin(t * 14)) * 0.11 * (1 - p * 0.5);
-        bandit.group.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.48, Math.PI * 0.38, p);
-        // Suspicious glance left and right!
+        bandit.group.position.y =
+          smoothBounce(t * 7) * 0.11 * (1 - p * 0.5);
+        bandit.group.rotation.y = THREE.MathUtils.lerp(
+          Math.PI * 0.48,
+          Math.PI * 0.38,
+          p
+        );
         bandit.headGroup.rotation.y = Math.sin(t * 9.5) * 0.55;
         bandit.leftEar.rotation.z = 0.26 + Math.sin(t * 14) * 0.12;
         bandit.rightEar.rotation.z = -0.26 - Math.sin(t * 14) * 0.12;
@@ -169,22 +169,40 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         );
         targetLookAt.set(-0.25, 0.55, 0);
       }
-      // Phase 2 (1.15 -> 2.15s): Bandit hops up and snatches the golden cheese overhead!
+      // Phase 2 (1.15 -> 2.15s): Bandit hops up and snatches the golden cheese overhead
       else if (t < 2.15) {
         const p = THREE.MathUtils.clamp((t - 1.15) / 1.0, 0, 1);
         const hop = Math.sin(Math.min(1, p * 1.4) * Math.PI) * 0.42;
 
-        bandit.group.position.x = THREE.MathUtils.lerp(-0.78, -0.05, Math.min(1, p * 1.6));
-        bandit.group.position.z = THREE.MathUtils.lerp(0.12, 0.05, Math.min(1, p * 1.6));
+        bandit.group.position.x = THREE.MathUtils.lerp(
+          -0.78,
+          -0.05,
+          Math.min(1, p * 1.6)
+        );
+        bandit.group.position.z = THREE.MathUtils.lerp(
+          0.12,
+          0.05,
+          Math.min(1, p * 1.6)
+        );
         bandit.group.position.y = hop;
-        bandit.group.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.38, 0.18, p);
+        bandit.group.rotation.y = THREE.MathUtils.lerp(
+          Math.PI * 0.38,
+          0.18,
+          p
+        );
         bandit.headGroup.rotation.y = 0;
 
-        // Raise paws to grab cheese
-        bandit.leftPaw.position.y = THREE.MathUtils.lerp(0.46, 0.92, Math.min(1, p * 2));
-        bandit.rightPaw.position.y = THREE.MathUtils.lerp(0.46, 0.92, Math.min(1, p * 2));
+        bandit.leftPaw.position.y = THREE.MathUtils.lerp(
+          0.46,
+          0.92,
+          Math.min(1, p * 2)
+        );
+        bandit.rightPaw.position.y = THREE.MathUtils.lerp(
+          0.46,
+          0.92,
+          Math.min(1, p * 2)
+        );
 
-        // Lift cheese overhead!
         const lift = THREE.MathUtils.smoothstep(p, 0.15, 0.72);
         cheese.position.set(
           bandit.group.position.x,
@@ -212,10 +230,9 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         const runEase = Math.pow(p, 1.35);
         bandit.group.position.x = THREE.MathUtils.lerp(-0.05, 4.4, runEase);
         bandit.group.position.z = THREE.MathUtils.lerp(0.05, 1.35, runEase);
-        bandit.group.position.y = Math.abs(Math.sin(t * 24)) * 0.18;
+        bandit.group.position.y = smoothBounce(t * 12) * 0.18;
         bandit.group.rotation.y = Math.PI * 0.42;
 
-        // Cheese rides overhead as bandit dashes off
         cheese.position.set(
           bandit.group.position.x,
           1.38 + bandit.group.position.y,
@@ -238,7 +255,6 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         );
       }
 
-      // Animate burst cheese crumbs gravity
       if (crumbsTriggered) {
         for (const c of burstCrumbs) {
           if (!c.mesh.visible) continue;
@@ -254,14 +270,15 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         }
       }
 
-      camera.position.lerp(targetCamPos, 0.1);
-      currentLookAt.lerp(targetLookAt, 0.1);
+      const camAlpha = dampAlpha(6.0, dt);
+      camera.position.lerp(targetCamPos, camAlpha);
+      currentLookAt.lerp(targetLookAt, camAlpha);
       camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
 
-      if (now - lastUiUpdate > 0.06) {
-        lastUiUpdate = now;
+      if (t - lastUiUpdate > 0.06) {
+        lastUiUpdate = t;
         setProgressPct(Math.min(100, (t / CUTSCENE_DURATION_SEC) * 100));
         setCaptionStep(t < 1.15 ? 0 : t < 2.2 ? 1 : 2);
       }
@@ -272,7 +289,7 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost

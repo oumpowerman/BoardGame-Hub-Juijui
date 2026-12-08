@@ -25,6 +25,7 @@ import {
   getDieTargetEulerForValue,
   getPortAccentColor,
   getPortBadgeTexture,
+  getRiverWaterTexture,
 } from './ayutthaya3DModels';
 
 export type Ayutthaya3DCameraView = 'high' | 'tilted';
@@ -100,6 +101,9 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     onWebGLError,
     interactionMode,
   };
+
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
 
   const liveRef = useRef({
     cameraViewMode,
@@ -219,7 +223,14 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose, isSoftGl } = bundle;
+    const {
+      renderer,
+      scene,
+      scheduleNextFrame,
+      attachResizeObserver,
+      dispose,
+      isSoftGl,
+    } = bundle;
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
     // Tune scene fog & Golden Hour Ayutthaya Sunset lighting over Chao Phraya River
@@ -258,14 +269,18 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     camera.position.set(0, 11.5, 8.5);
     camera.lookAt(0, 0, 0);
 
-    // 2. Expansive Chao Phraya River Water Plane (no floating box edges — blends into sunset fog!)
-    const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x123059,
-      roughness: 0.22,
-      metalness: 0.42,
+    // 2. Expansive Chao Phraya River Water Plane with animated procedural golden-hour shimmer
+    const riverWaterTex = getRiverWaterTexture(maxAnisotropy);
+    const waterMat = new THREE.MeshPhysicalMaterial({
+      map: riverWaterTex,
+      color: 0xffffff,
+      roughness: 0.18,
+      metalness: 0.34,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.12,
     });
     const riverPlane = new THREE.Mesh(
-      new THREE.CircleGeometry(36, 48),
+      new THREE.CircleGeometry(36, 56),
       waterMat
     );
     riverPlane.rotation.x = -Math.PI / 2;
@@ -276,20 +291,20 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     // Golden Decorative Compass Ring framing the island waters
     const compassRingMat = new THREE.MeshStandardMaterial({
       color: 0xd4af37,
-      roughness: 0.28,
-      metalness: 0.85,
+      roughness: 0.24,
+      metalness: 0.88,
       emissive: 0x92400e,
       emissiveIntensity: 0.25,
     });
     const compassRing = new THREE.Mesh(
-      new THREE.TorusGeometry(6.95, 0.045, 8, 72),
+      new THREE.TorusGeometry(6.95, 0.045, 10, 72),
       compassRingMat
     );
     compassRing.rotation.x = Math.PI / 2;
-    compassRing.position.y = 0.03;
+    compassRing.position.y = 0.04;
     scene.add(compassRing);
 
-    // Subtle animated water ripple halo around the island coast
+    // Subtle animated water ripple halo around the island coast (depthWrite: false avoids Z-fighting)
     const coastRippleMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
@@ -297,13 +312,16 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       transparent: true,
       opacity: 0.32,
       roughness: 0.2,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     });
     const coastRipple = new THREE.Mesh(
-      new THREE.TorusGeometry(5.65, 0.06, 8, 64),
+      new THREE.TorusGeometry(5.65, 0.055, 8, 64),
       coastRippleMat
     );
     coastRipple.rotation.x = Math.PI / 2;
-    coastRipple.position.y = 0.025;
+    coastRipple.position.y = 0.032;
     scene.add(coastRipple);
 
     // 3. Dedicated Layer Groups
@@ -326,20 +344,21 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     const dicePairGroup = new THREE.Group();
     dicePairGroup.position.set(0, 0, 5.15);
 
+    // Extend tray skirt below y = 0 (-0.06 .. +0.12) to eliminate Z-fighting with riverPlane
     const diceTrayBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.26, 0.12, 24),
+      new THREE.CylinderGeometry(1.18, 1.28, 0.18, 32),
       new THREE.MeshStandardMaterial({
         color: 0x172a46,
-        roughness: 0.48,
+        roughness: 0.45,
         metalness: 0.25,
       })
     );
-    diceTrayBase.position.y = 0.06;
+    diceTrayBase.position.y = 0.03;
     diceTrayBase.receiveShadow = true;
     dicePairGroup.add(diceTrayBase);
 
     const diceTrayRim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.16, 0.045, 10, 32),
+      new THREE.TorusGeometry(1.16, 0.045, 12, 36),
       compassRingMat
     );
     diceTrayRim.rotation.x = Math.PI / 2;
@@ -447,26 +466,22 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 260);
-      const h = Math.max(container.clientHeight, 220);
-      liveRef.current.aspect = w / h;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
+    const detachResize = attachResizeObserver(camera, 260, 220, () => {
+      liveRef.current.aspect = camera.aspect;
     });
-    resizeObserver.observe(container);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
+      elapsed += dt;
       const lv = liveRef.current;
       const ctx = sceneCtxRef.current;
 
-      // Gentle Chao Phraya coastal shimmer
+      // Gentle Chao Phraya river current & coastal shimmer
+      riverWaterTex.offset.x = (elapsed * 0.012) % 1;
+      riverWaterTex.offset.y = (elapsed * 0.008) % 1;
       const ripplePulse = 1 + Math.sin(elapsed * 1.4) * 0.015;
       coastRipple.scale.set(ripplePulse, ripplePulse, 1);
 
@@ -628,7 +643,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       sceneCtxRef.current = null;
@@ -647,7 +662,9 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       disposeAyutthayaThreeObject(ch);
     }
 
-    for (const hex of gameState.hexes) {
+    const latestState = gameStateRef.current;
+
+    for (const hex of latestState.hexes) {
       const wx = hex.cx * AYU_WORLD_SCALE;
       const wz = hex.cy * AYU_WORLD_SCALE;
       const isRolledMatch =
@@ -683,7 +700,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
         }
       }
     }
-  }, [hexesSignature, gameState.hexes, lastRolledSum, interactionMode]);
+  }, [hexesSignature, lastRolledSum, interactionMode]);
 
   // 3. Build 9 Coastal Foreign Trade Ports with 3D Junk Ships & Piers
   useEffect(() => {
@@ -696,8 +713,9 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       disposeAyutthayaThreeObject(ch);
     }
 
+    const latestState = gameStateRef.current;
     const portMap = new Map<string, AyutthayaVertex[]>();
-    for (const v of gameState.vertices) {
+    for (const v of latestState.vertices) {
       if (!v.portId) continue;
       portMap.set(v.portId, [...(portMap.get(v.portId) ?? []), v]);
     }
@@ -752,7 +770,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
         ctx.portsGroup.add(pier);
       }
 
-      // Crisp floating trade ratio plaque tilted slightly for readability
+      // Crisp double-sided floating trade ratio plaque so rotating camera never hides it
       const badgeTex = getPortBadgeTexture(
         cfg.labelShort,
         cfg.ratio,
@@ -760,14 +778,19 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       );
       const badge = new THREE.Mesh(
         new THREE.PlaneGeometry(1.18, 0.44),
-        new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true })
+        new THREE.MeshBasicMaterial({
+          map: badgeTex,
+          transparent: true,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
       );
       badge.position.set(avgX + nx * 1.48, 0.56, avgZ + nz * 1.48);
       badge.rotation.x = -Math.PI / 3;
       badge.userData = { inspectLandmark: 'junk_ship' };
       ctx.portsGroup.add(badge);
     }
-  }, [portsSignature, gameState.vertices]);
+  }, [portsSignature]);
 
   // 4. Rebuild Built 3D Canals, Thai Villages & Golden Chedi Citadels + Trigger Gold-Leaf Bursts
   useEffect(() => {
@@ -780,6 +803,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       disposeAyutthayaThreeObject(ch);
     }
 
+    const latestState = gameStateRef.current;
     const prevMap = prevBuiltSigRef.current;
     const nextMap = new Map<string, string>();
     const spawnBurstAt = (wx: number, wz: number) => {
@@ -800,7 +824,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
 
     const getPlayerHex = (ownerId: string | null) => {
       if (!ownerId) return AYUTTHAYA_MERCHANT_COLORS[0].hexFill;
-      const idx = gameState.merchants[ownerId]?.colorIndex ?? 0;
+      const idx = latestState.merchants[ownerId]?.colorIndex ?? 0;
       return (
         AYUTTHAYA_MERCHANT_COLORS[idx % AYUTTHAYA_MERCHANT_COLORS.length]
           ?.hexFill ?? AYUTTHAYA_MERCHANT_COLORS[0].hexFill
@@ -808,7 +832,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     };
 
     // Built Canals (72 Edges)
-    for (const edge of gameState.edges) {
+    for (const edge of latestState.edges) {
       if (!edge.ownerId) continue;
       const x1 = edge.x1 * AYU_WORLD_SCALE;
       const z1 = edge.y1 * AYU_WORLD_SCALE;
@@ -835,7 +859,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     }
 
     // Built Villages & Golden Citadels (54 Vertices)
-    for (const v of gameState.vertices) {
+    for (const v of latestState.vertices) {
       if (!v.building || !v.ownerId) continue;
       const wx = v.x * AYU_WORLD_SCALE;
       const wz = v.y * AYU_WORLD_SCALE;
@@ -864,7 +888,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     }
 
     prevBuiltSigRef.current = nextMap;
-  }, [buildingsSignature, gameState.vertices, gameState.edges, gameState.merchants]);
+  }, [buildingsSignature]);
 
   // 5. Rebuild Interactive 3D Placement Beacons (Vertices / Edges / Monsoon Hexes)
   useEffect(() => {
@@ -877,12 +901,13 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       disposeAyutthayaThreeObject(ch);
     }
 
+    const latestState = gameStateRef.current;
     if (
       interactionMode === 'place_village' ||
       interactionMode === 'upgrade_citadel'
     ) {
       const isUpgrade = interactionMode === 'upgrade_citadel';
-      for (const v of gameState.vertices) {
+      for (const v of latestState.vertices) {
         if (!validVertexSet.has(v.id)) continue;
         const beacon = create3DVertexTargetBeacon(isUpgrade);
         beacon.position.set(v.x * AYU_WORLD_SCALE, 0, v.y * AYU_WORLD_SCALE);
@@ -896,7 +921,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
         ctx.targetsGroup.add(beacon);
       }
     } else if (interactionMode === 'place_canal') {
-      for (const e of gameState.edges) {
+      for (const e of latestState.edges) {
         if (!validEdgeSet.has(e.id)) continue;
         const x1 = e.x1 * AYU_WORLD_SCALE;
         const z1 = e.y1 * AYU_WORLD_SCALE;
@@ -918,7 +943,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
         ctx.targetsGroup.add(beacon);
       }
     } else if (interactionMode === 'move_monsoon') {
-      for (const h of gameState.hexes) {
+      for (const h of latestState.hexes) {
         if (h.hasMonsoon) continue;
         const beacon = create3DMonsoonHexTarget();
         beacon.position.set(h.cx * AYU_WORLD_SCALE, 0, h.cy * AYU_WORLD_SCALE);
@@ -932,15 +957,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
         ctx.targetsGroup.add(beacon);
       }
     }
-  }, [
-    targetsSignature,
-    interactionMode,
-    validVertexSet,
-    validEdgeSet,
-    gameState.vertices,
-    gameState.edges,
-    gameState.hexes,
-  ]);
+  }, [targetsSignature, interactionMode, validVertexSet, validEdgeSet]);
 
   const containerSizeClass = fullscreenBoard
     ? 'relative flex h-full w-full flex-1 flex-col overflow-hidden bg-[#0c1c36]'

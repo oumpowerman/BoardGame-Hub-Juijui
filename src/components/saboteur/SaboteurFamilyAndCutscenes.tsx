@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Coins,
@@ -390,9 +390,11 @@ export const SaboteurCinematicCutscenes: React.FC<{
   const [activeEventId, setActiveEventId] = useState<string | null>(null);
   const [countdownStep, setCountdownStep] = useState<number>(3);
   const [goalCardFlipped, setGoalCardFlipped] = useState<boolean>(false);
+  const lastShownEventIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!lastEvent?.id) return;
+    if (lastShownEventIdRef.current === lastEvent.id) return;
 
     const cinematicTypes: NonNullable<FirestoreRoom['sabLastEvent']>['type'][] =
       [
@@ -411,6 +413,7 @@ export const SaboteurCinematicCutscenes: React.FC<{
       return;
     }
 
+    lastShownEventIdRef.current = lastEvent.id;
     setActiveEventId(lastEvent.id);
 
     const isGoalEvent =
@@ -464,7 +467,7 @@ export const SaboteurCinematicCutscenes: React.FC<{
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 select-none"
         onClick={() => setActiveEventId(null)}
       >
         {/* CUTSCENE 1: 3-2-1 GOAL CARD 3D FLIP + PICKAXE RHYTHM SOUNDCHECK */}

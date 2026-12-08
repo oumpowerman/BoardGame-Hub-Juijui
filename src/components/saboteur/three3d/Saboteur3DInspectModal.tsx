@@ -6,10 +6,11 @@ import { getSabCardDef } from '../../../data/saboteurCards';
 import { SabPlacedTile } from '../../../utils/saboteurEngine';
 import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
 import {
-  SABOTEUR_3D_SHOWCASE_ITEMS,
-  Saboteur3DShowcaseItem,
   create3DMineTileBlock,
   create3DShowcasePropById,
+  disposeThreeObject,
+  SABOTEUR_3D_SHOWCASE_ITEMS,
+  Saboteur3DShowcaseItem,
 } from './saboteur3DModels';
 
 export interface Saboteur3DInspectModalProps {
@@ -31,6 +32,7 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     inspectedTile ? 'tile' : initialShowcaseItem
   );
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const subjectHolderRef = useRef<THREE.Group | null>(null);
   const dragRef = useRef<{
     lastX: number | null;
     lastY: number | null;
@@ -66,7 +68,8 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 460, 260);
     const height = Math.max(container.clientHeight || 240, 180);
 
@@ -104,36 +107,17 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     scene.add(pedRing);
 
     const subjectHolder = new THREE.Group();
-    if (activeTab === 'tile' && inspectedTile) {
-      const tileModel = create3DMineTileBlock(inspectedTile, {
-        tileSize: 1.25,
-        isTorchConnected: true,
-        isHighlighted: false,
-      });
-      subjectHolder.add(tileModel);
-    } else {
-      const showcaseId: Saboteur3DShowcaseItem =
-        activeTab === 'tile' ? 'pickaxe' : activeTab;
-      const propModel = create3DShowcasePropById(showcaseId, 1.32);
-      subjectHolder.add(propModel);
-    }
     scene.add(subjectHolder);
+    subjectHolderRef.current = subjectHolder;
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 240);
-      const h = Math.max(container.clientHeight, 160);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 240, 160);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
-      clock.getDelta();
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const st = dragRef.current;
 
       subjectHolder.rotation.y = elapsed * 0.55 + st.userYaw;
@@ -147,9 +131,37 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
+      subjectHolderRef.current = null;
       dispose();
     };
+  }, [isOpen]);
+
+  // Swap inspected tile/prop mesh in-place on tab changes without tearing down WebGL
+  useEffect(() => {
+    if (!isOpen) return;
+    const holder = subjectHolderRef.current;
+    if (!holder) return;
+
+    while (holder.children.length > 0) {
+      const child = holder.children[0];
+      holder.remove(child);
+      disposeThreeObject(child);
+    }
+
+    if (activeTab === 'tile' && inspectedTile) {
+      const tileModel = create3DMineTileBlock(inspectedTile, {
+        tileSize: 1.25,
+        isTorchConnected: true,
+        isHighlighted: false,
+      });
+      holder.add(tileModel);
+    } else {
+      const showcaseId: Saboteur3DShowcaseItem =
+        activeTab === 'tile' ? 'pickaxe' : activeTab;
+      const propModel = create3DShowcasePropById(showcaseId, 1.32);
+      holder.add(propModel);
+    }
   }, [isOpen, activeTab, inspectedTile]);
 
   if (!isOpen) return null;
@@ -168,7 +180,7 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none"
+        className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-4 select-none"
       >
         <motion.div
           initial={{ scale: 0.92, y: 16 }}

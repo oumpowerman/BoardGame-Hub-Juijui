@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
@@ -447,6 +447,7 @@ export const DyingMessageCinematicCutscenes: React.FC<{
   >(null);
   const [countdown, setCountdown] = useState<number>(3);
   const [fileOpened, setFileOpened] = useState<boolean>(false);
+  const lastShownKeyRef = useRef<string | null>(null);
 
   const roundNum = room.dmRoundNumber || 1;
 
@@ -455,6 +456,8 @@ export const DyingMessageCinematicCutscenes: React.FC<{
 
     if (status === 'dm_night_kill' || status === 'dm_victim_clue') {
       const key = `${room.id}_${status}_r${roundNum}_${room.dmVictimId || 'none'}`;
+      if (lastShownKeyRef.current === key) return;
+      lastShownKeyRef.current = key;
       setActiveCutsceneKey(key);
       setCutsceneKind('crime_scene');
       const timer = window.setTimeout(() => {
@@ -465,6 +468,8 @@ export const DyingMessageCinematicCutscenes: React.FC<{
 
     if (status === 'dm_day_discussion') {
       const key = `${room.id}_day_r${roundNum}`;
+      if (lastShownKeyRef.current === key) return;
+      lastShownKeyRef.current = key;
       setActiveCutsceneKey(key);
       setCutsceneKind('ghost_clue');
       const timer = window.setTimeout(() => {
@@ -475,6 +480,8 @@ export const DyingMessageCinematicCutscenes: React.FC<{
 
     if (status === 'dm_round_verdict' || status === 'dm_game_over') {
       const key = `${room.id}_${status}_r${roundNum}_${room.dmLastEliminatedId || room.winnerTeam}`;
+      if (lastShownKeyRef.current === key) return;
+      lastShownKeyRef.current = key;
       setActiveCutsceneKey(key);
       setCutsceneKind('arrest_verdict');
       setCountdown(3);
@@ -521,7 +528,7 @@ export const DyingMessageCinematicCutscenes: React.FC<{
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={() => setActiveCutsceneKey(null)}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 select-none overflow-hidden"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 select-none overflow-hidden"
       >
         {/* CUTSCENE 1: MURDER BLACKOUT & YELLOW CRIME SCENE TAPE */}
         {cutsceneKind === 'crime_scene' && (

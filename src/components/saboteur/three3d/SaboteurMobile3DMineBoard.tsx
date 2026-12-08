@@ -180,7 +180,13 @@ export const SaboteurMobile3DMineBoard: React.FC<
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const {
+      renderer,
+      scene,
+      scheduleNextFrame,
+      attachResizeObserver,
+      dispose,
+    } = bundle;
     const initW = Math.max(container.clientWidth || 360, 260);
     const initH = Math.max(container.clientHeight || 290, 220);
     liveRef.current.aspect = initW / initH;
@@ -348,22 +354,16 @@ export const SaboteurMobile3DMineBoard: React.FC<
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 260);
-      const h = Math.max(container.clientHeight, 220);
-      liveRef.current.aspect = w / h;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
+    const detachResize = attachResizeObserver(camera, 260, 220, () => {
+      liveRef.current.aspect = camera.aspect;
     });
-    resizeObserver.observe(container);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
+      elapsed += dt;
       const lv = liveRef.current;
 
       // Flicker cavern torches
@@ -438,7 +438,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       sceneCtxRef.current = null;

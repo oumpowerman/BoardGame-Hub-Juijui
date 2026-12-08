@@ -68,7 +68,13 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const {
+      renderer,
+      scene,
+      scheduleNextFrame,
+      attachResizeObserver,
+      dispose,
+    } = bundle;
     const w = Math.max(container.clientWidth || 180, 96);
     const h = Math.max(container.clientHeight || 140, 96);
 
@@ -112,21 +118,14 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const cw = Math.max(container.clientWidth, 96);
-      const ch = Math.max(container.clientHeight, 96);
-      camera.aspect = cw / ch;
-      camera.updateProjectionMatrix();
-      renderer.setSize(cw, ch, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 96, 96);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
+      elapsed += dt;
       const st = spinRef.current;
 
       st.currentRotYOffset = THREE.MathUtils.damp(
@@ -147,7 +146,7 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost

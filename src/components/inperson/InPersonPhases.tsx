@@ -363,6 +363,7 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
               coAwakeWithMeNow={coAwakeWithMeNow}
               hourSecondsLeft={hourSecondsLeft}
               is3DEnabled={is3DEnabled}
+              is3DCutsceneOpen={is3DEnabled && theftCutscene.open}
               onWebGLFallback={handleWebGLFallback}
               onGrabCheese={handleGrabCheeseWithCutscene}
               onPeekPlayerCup={onPeekPlayerCup}

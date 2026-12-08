@@ -21,6 +21,8 @@ export const Ayutthaya3DInspectModal: React.FC<
 > = ({ isOpen, initialItem = 'citadel', onClose }) => {
   const [activeId, setActiveId] = useState<Ayutthaya3DShowcaseId>(initialItem);
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const subjectHolderRef = useRef<THREE.Group | null>(null);
+  const maxAnisoRef = useRef<number>(1);
   const dragRef = useRef<{
     lastX: number | null;
     lastY: number | null;
@@ -54,8 +56,15 @@ export const Ayutthaya3DInspectModal: React.FC<
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const {
+      renderer,
+      scene,
+      scheduleNextFrame,
+      attachResizeObserver,
+      dispose,
+    } = bundle;
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    maxAnisoRef.current = maxAniso;
     const w = Math.max(container.clientWidth || 440, 260);
     const h = Math.max(container.clientHeight || 240, 180);
 
@@ -91,25 +100,17 @@ export const Ayutthaya3DInspectModal: React.FC<
     scene.add(pedRing);
 
     const subjectHolder = new THREE.Group();
-    const model = create3DAyutthayaShowcaseModel(activeId, maxAniso);
-    subjectHolder.add(model);
     scene.add(subjectHolder);
+    subjectHolderRef.current = subjectHolder;
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const cw = Math.max(container.clientWidth, 240);
-      const ch = Math.max(container.clientHeight, 160);
-      camera.aspect = cw / ch;
-      camera.updateProjectionMatrix();
-      renderer.setSize(cw, ch, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 240, 160);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
+      elapsed += dt;
       const st = dragRef.current;
 
       subjectHolder.rotation.y = elapsed * 0.55 + st.userYaw;
@@ -130,10 +131,27 @@ export const Ayutthaya3DInspectModal: React.FC<
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
+      subjectHolderRef.current = null;
       disposeAyutthayaThreeObject(subjectHolder);
       dispose();
     };
+  }, [isOpen]);
+
+  // Swap 3D showcase model in-place when activeId changes without rebuilding WebGL
+  useEffect(() => {
+    if (!isOpen) return;
+    const holder = subjectHolderRef.current;
+    if (!holder) return;
+
+    while (holder.children.length > 0) {
+      const child = holder.children[0];
+      holder.remove(child);
+      disposeAyutthayaThreeObject(child);
+    }
+
+    const model = create3DAyutthayaShowcaseModel(activeId, maxAnisoRef.current);
+    holder.add(model);
   }, [isOpen, activeId]);
 
   if (!isOpen) return null;

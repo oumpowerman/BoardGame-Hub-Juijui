@@ -4,14 +4,18 @@ import { Eye, Hand, Moon } from 'lucide-react';
 import { FirestorePlayer } from '../../../firebase/tableService';
 import {
   MouseFigurineHandle,
+  SafeRendererBundle,
   createBoardgameRenderer,
   createCuteMouseFigurine,
   createSwissCheeseWedge,
   createTabletopStage,
   createWoodenDie,
   createWoodenDiceCup,
+  dampAlpha,
+  disposeObjectTree,
   getDieQuaternionForValue,
   getMouseColorForPlayer,
+  smoothBounce,
 } from './cheeseThiefModels';
 
 export interface NightWakeUp3DStageProps {
@@ -27,6 +31,7 @@ export interface NightWakeUp3DStageProps {
   coAwakeWithMeNow: FirestorePlayer[];
   peekedTargetId?: string;
   peekedDiceValue?: number;
+  isPaused?: boolean;
   onGrabCheese: () => void;
   onPeekPlayerCup: (targetPlayerId: string) => void;
   onWebGLError?: () => void;
@@ -42,6 +47,21 @@ interface ProjectedTag {
   accent?: 'coawake' | 'thief' | 'cup' | 'peeked';
 }
 
+interface AwakeMouseItem {
+  player: FirestorePlayer;
+  handle: MouseFigurineHandle;
+  basePos: THREE.Vector3;
+  phaseOffset: number;
+  isHeistThief: boolean;
+}
+
+interface CupTargetItem {
+  player: FirestorePlayer;
+  cup: THREE.Group;
+  die: THREE.Group;
+  basePos: THREE.Vector3;
+}
+
 export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
   currentHour,
   stolenHour,
@@ -55,12 +75,15 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
   coAwakeWithMeNow,
   peekedTargetId,
   peekedDiceValue,
+  isPaused = false,
   onGrabCheese,
   onPeekPlayerCup,
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const bundleRef = useRef<SafeRendererBundle | null>(null);
   const [projectedTags, setProjectedTags] = useState<ProjectedTag[]>([]);
+  const lastTagSigRef = useRef<string>('');
 
   const otherPlayers = useMemo(
     () => players.filter((p) => p.id !== myPlayerId),
@@ -90,70 +113,97 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
     (currentHour > stolenHour ||
       (currentHour === stolenHour && (cheeseStolen || hasGrabbedCheese)));
 
-  const callbacksRef = useRef({ onGrabCheese, onPeekPlayerCup });
-  callbacksRef.current = { onGrabCheese, onPeekPlayerCup };
+  const callbacksRef = useRef({
+    onGrabCheese,
+    onPeekPlayerCup,
+    onWebGLError,
+  });
+  callbacksRef.current = { onGrabCheese, onPeekPlayerCup, onWebGLError };
 
-  const sceneKey = useMemo(() => {
-    const coIds = coAwakeWithMeNow.map((p) => p.id).join(',');
-    const otherIds = otherPlayers.map((p) => p.id).join(',');
-    return `${isMyHour ? 'A' : 'S'}|${coIds}|${canPeekCups ? otherIds : ''}`;
-  }, [isMyHour, coAwakeWithMeNow, canPeekCups, otherPlayers]);
+  const actorSignature = useMemo(() => {
+    const coSig = coAwakeWithMeNow
+      .map((p) => `${p.id}:${p.name}:${p.role === 'cheese_thief' ? 1 : 0}`)
+      .sort()
+      .join(',');
+    const cupSig = canPeekCups
+      ? otherPlayers
+          .map((p) => `${p.id}:${p.name}`)
+          .sort()
+          .join(',')
+      : '';
+    return `${isMyHour ? 'A' : 'S'}|${
+      currentHour === stolenHour ? 'H' : 'N'
+    }|${coSig}|${cupSig}`;
+  }, [isMyHour, currentHour, stolenHour, coAwakeWithMeNow, canPeekCups, otherPlayers]);
 
   const liveStateRef = useRef({
     isMyHour,
+    currentHour,
+    stolenHour,
     isCheeseVisibleOnPlate,
     isCheeseAlreadyMissing,
     canTapCheeseToSteal,
     canPeekCups,
     peekedTargetId,
     peekedDiceValue,
-    wakeStartTime: performance.now() * 0.001,
+    players,
+    coAwakeWithMeNow,
+    otherPlayers,
   });
 
-  useEffect(() => {
-    const prev = liveStateRef.current;
-    if (isMyHour && !prev.isMyHour) {
-      prev.wakeStartTime = performance.now() * 0.001;
-    }
-    prev.isMyHour = isMyHour;
-    prev.isCheeseVisibleOnPlate = isCheeseVisibleOnPlate;
-    prev.isCheeseAlreadyMissing = isCheeseAlreadyMissing;
-    prev.canTapCheeseToSteal = canTapCheeseToSteal;
-    prev.canPeekCups = canPeekCups;
-    prev.peekedTargetId = peekedTargetId;
-    prev.peekedDiceValue = peekedDiceValue;
-  }, [
+  liveStateRef.current = {
     isMyHour,
+    currentHour,
+    stolenHour,
     isCheeseVisibleOnPlate,
     isCheeseAlreadyMissing,
     canTapCheeseToSteal,
     canPeekCups,
     peekedTargetId,
     peekedDiceValue,
-  ]);
+    players,
+    coAwakeWithMeNow,
+    otherPlayers,
+  };
 
+  const syncActorsRef = useRef<(() => void) | null>(null);
+
+  // Sync dynamic actors (sleeping mouse / co-awake mice / peekable cups) without tearing down WebGL
+  useEffect(() => {
+    syncActorsRef.current?.();
+  }, [actorSignature]);
+
+  // Pause/resume background render loop when fullscreen cutscene covers the stage
+  useEffect(() => {
+    bundleRef.current?.setPaused(Boolean(isPaused));
+  }, [isPaused]);
+
+  // Persistent WebGLRenderer & Scene setup (never recreated on hour or polling updates)
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    let bundle: ReturnType<typeof createBoardgameRenderer>;
+    let bundle: SafeRendererBundle;
     try {
       bundle = createBoardgameRenderer(container, {
-        backgroundColor: isMyHour ? 0x1e1624 : 0x0f1224,
+        backgroundColor: liveStateRef.current.isMyHour ? 0x1e1624 : 0x0f1224,
         nightMood: true,
       });
     } catch {
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
       return;
     }
+    bundleRef.current = bundle;
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 320, 160);
     const height = Math.max(container.clientHeight || 280, 160);
 
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 45);
-    camera.position.set(0, isMyHour ? 1.2 : 1.75, isMyHour ? 4.35 : 3.2);
-    camera.lookAt(0, 0.45, 0);
+    const initiallyAwake = liveStateRef.current.isMyHour;
+    camera.position.set(0, initiallyAwake ? 2.68 : 1.78, initiallyAwake ? 4.15 : 3.15);
+    camera.lookAt(0, initiallyAwake ? 0.42 : 0.55, initiallyAwake ? -0.45 : 0.65);
 
     const stage = createTabletopStage();
     scene.add(stage.group);
@@ -172,128 +222,135 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
     plateSpot.position.set(0, 2.35, 0.25);
     scene.add(plateSpot);
 
-    // Sleeping POV: show player's own cute mouse curled up asleep (zero spoilers)
-    let sleepingMouse: MouseFigurineHandle | null = null;
-    if (!isMyHour) {
-      const myIdx = Math.max(
-        0,
-        players.findIndex((p) => p.id === myPlayerId)
-      );
-      sleepingMouse = createCuteMouseFigurine({
-        bodyColor: getMouseColorForPlayer(myPlayerId, myIdx),
-        sleeping: true,
-        scale: 1.15,
-      });
-      sleepingMouse.group.position.set(0, 0, 0.85);
-      sleepingMouse.group.rotation.y = 0.28;
-      sleepingMouse.bodyGroup.rotation.x = 0.24;
-      sleepingMouse.headGroup.rotation.x = 0.34;
-      scene.add(sleepingMouse.group);
-      // Keep plate neutral while asleep
-      cheeseWedge.visible = false;
-      stage.crumbsAndPawsGroup.visible = false;
-    }
+    // Persistent Sleeping Mouse (toggled via visible = !isMyHour)
+    const initialPlayers = liveStateRef.current.players;
+    const myIdx = Math.max(
+      0,
+      initialPlayers.findIndex((p) => p.id === myPlayerId)
+    );
+    const sleepingMouse = createCuteMouseFigurine({
+      bodyColor: getMouseColorForPlayer(myPlayerId, myIdx),
+      sleeping: true,
+      scale: 1.15,
+    });
+    sleepingMouse.group.position.set(0, 0, 0.85);
+    sleepingMouse.group.rotation.y = 0.28;
+    sleepingMouse.bodyGroup.rotation.x = 0.24;
+    sleepingMouse.headGroup.rotation.x = 0.34;
+    scene.add(sleepingMouse.group);
 
-    // Awake POV with co-awake players: cute wooden/clay mouse figurines seated across table!
-    interface AwakeMouseItem {
-      player: FirestorePlayer;
-      handle: MouseFigurineHandle;
-      basePos: THREE.Vector3;
-      phaseOffset: number;
-      isHeistThief: boolean;
-    }
-    const awakeMice: AwakeMouseItem[] = [];
+    // Dynamic Sub-Groups (rebuilt cleanly in place without destroying WebGLRenderer)
+    const awakeMiceGroup = new THREE.Group();
+    scene.add(awakeMiceGroup);
+    const cupTargetsGroup = new THREE.Group();
+    scene.add(cupTargetsGroup);
 
-    if (isMyHour && coAwakeWithMeNow.length > 0) {
-      const count = coAwakeWithMeNow.length;
-      const arcSpan = Math.min(Math.PI * 0.68, count * 0.44);
-      const radius = 2.05;
+    let awakeMice: AwakeMouseItem[] = [];
+    let cupTargets: CupTargetItem[] = [];
 
-      coAwakeWithMeNow.forEach((p, idx) => {
-        const angle =
-          count === 1
-            ? 0
-            : -arcSpan / 2 + (idx / (count - 1)) * arcSpan;
-        const x = Math.sin(angle) * radius;
-        const z = -Math.cos(angle) * radius;
-        const pIdx = Math.max(
-          0,
-          players.findIndex((pl) => pl.id === p.id)
-        );
-        const isHeistThief =
-          currentHour === stolenHour && p.role === 'cheese_thief';
+    const clearGroupTree = (grp: THREE.Group) => {
+      while (grp.children.length > 0) {
+        const ch = grp.children[0];
+        grp.remove(ch);
+        disposeObjectTree(ch);
+      }
+    };
 
-        const handle = createCuteMouseFigurine({
-          bodyColor: getMouseColorForPlayer(p.id, pIdx),
-          isBandit: isHeistThief,
-          sleeping: false,
-          scale: 0.96,
+    const syncActors = () => {
+      const st = liveStateRef.current;
+      sleepingMouse.group.visible = !st.isMyHour;
+
+      clearGroupTree(awakeMiceGroup);
+      awakeMice = [];
+      if (st.isMyHour && st.coAwakeWithMeNow.length > 0) {
+        const count = st.coAwakeWithMeNow.length;
+        const arcSpan = Math.min(Math.PI * 0.68, count * 0.44);
+        const radius = 2.05;
+
+        st.coAwakeWithMeNow.forEach((p, idx) => {
+          const angle =
+            count === 1
+              ? 0
+              : -arcSpan / 2 + (idx / (count - 1)) * arcSpan;
+          const x = Math.sin(angle) * radius;
+          const z = -Math.cos(angle) * radius;
+          const pIdx = Math.max(
+            0,
+            st.players.findIndex((pl) => pl.id === p.id)
+          );
+          const isHeistThief =
+            st.currentHour === st.stolenHour && p.role === 'cheese_thief';
+
+          const handle = createCuteMouseFigurine({
+            bodyColor: getMouseColorForPlayer(p.id, pIdx),
+            isBandit: isHeistThief,
+            sleeping: false,
+            scale: 0.96,
+          });
+          handle.group.position.set(x, 0, z);
+          handle.group.lookAt(0, 0, 2.2);
+          awakeMiceGroup.add(handle.group);
+
+          awakeMice.push({
+            player: p,
+            handle,
+            basePos: new THREE.Vector3(x, 0, z),
+            phaseOffset: idx * 1.4,
+            isHeistThief,
+          });
         });
-        handle.group.position.set(x, 0, z);
-        handle.group.lookAt(0, 0, 2.2);
-        scene.add(handle.group);
+      }
 
-        awakeMice.push({
-          player: p,
-          handle,
-          basePos: new THREE.Vector3(x, 0, z),
-          phaseOffset: idx * 1.4,
-          isHeistThief,
+      clearGroupTree(cupTargetsGroup);
+      cupTargets = [];
+      if (st.canPeekCups && st.otherPlayers.length > 0) {
+        const count = st.otherPlayers.length;
+        const arcSpan = Math.min(Math.PI * 0.78, count * 0.42);
+        const radius = 2.2;
+
+        st.otherPlayers.forEach((p, idx) => {
+          const angle =
+            count === 1
+              ? 0
+              : -arcSpan / 2 + (idx / (count - 1)) * arcSpan;
+          const x = Math.sin(angle) * radius;
+          const z = -Math.cos(angle) * radius;
+          const pIdx = Math.max(
+            0,
+            st.players.findIndex((pl) => pl.id === p.id)
+          );
+
+          const cup = createWoodenDiceCup({
+            accentHex: getMouseColorForPlayer(p.id, pIdx),
+            scale: 0.68,
+          });
+          cup.position.set(x, 0, z);
+          cup.traverse((child) => {
+            child.userData = { interactiveType: 'cup', playerId: p.id };
+          });
+          cupTargetsGroup.add(cup);
+
+          const die = createWoodenDie(0.42);
+          die.position.set(x, 0.21, z);
+          die.visible = false;
+          cupTargetsGroup.add(die);
+
+          cupTargets.push({
+            player: p,
+            cup,
+            die,
+            basePos: new THREE.Vector3(x, 0, z),
+          });
         });
-      });
-    }
+      }
 
-    // Solo Awake POV (5-8 players, non-thief): tappable 3D wooden dice cups for each neighbor!
-    interface CupTargetItem {
-      player: FirestorePlayer;
-      cup: THREE.Group;
-      die: THREE.Group;
-      basePos: THREE.Vector3;
-    }
-    const cupTargets: CupTargetItem[] = [];
+      lastTagSigRef.current = '';
+    };
 
-    if (canPeekCups && otherPlayers.length > 0) {
-      const count = otherPlayers.length;
-      const arcSpan = Math.min(Math.PI * 0.78, count * 0.42);
-      const radius = 2.2;
+    syncActorsRef.current = syncActors;
+    syncActors();
 
-      otherPlayers.forEach((p, idx) => {
-        const angle =
-          count === 1
-            ? 0
-            : -arcSpan / 2 + (idx / (count - 1)) * arcSpan;
-        const x = Math.sin(angle) * radius;
-        const z = -Math.cos(angle) * radius;
-        const pIdx = Math.max(
-          0,
-          players.findIndex((pl) => pl.id === p.id)
-        );
-
-        const cup = createWoodenDiceCup({
-          accentHex: getMouseColorForPlayer(p.id, pIdx),
-          scale: 0.68,
-        });
-        cup.position.set(x, 0, z);
-        cup.traverse((child) => {
-          child.userData = { interactiveType: 'cup', playerId: p.id };
-        });
-        scene.add(cup);
-
-        const die = createWoodenDie(0.42);
-        die.position.set(x, 0.21, z);
-        die.visible = false;
-        scene.add(die);
-
-        cupTargets.push({
-          player: p,
-          cup,
-          die,
-          basePos: new THREE.Vector3(x, 0, z),
-        });
-      });
-    }
-
-    // Raycaster for tapping directly on 3D cheese or 3D dice cups!
+    // Raycaster for tapping directly on 3D cheese or 3D dice cups
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
@@ -332,147 +389,167 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 160);
-      const h = Math.max(container.clientHeight, 160);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const disconnectResize = attachResizeObserver(camera, 160, 160);
 
     const clock = new THREE.Clock();
     const projVec = new THREE.Vector3();
+    const scratchTarget = new THREE.Vector3();
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3();
-    const currentLookAt = new THREE.Vector3(0, 0.45, 0);
+    const currentLookAt = new THREE.Vector3(
+      0,
+      initiallyAwake ? 0.42 : 0.55,
+      initiallyAwake ? -0.45 : 0.65
+    );
+    const bgColor = new THREE.Color(initiallyAwake ? 0x1e1624 : 0x0f1224);
+    const targetBg = new THREE.Color(initiallyAwake ? 0x1e1624 : 0x0f1224);
+    const dieTargetQuat = new THREE.Quaternion();
+    let elapsed = 0;
     let lastTagUpdateMs = 0;
 
     const animate = () => {
-      clock.getDelta();
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const st = liveStateRef.current;
 
-      // Update cheese & paw prints visibility
-      cheeseWedge.visible = st.isCheeseVisibleOnPlate;
-      stage.crumbsAndPawsGroup.visible = st.isCheeseAlreadyMissing;
+      // Smooth night/awake backdrop transition
+      targetBg.setHex(st.isMyHour ? 0x1e1624 : 0x0f1224);
+      bgColor.lerp(targetBg, dampAlpha(4.5, dt));
+      (scene.background as THREE.Color).copy(bgColor);
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.copy(bgColor);
+      }
+
+      // Update cheese & paw prints visibility (hidden while sleeping)
+      cheeseWedge.visible = st.isMyHour && st.isCheeseVisibleOnPlate;
+      stage.crumbsAndPawsGroup.visible = st.isMyHour && st.isCheeseAlreadyMissing;
 
       if (cheeseWedge.visible) {
         if (st.canTapCheeseToSteal) {
-          cheeseWedge.position.y = 0.14 + Math.sin(elapsed * 4.2) * 0.06;
+          cheeseWedge.position.y = 0.14 + Math.sin(elapsed * 3.8) * 0.055;
           cheeseWedge.rotation.y = elapsed * 0.7;
-          plateSpot.intensity = 2.0 + Math.sin(elapsed * 5.0) * 0.55;
+          plateSpot.intensity = 2.0 + Math.sin(elapsed * 4.5) * 0.45;
         } else {
           cheeseWedge.position.y = 0.09 + Math.sin(elapsed * 2.0) * 0.025;
           cheeseWedge.rotation.y = 0.4 + Math.sin(elapsed * 0.7) * 0.14;
           plateSpot.intensity = 1.65;
         }
       } else {
-        plateSpot.intensity = st.isMyHour ? 0.95 : 0.45;
+        plateSpot.intensity = THREE.MathUtils.lerp(
+          plateSpot.intensity,
+          st.isMyHour ? 0.95 : 0.45,
+          dampAlpha(6, dt)
+        );
       }
 
       // Animate sleeping mouse
-      if (sleepingMouse) {
-        const breath = 1 + Math.sin(elapsed * 1.8) * 0.035;
+      if (sleepingMouse.group.visible) {
+        const breath = 1 + Math.sin(elapsed * 1.8) * 0.032;
         sleepingMouse.bodyGroup.scale.set(1.02, breath, 1.02);
         sleepingMouse.leftEar.rotation.z = 0.26 + Math.sin(elapsed * 1.1) * 0.04;
         sleepingMouse.rightEar.rotation.z =
           -0.26 - Math.sin(elapsed * 1.1) * 0.04;
       }
 
-      // Animate co-awake mice across the table
+      // Animate co-awake mice across the table (smooth cusp-free bounce)
       for (const m of awakeMice) {
-        const ph = elapsed * 2.6 + m.phaseOffset;
-        m.handle.group.position.y = Math.abs(Math.sin(ph)) * 0.07;
-        m.handle.headGroup.rotation.y = Math.sin(elapsed * 1.5 + m.phaseOffset) * 0.22;
-        m.handle.headGroup.rotation.z = Math.cos(elapsed * 1.9 + m.phaseOffset) * 0.07;
-        m.handle.leftEar.rotation.z = 0.26 + Math.sin(elapsed * 4.2 + m.phaseOffset) * 0.08;
-        m.handle.rightEar.rotation.z = -0.26 - Math.sin(elapsed * 4.2 + m.phaseOffset) * 0.08;
+        const ph = elapsed * 2.2 + m.phaseOffset;
+        m.handle.group.position.y = smoothBounce(ph) * 0.065;
+        m.handle.headGroup.rotation.y =
+          Math.sin(elapsed * 1.5 + m.phaseOffset) * 0.2;
+        m.handle.headGroup.rotation.z =
+          Math.cos(elapsed * 1.9 + m.phaseOffset) * 0.06;
+        m.handle.leftEar.rotation.z =
+          0.26 + Math.sin(elapsed * 3.6 + m.phaseOffset) * 0.07;
+        m.handle.rightEar.rotation.z =
+          -0.26 - Math.sin(elapsed * 3.6 + m.phaseOffset) * 0.07;
 
         if (m.isHeistThief) {
-          // Sneaky thief leans toward the cheese!
-          m.handle.bodyGroup.rotation.x = 0.2;
-          m.handle.leftPaw.position.y = 0.54 + Math.sin(elapsed * 5) * 0.05;
-          m.handle.rightPaw.position.y = 0.54 + Math.cos(elapsed * 5) * 0.05;
+          m.handle.bodyGroup.rotation.x = THREE.MathUtils.lerp(
+            m.handle.bodyGroup.rotation.x,
+            0.2,
+            dampAlpha(8, dt)
+          );
+          m.handle.leftPaw.position.y = 0.54 + Math.sin(elapsed * 4.5) * 0.045;
+          m.handle.rightPaw.position.y = 0.54 + Math.cos(elapsed * 4.5) * 0.045;
         } else {
-          // Friendly surprise wave
-          m.handle.rightPaw.position.y = 0.52 + Math.sin(elapsed * 4.5 + m.phaseOffset) * 0.06;
+          m.handle.rightPaw.position.y =
+            0.52 + Math.sin(elapsed * 4.0 + m.phaseOffset) * 0.05;
         }
       }
 
-      // Animate solo-wake peekable wooden cups
+      // Animate solo-wake peekable wooden cups (zero-GC + exponential damp)
+      const cupPosAlpha = dampAlpha(9, dt);
+      const dieRotAlpha = dampAlpha(12, dt);
       for (const c of cupTargets) {
         const isPeeked = st.peekedTargetId === c.player.id;
         if (isPeeked) {
-          c.cup.position.lerp(
-            new THREE.Vector3(c.basePos.x, 0.92, c.basePos.z - 0.25),
-            0.14
+          scratchTarget.set(c.basePos.x, 0.92, c.basePos.z - 0.25);
+          c.cup.position.lerp(scratchTarget, cupPosAlpha);
+          c.cup.rotation.x = THREE.MathUtils.lerp(
+            c.cup.rotation.x,
+            -0.72,
+            cupPosAlpha
           );
-          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, -0.72, 0.14);
           c.die.visible = true;
           if (st.peekedDiceValue) {
-            c.die.quaternion.slerp(
-              getDieQuaternionForValue(st.peekedDiceValue, 0.18),
-              0.22
-            );
+            dieTargetQuat.copy(getDieQuaternionForValue(st.peekedDiceValue, 0.18));
+            c.die.quaternion.slerp(dieTargetQuat, dieRotAlpha);
           }
         } else {
           const hoverY = !st.peekedTargetId
-            ? Math.max(0, Math.sin(elapsed * 2.5 + c.basePos.x) * 0.035)
+            ? smoothBounce(elapsed * 1.4 + c.basePos.x) * 0.032
             : 0;
-          c.cup.position.lerp(
-            new THREE.Vector3(c.basePos.x, hoverY, c.basePos.z),
-            0.12
-          );
-          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, 0, 0.12);
+          scratchTarget.set(c.basePos.x, hoverY, c.basePos.z);
+          c.cup.position.lerp(scratchTarget, cupPosAlpha);
+          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, 0, cupPosAlpha);
           c.die.visible = false;
         }
       }
 
-      // Smooth camera wake-up choreography
+      // Smooth frame-rate independent camera wake-up choreography
       if (st.isMyHour) {
-        targetCamPos.set(
-          Math.sin(elapsed * 0.35) * 0.22,
-          2.68,
-          4.15
-        );
+        targetCamPos.set(Math.sin(elapsed * 0.35) * 0.22, 2.68, 4.15);
         targetLookAt.set(0, 0.42, -0.45);
       } else {
-        targetCamPos.set(
-          Math.sin(elapsed * 0.28) * 0.35,
-          1.78,
-          3.15
-        );
+        targetCamPos.set(Math.sin(elapsed * 0.28) * 0.32, 1.78, 3.15);
         targetLookAt.set(0, 0.55, 0.65);
       }
 
-      camera.position.lerp(targetCamPos, 0.075);
-      currentLookAt.lerp(targetLookAt, 0.075);
+      const camAlpha = dampAlpha(5.2, dt);
+      camera.position.lerp(targetCamPos, camAlpha);
+      currentLookAt.lerp(targetLookAt, camAlpha);
       camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
 
-      // Throttle DOM label projection updates (~15 fps is ultra smooth and light on React)
+      // Quantized DOM label projection updates (skip redundant React renders)
       const nowMs = performance.now();
-      if (nowMs - lastTagUpdateMs > 66 && (awakeMice.length > 0 || cupTargets.length > 0)) {
+      if (
+        nowMs - lastTagUpdateMs > 80 &&
+        (awakeMice.length > 0 || cupTargets.length > 0)
+      ) {
         lastTagUpdateMs = nowMs;
         const nextTags: ProjectedTag[] = [];
 
         for (const m of awakeMice) {
           projVec.set(m.basePos.x, 1.56, m.basePos.z).project(camera);
-          const xPct = (projVec.x * 0.5 + 0.5) * 100;
-          const yPct = (-projVec.y * 0.5 + 0.5) * 100;
+          const xPct = Math.round(
+            THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * 100, 10, 90) * 4
+          ) / 4;
+          const yPct = Math.round(
+            THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * 100, 12, 82) * 4
+          ) / 4;
           nextTags.push({
             id: m.player.id,
             label: m.player.name,
             sublabel: m.isHeistThief ? 'จอมโจรชีส!' : 'ตื่นพร้อมกัน',
-            xPct: THREE.MathUtils.clamp(xPct, 10, 90),
-            yPct: THREE.MathUtils.clamp(yPct, 12, 82),
+            xPct,
+            yPct,
             visible: projVec.z < 1,
             accent: m.isHeistThief ? 'thief' : 'coawake',
           });
@@ -480,9 +557,15 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
 
         for (const c of cupTargets) {
           const isPeeked = st.peekedTargetId === c.player.id;
-          projVec.set(c.basePos.x, isPeeked ? 1.45 : 1.08, c.basePos.z).project(camera);
-          const xPct = (projVec.x * 0.5 + 0.5) * 100;
-          const yPct = (-projVec.y * 0.5 + 0.5) * 100;
+          projVec
+            .set(c.basePos.x, isPeeked ? 1.45 : 1.08, c.basePos.z)
+            .project(camera);
+          const xPct = Math.round(
+            THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * 100, 10, 90) * 4
+          ) / 4;
+          const yPct = Math.round(
+            THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * 100, 14, 84) * 4
+          ) / 4;
           nextTags.push({
             id: c.player.id,
             label: c.player.name,
@@ -492,25 +575,47 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
                 : !st.peekedTargetId
                 ? 'แตะส่องถ้วย'
                 : undefined,
-            xPct: THREE.MathUtils.clamp(xPct, 10, 90),
-            yPct: THREE.MathUtils.clamp(yPct, 14, 84),
+            xPct,
+            yPct,
             visible: projVec.z < 1,
             accent: isPeeked ? 'peeked' : 'cup',
           });
         }
 
-        setProjectedTags(nextTags);
-      } else if (awakeMice.length === 0 && cupTargets.length === 0) {
-        setProjectedTags((prev) => (prev.length > 0 ? [] : prev));
+        const sig = nextTags
+          .map(
+            (t) =>
+              `${t.id}:${t.xPct}:${t.yPct}:${t.visible ? 1 : 0}:${t.sublabel || ''}`
+          )
+          .join('|');
+        if (sig !== lastTagSigRef.current) {
+          lastTagSigRef.current = sig;
+          setProjectedTags(nextTags);
+        }
+      } else if (
+        awakeMice.length === 0 &&
+        cupTargets.length === 0 &&
+        lastTagSigRef.current !== ''
+      ) {
+        lastTagSigRef.current = '';
+        setProjectedTags([]);
       }
 
       scheduleNextFrame(animate);
     };
 
-    scheduleNextFrame(animate);
+    if (!isPaused) {
+      scheduleNextFrame(animate);
+    } else {
+      renderer.render(scene, camera);
+      bundle.setPaused(true);
+      scheduleNextFrame(animate);
+    }
 
     return () => {
-      resizeObserver.disconnect();
+      syncActorsRef.current = null;
+      bundleRef.current = null;
+      disconnectResize();
       renderer.domElement.removeEventListener('pointerup', handleCanvasClick);
       renderer.domElement.removeEventListener(
         'webglcontextlost',
@@ -518,7 +623,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
       );
       dispose();
     };
-  }, [sceneKey, currentHour, stolenHour, myPlayerId, players, coAwakeWithMeNow, otherPlayers, canPeekCups, isMyHour, onWebGLError]);
+  }, [myPlayerId]);
 
   return (
     <div className="relative w-full h-[270px] sm:h-[315px] rounded-3xl overflow-hidden border-2 border-amber-400/75 bg-[#161224] shadow-xl select-none">

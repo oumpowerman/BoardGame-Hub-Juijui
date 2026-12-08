@@ -6,7 +6,11 @@ import {
   FirestoreRoom,
 } from '../../../firebase/tableService';
 import { getDyingMessageCardById } from '../../../data/dyingMessageCards';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import {
+  createBoardgameRenderer,
+  dampAlpha,
+  disposeObjectTree,
+} from '../../cheesethief/three3d/cheeseThiefModels';
 import {
   EvidenceCard3DHandle,
   create3DEvidenceCardAssembly,
@@ -22,6 +26,7 @@ export interface DyingMessageIpad3DArenaProps {
   displayedEvidenceRounds: DyingMessageEvidenceRound[];
   cardTags: Record<string, 'likely_real' | 'likely_fake' | null>;
   isGameOver: boolean;
+  isPaused?: boolean;
   onInspectCard: (cardId: string, roundNumber: number) => void;
   onWebGLError?: () => void;
 }
@@ -34,15 +39,32 @@ export const DyingMessageIpad3DArena: React.FC<
   displayedEvidenceRounds,
   cardTags,
   isGameOver,
+  isPaused = false,
   onInspectCard,
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
   const dragXRef = useRef<number | null>(null);
   const dragMovedRef = useRef<boolean>(false);
 
-  const callbacksRef = useRef({ onInspectCard });
-  callbacksRef.current = { onInspectCard };
+  const callbacksRef = useRef({ onInspectCard, onWebGLError });
+  callbacksRef.current = { onInspectCard, onWebGLError };
+
+  const liveDataRef = useRef({
+    players,
+    displayedEvidenceRounds,
+    cardTags,
+    isGameOver,
+    status: room.status,
+  });
+  liveDataRef.current = {
+    players,
+    displayedEvidenceRounds,
+    cardTags,
+    isGameOver,
+    status: room.status,
+  };
 
   const liveRef = useRef({
     status: room.status,
@@ -54,6 +76,18 @@ export const DyingMessageIpad3DArena: React.FC<
     liveRef.current.status = room.status;
     liveRef.current.isGameOver = isGameOver;
   }, [room.status, isGameOver]);
+
+  useEffect(() => {
+    bundleRef.current?.setPaused(isPaused);
+  }, [isPaused]);
+
+  const playersSuspectKey = useMemo(
+    () =>
+      players
+        .map((p) => `${p.id}:${p.dmIsAlive === false ? 0 : 1}`)
+        .join('|'),
+    [players]
+  );
 
   // Serialize displayed cards + tags so we rebuild the 3D cards on the table whenever round/tags change
   const cardsRenderKey = useMemo(() => {
@@ -69,7 +103,7 @@ export const DyingMessageIpad3DArena: React.FC<
       .filter(([, v]) => Boolean(v))
       .map(([k, v]) => `${k}=${v}`)
       .join(',');
-    return `${roundPart}__${tagsPart}__${room.status}`;
+    return `${roundPart}__${tagsPart}__${room.status}__${isGameOver ? 1 : 0}`;
   }, [displayedEvidenceRounds, cardTags, isGameOver, room.status]);
 
   // Keep references to the scene and active 3D card handles so we can update cards without tearing down the WebGL context
@@ -78,6 +112,7 @@ export const DyingMessageIpad3DArena: React.FC<
     renderer: THREE.WebGLRenderer;
     cardsGroup: THREE.Group;
     centerpieceGroup: THREE.Group;
+    suspectRingGroup: THREE.Group;
     activeCardHandles: EvidenceCard3DHandle[];
   } | null>(null);
 
@@ -92,11 +127,13 @@ export const DyingMessageIpad3DArena: React.FC<
         nightMood: true,
       });
     } catch {
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    bundleRef.current = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 840, 320);
     const height = Math.max(container.clientHeight || 520, 240);
 
@@ -134,28 +171,8 @@ export const DyingMessageIpad3DArena: React.FC<
 
     scene.add(centerpieceGroup);
 
-    // 4. Suspect Perimeter 3D Tokens around the table edge
+    // 4. Suspect Perimeter 3D Tokens around the table edge (updated dynamically without WebGL teardown)
     const suspectRingGroup = new THREE.Group();
-    const count = Math.max(players.length, 1);
-    players.forEach((p, idx) => {
-      const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
-      const radius = 4.35;
-      const tokenMat = new THREE.MeshStandardMaterial({
-        color: p.dmIsAlive === false ? 0x9333ea : 0xf59e0b,
-        roughness: 0.25,
-        metalness: 0.78,
-      });
-      const ped = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.26, 0.12, 20),
-        tokenMat
-      );
-      ped.position.set(
-        Math.cos(angle) * radius,
-        0.06,
-        Math.sin(angle) * radius * 0.68
-      );
-      suspectRingGroup.add(ped);
-    });
     scene.add(suspectRingGroup);
 
     sceneContextRef.current = {
@@ -163,6 +180,7 @@ export const DyingMessageIpad3DArena: React.FC<
       renderer,
       cardsGroup,
       centerpieceGroup,
+      suspectRingGroup,
       activeCardHandles: [],
     };
 
@@ -205,25 +223,18 @@ export const DyingMessageIpad3DArena: React.FC<
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 240);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 320, 240);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
 
     const animate = () => {
-      clock.getDelta();
-      const elapsed = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const lv = liveRef.current;
       const ctx = sceneContextRef.current;
 
@@ -268,24 +279,25 @@ export const DyingMessageIpad3DArena: React.FC<
         });
       }
 
-      // Smooth orbit camera around the 3D Detective Evidence Table
+      // Smooth frame-rate-independent orbit camera around the 3D Detective Evidence Table
       const camYaw = lv.orbitDragYaw + Math.sin(elapsed * 0.16) * 0.08;
       const camRadius = 5.35;
       const camHeight = 4.95;
+      const camAlpha = dampAlpha(5.0, dt);
       camera.position.x = THREE.MathUtils.lerp(
         camera.position.x,
         Math.sin(camYaw) * camRadius,
-        0.08
+        camAlpha
       );
       camera.position.y = THREE.MathUtils.lerp(
         camera.position.y,
         camHeight,
-        0.08
+        camAlpha
       );
       camera.position.z = THREE.MathUtils.lerp(
         camera.position.z,
         Math.cos(camYaw) * camRadius,
-        0.08
+        camAlpha
       );
       camera.lookAt(0, 0.12, 0.08);
 
@@ -296,7 +308,8 @@ export const DyingMessageIpad3DArena: React.FC<
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
+      bundleRef.current = null;
       renderer.domElement.removeEventListener(
         'pointerup',
         handleCanvasPointerUp
@@ -313,12 +326,53 @@ export const DyingMessageIpad3DArena: React.FC<
       }
       dispose();
     };
-  }, [players.length, onWebGLError]);
+  }, []);
+
+  // Synchronize Suspect Perimeter 3D Tokens whenever players join/leave or ghost status changes
+  useEffect(() => {
+    const ctx = sceneContextRef.current;
+    if (!ctx) return;
+
+    while (ctx.suspectRingGroup.children.length > 0) {
+      const child = ctx.suspectRingGroup.children[0];
+      ctx.suspectRingGroup.remove(child);
+      disposeObjectTree(child);
+    }
+
+    const latestPlayers = liveDataRef.current.players;
+    const count = Math.max(latestPlayers.length, 1);
+    latestPlayers.forEach((p, idx) => {
+      const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
+      const radius = 4.35;
+      const tokenMat = new THREE.MeshStandardMaterial({
+        color: p.dmIsAlive === false ? 0x9333ea : 0xf59e0b,
+        roughness: 0.25,
+        metalness: 0.78,
+      });
+      const ped = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.26, 0.12, 20),
+        tokenMat
+      );
+      ped.position.set(
+        Math.cos(angle) * radius,
+        0.06,
+        Math.sin(angle) * radius * 0.68
+      );
+      ctx.suspectRingGroup.add(ped);
+    });
+  }, [playersSuspectKey]);
 
   // Synchronize the 3D Evidence Cards & 3D Object Models on the table whenever evidence rounds or tags change
   useEffect(() => {
     const ctx = sceneContextRef.current;
     if (!ctx) return;
+
+    const {
+      displayedEvidenceRounds: latestRounds,
+      cardTags: latestTags,
+      isGameOver: latestGameOver,
+      status: latestStatus,
+    } = liveDataRef.current;
 
     // Dispose previous 3D card handles
     ctx.activeCardHandles.forEach((h) => {
@@ -328,20 +382,20 @@ export const DyingMessageIpad3DArena: React.FC<
     ctx.activeCardHandles = [];
 
     const hasEvidenceToDisplay =
-      displayedEvidenceRounds.length > 0 &&
-      (room.status === 'dm_day_discussion' ||
-        room.status === 'dm_voting' ||
-        room.status === 'dm_round_verdict' ||
-        room.status === 'dm_game_over');
+      latestRounds.length > 0 &&
+      (latestStatus === 'dm_day_discussion' ||
+        latestStatus === 'dm_voting' ||
+        latestStatus === 'dm_round_verdict' ||
+        latestStatus === 'dm_game_over');
 
     ctx.centerpieceGroup.visible = !hasEvidenceToDisplay;
 
     if (!hasEvidenceToDisplay) return;
 
     const maxAnisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
-    const totalRows = displayedEvidenceRounds.length;
+    const totalRows = latestRounds.length;
 
-    displayedEvidenceRounds.forEach((evRound, rowIdx) => {
+    latestRounds.forEach((evRound, rowIdx) => {
       const zOffset =
         totalRows === 1
           ? 0.12
@@ -353,8 +407,9 @@ export const DyingMessageIpad3DArena: React.FC<
         if (!card) return;
 
         const isEliminatedFake = evRound.eliminatedFakeCardId === cardId;
-        const isRealTruthRevealed = isGameOver && evRound.realCardId === cardId;
-        const tag = cardTags[cardId] || null;
+        const isRealTruthRevealed =
+          latestGameOver && evRound.realCardId === cardId;
+        const tag = latestTags[cardId] || null;
 
         const handle = create3DEvidenceCardAssembly(card, {
           indexNumber: colIdx + 1,
@@ -377,7 +432,7 @@ export const DyingMessageIpad3DArena: React.FC<
         ctx.activeCardHandles.push(handle);
       });
     });
-  }, [cardsRenderKey, displayedEvidenceRounds, cardTags, isGameOver, room.status]);
+  }, [cardsRenderKey]);
 
   return (
     <div

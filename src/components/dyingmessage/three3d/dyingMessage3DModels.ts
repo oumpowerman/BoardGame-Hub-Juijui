@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { DyingMessageEvidenceCard } from '../../../data/dyingMessageCards';
+import {
+  createWoodGrainTexture,
+  disposeObjectTree,
+} from '../../cheesethief/three3d/cheeseThiefModels';
 
 export type Evidence3DPropArchetype =
   | 'crowbar'
@@ -445,64 +449,62 @@ export function createProcedural3DNecklace(
     roughness: 0.16,
     metalness: 0.94,
   });
-  const gemMat = new THREE.MeshStandardMaterial({
+  const gemMat = new THREE.MeshPhysicalMaterial({
     color: gemHex,
-    roughness: 0.08,
-    metalness: 0.35,
+    roughness: 0.06,
+    metalness: 0.25,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
     emissive: gemHex,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.28,
   });
 
-  // Main draped chain torus
-  const chainGeo = new THREE.TorusGeometry(0.38, 0.024, 14, 48);
-  const chainMesh = new THREE.Mesh(chainGeo, goldMat);
-  chainMesh.rotation.x = Math.PI * 0.36;
-  chainMesh.position.y = 0.24;
-  chainMesh.castShadow = true;
-  group.add(chainMesh);
+  // Chain loop & beads share one tilted group so every bead tracks the torus exactly
+  const chainGroup = new THREE.Group();
+  chainGroup.position.y = 0.24;
+  chainGroup.rotation.x = Math.PI * 0.36;
 
-  // Decorative chain beads along the necklace loop
+  const chainGeo = new THREE.TorusGeometry(0.38, 0.022, 14, 48);
+  const chainMesh = new THREE.Mesh(chainGeo, goldMat);
+  chainMesh.castShadow = true;
+  chainGroup.add(chainMesh);
+
+  const beadGeo = new THREE.SphereGeometry(0.032, 10, 10);
   for (let i = 0; i < 16; i++) {
     const angle = (i / 16) * Math.PI * 2;
-    const bead = new THREE.Mesh(
-      new THREE.SphereGeometry(0.034, 10, 10),
-      goldMat
-    );
-    bead.position.set(
-      Math.cos(angle) * 0.38,
-      0.24 - Math.sin(angle) * 0.16,
-      Math.sin(angle) * 0.34
-    );
+    const bead = new THREE.Mesh(beadGeo, goldMat);
+    bead.position.set(Math.cos(angle) * 0.38, Math.sin(angle) * 0.38, 0);
     bead.castShadow = true;
-    group.add(bead);
+    chainGroup.add(bead);
   }
 
-  // Golden pendant bail loop at the front bottom of the chain
+  // Golden pendant bail loop + bezel + faceted jewel attached to the bottom of the loop (angle = -PI/2)
   const bailMesh = new THREE.Mesh(
-    new THREE.TorusGeometry(0.055, 0.016, 10, 20),
+    new THREE.TorusGeometry(0.052, 0.015, 10, 20),
     goldMat
   );
-  bailMesh.position.set(0, 0.1, 0.36);
-  group.add(bailMesh);
+  bailMesh.position.set(0, -0.4, 0.01);
+  bailMesh.rotation.y = Math.PI / 2;
+  chainGroup.add(bailMesh);
 
-  // Faceted diamond/sapphire pendant (Octahedron + Bezel setting)
   const bezelMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13, 0.09, 0.04, 8),
+    new THREE.CylinderGeometry(0.125, 0.095, 0.04, 8),
     goldMat
   );
-  bezelMesh.position.set(0, 0.06, 0.42);
-  bezelMesh.rotation.x = Math.PI * 0.25;
-  group.add(bezelMesh);
+  bezelMesh.rotation.x = Math.PI / 2;
+  bezelMesh.position.set(0, -0.5, 0.01);
+  chainGroup.add(bezelMesh);
 
   const gemMesh = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.14, 0),
+    new THREE.OctahedronGeometry(0.13, 0),
     gemMat
   );
-  gemMesh.position.set(0, 0.05, 0.45);
-  gemMesh.scale.set(1, 1.35, 0.75);
+  gemMesh.position.set(0, -0.5, 0.045);
+  gemMesh.scale.set(0.95, 1.3, 0.65);
   gemMesh.castShadow = true;
-  group.add(gemMesh);
+  chainGroup.add(gemMesh);
 
+  group.add(chainGroup);
   group.scale.setScalar(scale);
   return group;
 }
@@ -614,15 +616,18 @@ export function createProcedural3DGlasses(
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: frameHex,
-    roughness: 0.24,
-    metalness: 0.82,
+    roughness: 0.22,
+    metalness: 0.85,
   });
-  const lensMat = new THREE.MeshStandardMaterial({
+  const lensMat = new THREE.MeshPhysicalMaterial({
     color: lensHex,
-    roughness: 0.1,
-    metalness: 0.2,
+    roughness: 0.06,
+    metalness: 0.15,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.44,
+    depthWrite: false,
   });
 
   // Left & Right Lens Rims
@@ -775,51 +780,84 @@ export function createProcedural3DPhoneTablet(
 
   const bodyMat = new THREE.MeshStandardMaterial({
     color: chassisHex,
-    roughness: 0.25,
-    metalness: 0.82,
+    roughness: 0.22,
+    metalness: 0.84,
   });
-  const screenMat = new THREE.MeshStandardMaterial({
+  const screenMat = new THREE.MeshPhysicalMaterial({
     color: screenHex,
-    roughness: 0.12,
-    metalness: 0.15,
+    roughness: 0.08,
+    metalness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
     emissive: screenHex,
-    emissiveIntensity: 0.35,
+    emissiveIntensity: 0.38,
   });
   const bezelMat = new THREE.MeshStandardMaterial({
     color: 0x090d16,
-    roughness: 0.2,
+    roughness: 0.18,
+    metalness: 0.25,
+  });
+  const lensRingMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.16,
+    metalness: 0.92,
   });
 
+  // Metallic chassis (y: -0.028 .. +0.028)
   const chassis = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.055, 0.78),
+    new THREE.BoxGeometry(0.46, 0.056, 0.78),
     bodyMat
   );
   chassis.castShadow = true;
   group.add(chassis);
 
+  // Front glass bezel cleanly above chassis top (+0.028 .. +0.036)
   const bezel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.015, 0.72),
+    new THREE.BoxGeometry(0.42, 0.008, 0.73),
     bezelMat
   );
-  bezel.position.y = 0.026;
+  bezel.position.y = 0.032;
   group.add(bezel);
 
+  // Active glowing display cleanly above bezel (+0.036 .. +0.040) — zero Z-fighting
   const screen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.018, 0.66),
+    new THREE.BoxGeometry(0.37, 0.004, 0.65),
     screenMat
   );
-  screen.position.y = 0.028;
+  screen.position.y = 0.038;
   group.add(screen);
 
-  // Camera island on back/corner
-  const camBump = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.035, 0.035, 0.025, 14),
-    bodyMat
+  // Front earpiece slot pill
+  const speaker = new THREE.Mesh(
+    new THREE.BoxGeometry(0.09, 0.004, 0.016),
+    lensRingMat
   );
-  camBump.position.set(0, 0.03, -0.31);
-  group.add(camBump);
+  speaker.position.set(0, 0.039, -0.335);
+  group.add(speaker);
 
-  group.position.y = 0.18;
+  // Rear triple-camera island cleanly on the BACK (-y) face so it never pokes through the screen
+  const camIsland = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.016, 0.16),
+    bezelMat
+  );
+  camIsland.position.set(-0.11, -0.035, -0.25);
+  group.add(camIsland);
+
+  const lensOffsets: [number, number][] = [
+    [-0.035, -0.035],
+    [-0.035, 0.035],
+    [0.035, 0],
+  ];
+  for (const [lx, lz] of lensOffsets) {
+    const lensRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.026, 0.012, 16),
+      lensRingMat
+    );
+    lensRing.position.set(-0.11 + lx, -0.044, -0.25 + lz);
+    group.add(lensRing);
+  }
+
+  group.position.y = 0.2;
   group.rotation.set(0.32, -0.25, 0.12);
   group.scale.setScalar(scale);
   return group;
@@ -837,60 +875,79 @@ export function createProcedural3DDrinkCup(
 
   const cupMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
-    roughness: 0.3,
-    metalness: 0.1,
+    roughness: 0.28,
+    metalness: 0.08,
+  });
+  const coffeeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3b1f10,
+    roughness: 0.12,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.08,
   });
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: sleeveHex,
-    roughness: 0.75,
+    roughness: 0.78,
   });
   const strawMat = new THREE.MeshStandardMaterial({
     color: cupHex,
-    roughness: 0.25,
+    roughness: 0.24,
   });
-  const domeMat = new THREE.MeshStandardMaterial({
+  const domeMat = new THREE.MeshPhysicalMaterial({
     color: 0xe0f2fe,
-    roughness: 0.12,
+    roughness: 0.08,
+    metalness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.46,
+    side: THREE.DoubleSide,
+    depthWrite: false,
   });
 
   // Tapered Cup Body
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.17, 0.56, 24),
+    new THREE.CylinderGeometry(0.24, 0.17, 0.56, 28),
     cupMat
   );
   body.position.y = 0.28;
   body.castShadow = true;
   group.add(body);
 
-  // Cardboard grip sleeve
+  // Dark coffee liquid surface recessed cleanly below rim
+  const coffeeSurface = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.228, 0.228, 0.015, 24),
+    coffeeMat
+  );
+  coffeeSurface.position.y = 0.556;
+  group.add(coffeeSurface);
+
+  // Cardboard grip sleeve widened radially by +0.014 to eliminate Z-fighting with cup wall
   const sleeve = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.225, 0.195, 0.22, 24),
+    new THREE.CylinderGeometry(0.236, 0.204, 0.22, 28, 1, true),
     sleeveMat
   );
-  sleeve.position.y = 0.28;
+  sleeve.position.y = 0.29;
   group.add(sleeve);
 
   // Rim & Dome Lid
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.24, 0.022, 10, 28),
+    new THREE.TorusGeometry(0.242, 0.022, 12, 32),
     cupMat
   );
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.56;
+  rim.position.y = 0.565;
   group.add(rim);
 
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.235, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
+    new THREE.SphereGeometry(0.236, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.48),
     domeMat
   );
-  dome.position.y = 0.56;
+  dome.position.y = 0.565;
   group.add(dome);
 
   // Angled Straw
   const straw = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.024, 0.024, 0.45, 12),
+    new THREE.CylinderGeometry(0.024, 0.024, 0.45, 14),
     strawMat
   );
   straw.position.set(0.05, 0.68, 0);
@@ -914,29 +971,43 @@ export function createProcedural3DCapHat(
   const crownMat = new THREE.MeshStandardMaterial({
     color: crownHex,
     roughness: 0.65,
-    metalness: 0.1,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
   });
   const visorMat = new THREE.MeshStandardMaterial({
     color: visorHex,
-    roughness: 0.5,
-    metalness: 0.15,
+    roughness: 0.48,
+    metalness: 0.14,
+  });
+  const sweatbandMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.85,
   });
 
-  // Hemisphere Crown
+  // Double-sided Hemisphere Crown so underside never renders hollow
   const crown = new THREE.Mesh(
-    new THREE.SphereGeometry(0.32, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.SphereGeometry(0.32, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52),
     crownMat
   );
   crown.position.y = 0.08;
   crown.castShadow = true;
   group.add(crown);
 
+  // Inner sweatband rim collar
+  const sweatband = new THREE.Mesh(
+    new THREE.TorusGeometry(0.314, 0.022, 10, 32),
+    sweatbandMat
+  );
+  sweatband.rotation.x = Math.PI / 2;
+  sweatband.position.y = 0.075;
+  group.add(sweatband);
+
   // Top Button
   const topBtn = new THREE.Mesh(
     new THREE.SphereGeometry(0.038, 12, 12),
     visorMat
   );
-  topBtn.position.set(0, 0.4, 0);
+  topBtn.position.set(0, 0.405, 0);
   group.add(topBtn);
 
   // Curved Front Visor Bill
@@ -972,23 +1043,34 @@ export function createProcedural3DWatchBracelet(
 
   const metalMat = new THREE.MeshStandardMaterial({
     color: bandHex,
-    roughness: 0.2,
-    metalness: 0.9,
+    roughness: 0.18,
+    metalness: 0.92,
   });
   const dialMat = new THREE.MeshStandardMaterial({
     color: dialHex,
-    roughness: 0.18,
-    metalness: 0.4,
+    roughness: 0.24,
+    metalness: 0.35,
   });
   const handMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
+    roughness: 0.2,
+    metalness: 0.85,
     emissive: 0xfbbf24,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: 0.35,
+  });
+  const crystalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe0f2fe,
+    roughness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
   });
 
   // Strap Torus
   const strap = new THREE.Mesh(
-    new THREE.TorusGeometry(0.26, 0.055, 12, 32),
+    new THREE.TorusGeometry(0.26, 0.055, 14, 36),
     metalMat
   );
   strap.rotation.y = Math.PI / 2;
@@ -996,32 +1078,76 @@ export function createProcedural3DWatchBracelet(
   strap.castShadow = true;
   group.add(strap);
 
-  // Watch Case & Bezel
+  // Unified Watch Head Group so case, bezel, dial, hands, crown, and glass align cleanly
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.46, 0.14);
+  headGroup.rotation.x = Math.PI * 0.28;
+
   const watchCase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.18, 0.07, 24),
+    new THREE.CylinderGeometry(0.185, 0.185, 0.068, 28),
     metalMat
   );
-  watchCase.position.set(0, 0.46, 0.14);
-  watchCase.rotation.x = Math.PI * 0.28;
-  group.add(watchCase);
+  watchCase.castShadow = true;
+  headGroup.add(watchCase);
 
+  const bezelRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.168, 0.018, 12, 32),
+    metalMat
+  );
+  bezelRing.rotation.x = Math.PI / 2;
+  bezelRing.position.y = 0.036;
+  headGroup.add(bezelRing);
+
+  // Top-only thin dial plate seated cleanly above case top (+0.035) — never pokes out bottom
   const dial = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.145, 0.145, 0.076, 24),
+    new THREE.CylinderGeometry(0.156, 0.156, 0.006, 28),
     dialMat
   );
-  dial.position.copy(watchCase.position);
-  dial.rotation.copy(watchCase.rotation);
-  group.add(dial);
+  dial.position.y = 0.036;
+  headGroup.add(dial);
 
-  // Watch Hands
+  // Hour & Minute Hands + Center Pin cleanly above dial (+0.042)
   const hourHand = new THREE.Mesh(
-    new THREE.BoxGeometry(0.02, 0.085, 0.09),
+    new THREE.BoxGeometry(0.016, 0.005, 0.08),
     handMat
   );
-  hourHand.position.set(0, 0.49, 0.17);
-  hourHand.rotation.x = Math.PI * 0.28;
-  group.add(hourHand);
+  hourHand.position.set(0.018, 0.042, -0.022);
+  hourHand.rotation.y = -0.6;
+  headGroup.add(hourHand);
 
+  const minuteHand = new THREE.Mesh(
+    new THREE.BoxGeometry(0.012, 0.005, 0.115),
+    handMat
+  );
+  minuteHand.position.set(-0.02, 0.045, 0.032);
+  minuteHand.rotation.y = 0.45;
+  headGroup.add(minuteHand);
+
+  const centerPin = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.014, 0.012, 12),
+    handMat
+  );
+  centerPin.position.y = 0.044;
+  headGroup.add(centerPin);
+
+  // Side winding crown
+  const crownKnob = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.024, 0.042, 14),
+    metalMat
+  );
+  crownKnob.rotation.z = Math.PI / 2;
+  crownKnob.position.set(0.2, 0, 0);
+  headGroup.add(crownKnob);
+
+  // Clear sapphire glass dome
+  const crystal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.158, 0.158, 0.008, 28),
+    crystalMat
+  );
+  crystal.position.y = 0.05;
+  headGroup.add(crystal);
+
+  group.add(headGroup);
   group.scale.setScalar(scale);
   return group;
 }
@@ -1038,47 +1164,71 @@ export function createProcedural3DMagnifyingGlass(
 
   const brassMat = new THREE.MeshStandardMaterial({
     color: rimHex,
-    roughness: 0.2,
-    metalness: 0.9,
+    roughness: 0.18,
+    metalness: 0.92,
   });
   const woodHandleMat = new THREE.MeshStandardMaterial({
     color: 0x451a03,
-    roughness: 0.55,
-    metalness: 0.15,
+    roughness: 0.46,
+    metalness: 0.12,
   });
-  const lensMat = new THREE.MeshStandardMaterial({
+  const lensMat = new THREE.MeshPhysicalMaterial({
     color: glassHex,
-    roughness: 0.08,
-    metalness: 0.2,
+    roughness: 0.04,
+    metalness: 0.1,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.42,
+    depthWrite: false,
   });
+
+  // Build vertically in XY local space so rim, lens, ferrule, and handle stay 100% connected
+  const magGroup = new THREE.Group();
 
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.24, 0.032, 14, 32),
+    new THREE.TorusGeometry(0.24, 0.032, 16, 36),
     brassMat
   );
-  rim.rotation.x = Math.PI * 0.32;
-  rim.position.set(0, 0.26, -0.08);
+  rim.position.set(0, 0.25, 0);
   rim.castShadow = true;
-  group.add(rim);
+  magGroup.add(rim);
 
   const lens = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.23, 0.23, 0.02, 24),
+    new THREE.CylinderGeometry(0.228, 0.228, 0.022, 28),
     lensMat
   );
-  lens.rotation.x = Math.PI * 0.82;
-  lens.position.copy(rim.position);
-  group.add(lens);
+  lens.rotation.x = Math.PI / 2;
+  lens.position.set(0, 0.25, 0);
+  magGroup.add(lens);
+
+  // Brass collar ferrule joining rim bottom (y = 0.01) to walnut handle
+  const ferrule = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.048, 0.08, 16),
+    brassMat
+  );
+  ferrule.position.set(0, -0.02, 0);
+  magGroup.add(ferrule);
 
   const handle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.048, 0.42, 16),
+    new THREE.CylinderGeometry(0.038, 0.05, 0.36, 18),
     woodHandleMat
   );
-  handle.rotation.x = Math.PI * 0.32;
-  handle.position.set(0, 0.09, 0.28);
+  handle.position.set(0, -0.23, 0);
   handle.castShadow = true;
-  group.add(handle);
+  magGroup.add(handle);
+
+  const endCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.05, 14, 14),
+    brassMat
+  );
+  endCap.position.set(0, -0.41, 0);
+  magGroup.add(endCap);
+
+  // Rest diagonally upright on pedestal / tabletop
+  magGroup.rotation.x = -Math.PI * 0.34;
+  magGroup.position.set(0, 0.25, 0.04);
+  group.add(magGroup);
 
   group.scale.setScalar(scale);
   return group;
@@ -1380,41 +1530,48 @@ export function createProcedural3DAvatarBadge(
 ): THREE.Group {
   const group = new THREE.Group();
 
-  const shieldMat = new THREE.MeshStandardMaterial({
+  const shieldMat = new THREE.MeshPhysicalMaterial({
     color: primaryHex,
-    roughness: 0.25,
-    metalness: 0.65,
+    roughness: 0.22,
+    metalness: 0.68,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.12,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     color: goldHex,
-    roughness: 0.18,
-    metalness: 0.92,
+    roughness: 0.16,
+    metalness: 0.94,
   });
 
+  // Co-planar badge assembly in XY plane so hex rim wraps cleanly around hex shield
+  const badgeGroup = new THREE.Group();
+  badgeGroup.position.y = 0.28;
+  badgeGroup.rotation.x = -Math.PI * 0.14;
+
   const shield = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.22, 0.08, 6),
+    new THREE.CylinderGeometry(0.26, 0.23, 0.065, 6),
     shieldMat
   );
-  shield.rotation.x = Math.PI * 0.35;
-  shield.position.y = 0.26;
+  shield.rotation.x = Math.PI / 2;
   shield.castShadow = true;
-  group.add(shield);
+  badgeGroup.add(shield);
 
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.26, 0.028, 10, 6),
+    new THREE.TorusGeometry(0.265, 0.028, 12, 6),
     goldMat
   );
-  rim.rotation.x = Math.PI * 0.35;
-  rim.position.y = 0.26;
-  group.add(rim);
+  rim.rotation.z = Math.PI / 6;
+  badgeGroup.add(rim);
 
   const coreGem = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.13, 0),
+    new THREE.OctahedronGeometry(0.11, 0),
     goldMat
   );
-  coreGem.position.set(0, 0.28, 0.05);
-  group.add(coreGem);
+  coreGem.scale.set(1, 1, 0.65);
+  coreGem.position.set(0, 0, 0.055);
+  badgeGroup.add(coreGem);
 
+  group.add(badgeGroup);
   group.scale.setScalar(scale);
   return group;
 }
@@ -1854,8 +2011,20 @@ export function create3DEvidenceCardAssembly(
     glowRingMat
   );
   pedestalRing.rotation.x = Math.PI / 2;
-  pedestalRing.position.set(0, cardThickness + 0.012, -0.34);
+  pedestalRing.position.set(0, cardThickness + 0.014, -0.34);
   root.add(pedestalRing);
+
+  // Subtle recessed dark-obsidian forensic pedestal disc under the 3D prop
+  const pedestalPad = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.345, 0.355, 0.014, 32),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b1120,
+      roughness: 0.35,
+      metalness: 0.55,
+    })
+  );
+  pedestalPad.position.set(0, cardThickness + 0.008, -0.34);
+  root.add(pedestalPad);
 
   // 3. 3D Procedural Object Prop (Necklace, Crowbar, Shirt, Glasses, etc.) elevated above the pedestal
   const propHolder = new THREE.Group();
@@ -1867,32 +2036,44 @@ export function create3DEvidenceCardAssembly(
   const bloodTokenGroup = new THREE.Group();
   bloodTokenGroup.position.set(0.58, cardThickness + 0.14, -0.82);
 
-  const tokenDiscMat = new THREE.MeshStandardMaterial({
+  const tokenDiscMat = new THREE.MeshPhysicalMaterial({
     color: 0x581c87,
-    roughness: 0.25,
-    metalness: 0.7,
+    roughness: 0.2,
+    metalness: 0.72,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
     emissive: 0x9333ea,
     emissiveIntensity: 0.45,
   });
-  const bloodDropMat = new THREE.MeshStandardMaterial({
+  const bloodDropMat = new THREE.MeshPhysicalMaterial({
     color: 0xe11d48,
-    roughness: 0.15,
-    metalness: 0.3,
+    roughness: 0.1,
+    metalness: 0.22,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
     emissive: 0xf43f5e,
     emissiveIntensity: 0.55,
   });
 
   const tokenBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16, 0.18, 0.05, 20),
+    new THREE.CylinderGeometry(0.16, 0.18, 0.05, 24),
     tokenDiscMat
   );
   bloodTokenGroup.add(tokenBase);
 
-  const bloodDrop = new THREE.Mesh(
-    new THREE.ConeGeometry(0.085, 0.22, 16),
+  // Sculpted teardrop silhouette (sphere bulb + tapered top cone)
+  const dropBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.082, 16, 16),
     bloodDropMat
   );
-  bloodDrop.position.y = 0.13;
+  dropBulb.position.y = 0.095;
+  bloodTokenGroup.add(dropBulb);
+
+  const bloodDrop = new THREE.Mesh(
+    new THREE.ConeGeometry(0.078, 0.16, 16),
+    bloodDropMat
+  );
+  bloodDrop.position.y = 0.18;
   bloodTokenGroup.add(bloodDrop);
 
   bloodTokenGroup.visible = !options.isEliminatedFake;
@@ -1908,12 +2089,7 @@ export function create3DEvidenceCardAssembly(
   });
 
   const disposeCard = () => {
-    faceTexture.dispose();
-    slabGeo.dispose();
-    sideMat.dispose();
-    topFaceMat.dispose();
-    backMat.dispose();
-    glowRingMat.dispose();
+    disposeObjectTree(root);
   };
 
   return {
@@ -1928,15 +2104,151 @@ export function create3DEvidenceCardAssembly(
   };
 }
 
+function createForensicCuttingMatTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 576;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Deep slate-navy forensic mat base with subtle vignette
+    const grad = ctx.createRadialGradient(512, 288, 80, 512, 288, 600);
+    grad.addColorStop(0, '#132033');
+    grad.addColorStop(1, '#090F1A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1024, 576);
+
+    // Subtle metric forensic grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.11)';
+    ctx.lineWidth = 1;
+    for (let x = 32; x < 1024; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 24);
+      ctx.lineTo(x, 552);
+      ctx.stroke();
+    }
+    for (let y = 32; y < 576; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(24, y);
+      ctx.lineTo(1000, y);
+      ctx.stroke();
+    }
+
+    // Major calibration lines
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(24, 24, 976, 528);
+
+    // Corner forensic L-brackets
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    ctx.lineWidth = 3;
+    const corners: [number, number, number, number][] = [
+      [34, 34, 1, 1],
+      [990, 34, -1, 1],
+      [34, 542, 1, -1],
+      [990, 542, -1, -1],
+    ];
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx * 32, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + dy * 32);
+      ctx.stroke();
+    }
+
+    // Subtle ruler ticks along bottom edge
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.42)';
+    for (let x = 64; x <= 960; x += 16) {
+      const tall = x % 64 === 0;
+      ctx.fillRect(x, 536 - (tall ? 12 : 6), 1.5, tall ? 12 : 6);
+    }
+
+    // Center evidence zone crosshair
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(512, 288, 130, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createEvidenceTentNumberTexture(num: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 112, 112);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 72px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), 64, 68);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createNumberedEvidenceTent(num: number): THREE.Group {
+  const tent = new THREE.Group();
+  const faceTex = createEvidenceTentNumberTexture(num);
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: faceTex,
+    roughness: 0.35,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const backYellowMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.4,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+
+  // Two angled A-frame folded tent panels
+  const panelGeo = new THREE.PlaneGeometry(0.22, 0.24);
+  const frontPanel = new THREE.Mesh(panelGeo, faceMat);
+  frontPanel.position.set(0, 0.108, 0.048);
+  frontPanel.rotation.x = -0.38;
+  frontPanel.castShadow = true;
+  tent.add(frontPanel);
+
+  const backPanel = new THREE.Mesh(panelGeo, backYellowMat);
+  backPanel.position.set(0, 0.108, -0.048);
+  backPanel.rotation.x = 0.38;
+  backPanel.castShadow = true;
+  tent.add(backPanel);
+
+  // Folded top crease ridge
+  const ridge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.22, 8),
+    backYellowMat
+  );
+  ridge.rotation.z = Math.PI / 2;
+  ridge.position.set(0, 0.218, 0);
+  tent.add(ridge);
+
+  return tent;
+}
+
 /**
  * Creates the 3D Detective Noir Evidence Tabletop Stage:
- * - Rich dark walnut desk surface with brass trim
- * - Forensic evidence cutting mat with red string investigation pins
+ * - Rich dark walnut desk surface with procedural wood grain & brass trim
+ * - Forensic evidence cutting mat with metric grid & red string investigation pins
  * - Vintage Green-Shade Brass Banker's Desk Lamp casting a warm spotlight
  * - Crime Scene 3D Props resting on the table edges:
  *   1) 3D Steel Crowbar (ชแลงเหล็กงัดแงะข้างแฟ้มคดี)
  *   2) 3D Brass Magnifying Glass (แว่นขยายข้างโคมไฟ)
- *   3) 3D Gold Necklace Evidence Sample & Police Caution Tape Posts
+ *   3) 3D Folded Numbered Evidence Tent Markers (#1, #2, #3)
  */
 export function createDetectiveNoirTableStage(): {
   group: THREE.Group;
@@ -1946,25 +2258,33 @@ export function createDetectiveNoirTableStage(): {
 } {
   const group = new THREE.Group();
 
-  // 1. Dark Walnut Investigation Table
+  // 1. Dark Walnut Investigation Table with procedural wood grain
+  const walnutTex = createWoodGrainTexture('#3D2416', '#1B0E07', 512);
+  walnutTex.repeat.set(3, 3);
   const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x261710,
-    roughness: 0.52,
-    metalness: 0.12,
+    map: walnutTex,
+    roughness: 0.42,
+    metalness: 0.1,
   });
   const brassRimMat = new THREE.MeshStandardMaterial({
     color: 0xd97706,
-    roughness: 0.26,
-    metalness: 0.86,
+    roughness: 0.22,
+    metalness: 0.9,
   });
+  const matTex = createForensicCuttingMatTexture();
   const feltMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.82,
-    metalness: 0.05,
+    map: matTex,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  const feltEdgeMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.55,
+    metalness: 0.35,
   });
 
   const tableBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(5.1, 5.3, 0.34, 48),
+    new THREE.CylinderGeometry(5.1, 5.32, 0.34, 64),
     woodMat
   );
   tableBase.position.y = -0.17;
@@ -1972,27 +2292,29 @@ export function createDetectiveNoirTableStage(): {
   group.add(tableBase);
 
   const brassBorder = new THREE.Mesh(
-    new THREE.TorusGeometry(5.08, 0.06, 12, 64),
+    new THREE.TorusGeometry(5.09, 0.065, 16, 72),
     brassRimMat
   );
   brassBorder.rotation.x = Math.PI / 2;
-  brassBorder.position.y = -0.02;
+  brassBorder.position.y = -0.015;
   group.add(brassBorder);
 
-  // Central Forensic Case Mat
+  // Central Forensic Case Mat cleanly seated above wood top (y = 0 .. 0.032)
   const evidenceMat = new THREE.Mesh(
-    new THREE.BoxGeometry(6.4, 0.025, 3.6),
-    feltMat
+    new THREE.BoxGeometry(6.4, 0.032, 3.6),
+    [feltEdgeMat, feltEdgeMat, feltMat, feltEdgeMat, feltEdgeMat, feltEdgeMat]
   );
-  evidenceMat.position.y = 0.012;
+  evidenceMat.position.y = 0.016;
   evidenceMat.receiveShadow = true;
   group.add(evidenceMat);
 
-  // Red Investigation Strings connecting brass pins across the board
-  const pinGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.12, 12);
-  const redPinMat = new THREE.MeshStandardMaterial({
+  // Red Investigation Strings connecting brass-tipped pins across the board
+  const pinGeo = new THREE.CylinderGeometry(0.036, 0.014, 0.11, 14);
+  const pinCapGeo = new THREE.SphereGeometry(0.044, 14, 14);
+  const redPinMat = new THREE.MeshPhysicalMaterial({
     color: 0xef4444,
-    roughness: 0.3,
+    roughness: 0.22,
+    clearcoat: 0.85,
   });
   const pinCoords: [number, number][] = [
     [-2.85, -1.55],
@@ -2002,63 +2324,108 @@ export function createDetectiveNoirTableStage(): {
     [2.9, 1.55],
   ];
   for (const [px, pz] of pinCoords) {
-    const pin = new THREE.Mesh(pinGeo, redPinMat);
-    pin.position.set(px, 0.07, pz);
-    group.add(pin);
+    const pinShaft = new THREE.Mesh(pinGeo, brassRimMat);
+    pinShaft.position.set(px, 0.075, pz);
+    group.add(pinShaft);
+
+    const pinHead = new THREE.Mesh(pinCapGeo, redPinMat);
+    pinHead.position.set(px, 0.135, pz);
+    pinHead.castShadow = true;
+    group.add(pinHead);
   }
 
   const stringCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-2.85, 0.06, -1.55),
-    new THREE.Vector3(0, 0.06, -1.62),
-    new THREE.Vector3(2.85, 0.06, -1.55),
-    new THREE.Vector3(2.9, 0.06, 1.55),
+    new THREE.Vector3(-2.85, 0.085, -1.55),
+    new THREE.Vector3(0, 0.085, -1.62),
+    new THREE.Vector3(2.85, 0.085, -1.55),
+    new THREE.Vector3(2.9, 0.085, 1.55),
   ]);
   const redString = new THREE.Mesh(
-    new THREE.TubeGeometry(stringCurve, 32, 0.012, 6, false),
+    new THREE.TubeGeometry(stringCurve, 36, 0.012, 8, false),
     redPinMat
   );
   group.add(redString);
 
-  // 2. Vintage Emerald-Glass Brass Detective Desk Lamp (Upper Left Corner)
+  // 2. Vintage Emerald-Glass Brass Banker's Desk Lamp (Upper Left Corner)
   const lampGroup = new THREE.Group();
   lampGroup.position.set(-3.45, 0.02, -1.75);
   lampGroup.rotation.y = 0.55;
 
   const lampBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 0.42, 0.12, 24),
+    new THREE.CylinderGeometry(0.32, 0.44, 0.11, 32),
     brassRimMat
   );
-  lampBase.position.y = 0.06;
+  lampBase.position.y = 0.055;
+  lampBase.castShadow = true;
   lampGroup.add(lampBase);
 
-  const lampStem = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.055, 1.45, 16),
+  const lampCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.33, 0.024, 10, 28),
     brassRimMat
   );
-  lampStem.position.set(0, 0.78, -0.08);
-  lampStem.rotation.x = 0.14;
+  lampCollar.rotation.x = Math.PI / 2;
+  lampCollar.position.y = 0.11;
+  lampGroup.add(lampCollar);
+
+  // Curved brass gooseneck arm
+  const armCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.1, 0),
+    new THREE.Vector3(0, 0.85, -0.14),
+    new THREE.Vector3(0, 1.48, -0.06),
+    new THREE.Vector3(0, 1.62, 0.18),
+  ]);
+  const lampStem = new THREE.Mesh(
+    new THREE.TubeGeometry(armCurve, 24, 0.044, 12, false),
+    brassRimMat
+  );
+  lampStem.castShadow = true;
   lampGroup.add(lampStem);
 
-  const lampShadeMat = new THREE.MeshStandardMaterial({
+  const lampShadeMat = new THREE.MeshPhysicalMaterial({
     color: 0x059669,
-    roughness: 0.18,
-    metalness: 0.25,
+    roughness: 0.12,
+    metalness: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
     emissive: 0x10b981,
     emissiveIntensity: 0.45,
+    side: THREE.DoubleSide,
   });
   const lampShade = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 0.44, 0.32, 24, 1, false),
+    new THREE.CylinderGeometry(0.18, 0.46, 0.34, 28, 1, true),
     lampShadeMat
   );
-  lampShade.position.set(0, 1.48, 0.16);
-  lampShade.rotation.x = 0.42;
+  lampShade.position.set(0, 1.48, 0.2);
+  lampShade.rotation.x = 0.38;
+  lampShade.castShadow = true;
   lampGroup.add(lampShade);
+
+  // Brass finial & warm glowing inner bulb inside emerald shade
+  const shadeCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.185, 0.08, 20),
+    brassRimMat
+  );
+  shadeCap.position.set(0, 1.66, 0.13);
+  shadeCap.rotation.x = 0.38;
+  lampGroup.add(shadeCap);
+
+  const warmBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 14, 14),
+    new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      emissive: 0xfde68a,
+      emissiveIntensity: 1.8,
+      roughness: 0.1,
+    })
+  );
+  warmBulb.position.set(0, 1.44, 0.21);
+  lampGroup.add(warmBulb);
 
   group.add(lampGroup);
 
   const lampLight = new THREE.SpotLight(
     0xffe4b5,
-    2.4,
+    2.6,
     15,
     Math.PI * 0.34,
     0.45,
@@ -2082,22 +2449,15 @@ export function createDetectiveNoirTableStage(): {
     0x38bdf8,
     0.95
   );
-  tableMagnifier.position.set(-3.2, 0.04, 1.45);
+  tableMagnifier.position.set(-3.2, 0.02, 1.45);
   tableMagnifier.rotation.y = 0.65;
   group.add(tableMagnifier);
 
-  // C) 3D Crime Evidence Tag Markers (#1, #2, #3 yellow tents)
-  const markerMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    roughness: 0.35,
-  });
-  [-2.6, 0, 2.6].forEach((mx) => {
-    const tent = new THREE.Mesh(
-      new THREE.ConeGeometry(0.14, 0.22, 4),
-      markerMat
-    );
-    tent.position.set(mx, 0.12, -1.52);
-    tent.rotation.y = Math.PI / 4;
+  // C) 3D Folded Numbered Crime Evidence Tent Markers (#1, #2, #3)
+  [-2.45, 0, 2.45].forEach((mx, idx) => {
+    const tent = createNumberedEvidenceTent(idx + 1);
+    tent.position.set(mx, 0.032, -1.52);
+    tent.rotation.y = idx === 0 ? 0.18 : idx === 2 ? -0.18 : 0;
     group.add(tent);
   });
 

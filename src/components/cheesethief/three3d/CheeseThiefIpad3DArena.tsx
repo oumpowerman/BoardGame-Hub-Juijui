@@ -29,8 +29,10 @@ import {
   createVolumetricBeamCone,
   createWoodenDie,
   createWoodenDiceCup,
+  dampAlpha,
   getDieQuaternionForValue,
   getMouseColorForPlayer,
+  smoothBounce,
 } from './cheeseThiefModels';
 
 export interface CheeseThiefIpad3DArenaProps {
@@ -39,6 +41,7 @@ export interface CheeseThiefIpad3DArenaProps {
   hourSecondsLeft: number;
   debateSecondsLeft: number;
   isLoading: boolean;
+  isPaused?: boolean;
   onStartGame: () => void;
   onOpenShareModal: () => void;
   onGrabCheese: () => void;
@@ -76,6 +79,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
   players,
   debateSecondsLeft,
   isLoading,
+  isPaused = false,
   onStartGame,
   onOpenShareModal,
   onGrabCheese,
@@ -85,6 +89,9 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(
+    null
+  );
   const [seatLabels, setSeatLabels] = useState<ProjectedSeatLabel[]>([]);
   const [hourLabels, setHourLabels] = useState<ProjectedHourLabel[]>([]);
 
@@ -121,12 +128,16 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
       )}`
     : '';
 
-  const callbacksRef = useRef({ onGrabCheese });
-  callbacksRef.current = { onGrabCheese };
+  const callbacksRef = useRef({ onGrabCheese, onWebGLError });
+  callbacksRef.current = { onGrabCheese, onWebGLError };
 
-  // Stable key for rebuilding seat meshes only when roster changes
+  // Stable sorted key so polling order changes never tear down and rebuild WebGL
   const rosterKey = useMemo(
-    () => players.map((p) => p.id).join('|'),
+    () =>
+      [...players]
+        .map((p) => p.id)
+        .sort()
+        .join('|'),
     [players]
   );
 
@@ -143,7 +154,8 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     voteCounts,
     followerIds: room.followerIds || [],
     room,
-    silentHeistStartTime: -1,
+    pendingSilentHeist: false,
+    resetSilentHeist: false,
     prevCheeseStolen: Boolean(room.cheeseStolen),
     orbitDragYaw: 0,
   });
@@ -151,17 +163,18 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
   useEffect(() => {
     const lv = liveRef.current;
     const nowStolen = Boolean(room.cheeseStolen);
-    // Trigger live silent stealth heist on the 3D table right when cheese is grabbed during stolenHour!
+    // Trigger live silent stealth heist on the 3D table right when cheese is grabbed during stolenHour
     if (
       nowStolen &&
       !lv.prevCheeseStolen &&
       room.status === 'night_phases' &&
       currentHour === stolenHour
     ) {
-      lv.silentHeistStartTime = performance.now() * 0.001;
+      lv.pendingSilentHeist = true;
     }
     if (room.status === 'lobby' || room.status === 'role_deal') {
-      lv.silentHeistStartTime = -1;
+      lv.pendingSilentHeist = false;
+      lv.resetSilentHeist = true;
     }
     lv.prevCheeseStolen = nowStolen;
     lv.status = room.status;
@@ -185,6 +198,13 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     voteCounts,
   ]);
 
+  const isPausedRef = useRef(isPaused);
+  isPausedRef.current = isPaused;
+
+  useEffect(() => {
+    bundleRef.current?.setPaused(Boolean(isPaused));
+  }, [isPaused]);
+
   // Allow gentle horizontal finger drag on iPad to rotate the camera around the 3D table
   const dragXRef = useRef<number | null>(null);
 
@@ -199,11 +219,17 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         nightMood: false,
       });
     } catch {
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    bundleRef.current = bundle;
+    if (isPausedRef.current) {
+      bundle.setPaused(true);
+    }
+
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 800, 320);
     const height = Math.max(container.clientHeight || 560, 240);
 
@@ -228,7 +254,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     const motes = createGoldenDustMotes(72, 4.9, 3.2);
     scene.add(motes.points);
 
-    // Volumetric Morning Sunrise Sunbeam Cone (fades in smoothly at Dawn/Voting!)
+    // Volumetric Morning Sunrise Sunbeam Cone (fades in smoothly at Dawn/Voting)
     const sunbeam = createVolumetricBeamCone({
       topRadius: 0.9,
       bottomRadius: 3.1,
@@ -259,7 +285,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     moonLight.position.set(-4.5, 6.2, -4.0);
     scene.add(moonLight);
 
-    // Anonymous Bandit Mouse for the Live Silent Stealth Heist on the table!
+    // Anonymous Bandit Mouse for the Live Silent Stealth Heist on the table
     const stealthBandit = createCuteMouseFigurine({
       bodyColor: '#4B485A',
       isBandit: true,
@@ -283,9 +309,10 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     }
 
     const seatEntities: SeatEntity[] = [];
-    const seatCount = Math.max(players.length, 1);
+    const initialPlayers = liveRef.current.players;
+    const seatCount = Math.max(initialPlayers.length, 1);
 
-    players.forEach((p, idx) => {
+    initialPlayers.forEach((p, idx) => {
       const angle = (idx / seatCount) * Math.PI * 2 - Math.PI / 2;
       const colorHex = getMouseColorForPlayer(p.id, idx);
 
@@ -375,7 +402,13 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         mid.y = 1.95;
 
         const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const tubeGeo = new THREE.TubeGeometry(curve, 24, isHit ? 0.048 : 0.032, 8, false);
+        const tubeGeo = new THREE.TubeGeometry(
+          curve,
+          24,
+          isHit ? 0.048 : 0.032,
+          8,
+          false
+        );
         const tubeMat = new THREE.MeshBasicMaterial({
           color: isHit ? 0xf43f5e : 0xfacc15,
           transparent: true,
@@ -385,7 +418,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
       }
     };
 
-    // Raycaster so the Cheese Thief can tap directly on the 3D golden cheese on the iPad!
+    // Raycaster so the Cheese Thief can tap directly on the 3D golden cheese on the iPad
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
@@ -413,31 +446,38 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
-      onWebGLError?.();
+      callbacksRef.current.onWebGLError?.();
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 240);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 320, 240);
 
     const clock = new THREE.Clock();
+    let elapsed = 0;
+    let silentHeistStartElapsed = -1;
     const bgColor = new THREE.Color(0x1a121b);
     const targetBg = new THREE.Color(0x1a121b);
     const projVec = new THREE.Vector3();
-    let lastLabelSync = 0;
+    const scratchCupPos = new THREE.Vector3();
+    const scratchCamPos = new THREE.Vector3();
+    const scratchDieQuat = new THREE.Quaternion();
+    let lastLabelSync = -1;
+    let lastSeatSig = '';
+    let lastHourSig = '';
 
     const animate = () => {
-      clock.getDelta();
-      const elapsed = clock.getElapsedTime();
-      const nowSec = performance.now() * 0.001;
+      const dt = Math.min(clock.getDelta(), 0.05);
+      elapsed += dt;
       const lv = liveRef.current;
+
+      if (lv.resetSilentHeist) {
+        silentHeistStartElapsed = -1;
+        lv.resetSilentHeist = false;
+      }
+      if (lv.pendingSilentHeist) {
+        silentHeistStartElapsed = elapsed;
+        lv.pendingSilentHeist = false;
+      }
 
       const isNight =
         lv.status === 'night_phases' || lv.status === 'follower_phase';
@@ -454,7 +494,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
       } else {
         targetBg.setHex(0x211510);
       }
-      bgColor.lerp(targetBg, 0.05);
+      bgColor.lerp(targetBg, dampAlpha(3.0, dt));
       (scene.background as THREE.Color).copy(bgColor);
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(bgColor);
@@ -464,17 +504,18 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
       const flicker =
         Math.sin(elapsed * 7.5) * 0.1 + Math.cos(elapsed * 13.2) * 0.05;
       lantern.flameLight.intensity = (isNight ? 2.1 : 1.3) + flicker;
-      lantern.glassMat.emissiveIntensity = (isNight ? 1.8 : 1.15) + flicker * 0.5;
+      lantern.glassMat.emissiveIntensity =
+        (isNight ? 1.8 : 1.15) + flicker * 0.5;
 
       moonLight.intensity = THREE.MathUtils.lerp(
         moonLight.intensity,
         isNight ? 1.05 : 0.18,
-        0.05
+        dampAlpha(3.0, dt)
       );
       sunbeam.material.opacity = THREE.MathUtils.lerp(
         sunbeam.material.opacity,
         isMorning ? 0.25 : 0.0,
-        0.04
+        dampAlpha(2.4, dt)
       );
       sunbeam.mesh.rotation.y = elapsed * 0.12;
 
@@ -488,7 +529,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         peg.glowMat.emissiveIntensity = THREE.MathUtils.lerp(
           peg.glowMat.emissiveIntensity,
           isActive ? 2.1 + Math.sin(elapsed * 5) * 0.5 : isPast ? 0.04 : 0.2,
-          0.12
+          dampAlpha(7.2, dt)
         );
         peg.glowMat.color.setHex(
           isActive ? 0xffdf59 : isPast ? 0x262133 : 0x523c4e
@@ -497,7 +538,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
 
       // 3. Center Cheese & Silent Live Stealth Heist Choreography
       const heistElapsed =
-        lv.silentHeistStartTime > 0 ? nowSec - lv.silentHeistStartTime : -1;
+        silentHeistStartElapsed >= 0 ? elapsed - silentHeistStartElapsed : -1;
       const isPlayingLiveSilentHeist = heistElapsed >= 0 && heistElapsed < 1.9;
 
       if (isPlayingLiveSilentHeist) {
@@ -507,10 +548,12 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
           const tIn = p / 0.42;
           stealthBandit.group.position.set(
             THREE.MathUtils.lerp(-3.4, -0.2, tIn),
-            Math.abs(Math.sin(heistElapsed * 22)) * 0.14,
+            smoothBounce(heistElapsed * 11) * 0.14,
             THREE.MathUtils.lerp(-0.4, 0.15, tIn)
           );
           stealthBandit.group.rotation.y = Math.PI * 0.45;
+          stealthBandit.leftPaw.position.y = 0.46;
+          stealthBandit.rightPaw.position.y = 0.46;
           cheese.visible = true;
           cheese.position.set(0, 0.1, 0);
           stage.crumbsAndPawsGroup.visible = false;
@@ -518,7 +561,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
           const tOut = (p - 0.42) / 0.58;
           const bx = THREE.MathUtils.lerp(-0.2, 4.1, tOut * tOut);
           const bz = THREE.MathUtils.lerp(0.15, 1.35, tOut);
-          const by = Math.abs(Math.sin(heistElapsed * 26)) * 0.2;
+          const by = smoothBounce(heistElapsed * 13) * 0.2;
           stealthBandit.group.position.set(bx, by, bz);
           stealthBandit.group.rotation.y = Math.PI * 0.38;
           stealthBandit.leftPaw.position.y = 0.88;
@@ -530,6 +573,8 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         plateSpot.intensity = 2.2;
       } else {
         stealthBandit.group.visible = false;
+        stealthBandit.leftPaw.position.y = 0.46;
+        stealthBandit.rightPaw.position.y = 0.46;
         const showCheese =
           lv.status === 'lobby' ||
           lv.status === 'role_deal' ||
@@ -574,13 +619,16 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         lv.status === 'voting' ||
         lv.status === 'game_over';
 
+      const poseAlpha = dampAlpha(5.5, dt);
+      const cupAlpha = dampAlpha(7.5, dt);
+      const dieAlpha = dampAlpha(12.0, dt);
+
       for (const entity of seatEntities) {
         const pl = playerMap.get(entity.playerId);
         const hasRolled = (pl?.diceHour || 0) > 0;
         const isAccused =
           isGameOver && lv.accusedPlayerId === entity.playerId;
 
-        // Mouse sleeping vs awake posture
         entity.mouse.awakeEyes.visible = !isNight;
         entity.mouse.sleepyEyes.visible = isNight;
 
@@ -588,36 +636,40 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
           entity.mouse.bodyGroup.rotation.x = THREE.MathUtils.lerp(
             entity.mouse.bodyGroup.rotation.x,
             0.22,
-            0.08
+            poseAlpha
           );
           entity.mouse.headGroup.rotation.x = THREE.MathUtils.lerp(
             entity.mouse.headGroup.rotation.x,
             0.3,
-            0.08
+            poseAlpha
           );
-          entity.mouse.group.position.y = 0;
-          const breath = 1 + Math.sin(elapsed * 1.8 + entity.phaseOffset) * 0.03;
+          entity.mouse.group.position.y = THREE.MathUtils.lerp(
+            entity.mouse.group.position.y,
+            0,
+            poseAlpha
+          );
+          const breath =
+            1 + Math.sin(elapsed * 1.8 + entity.phaseOffset) * 0.03;
           entity.mouse.bodyGroup.scale.set(1, breath, 1);
         } else {
           entity.mouse.bodyGroup.rotation.x = THREE.MathUtils.lerp(
             entity.mouse.bodyGroup.rotation.x,
             0,
-            0.1
+            poseAlpha
           );
           entity.mouse.headGroup.rotation.x = THREE.MathUtils.lerp(
             entity.mouse.headGroup.rotation.x,
             0,
-            0.1
+            poseAlpha
           );
           entity.mouse.bodyGroup.scale.set(1, 1, 1);
           entity.mouse.group.position.y = isAccused
-            ? Math.abs(Math.sin(elapsed * 5.2)) * 0.22
-            : Math.abs(Math.sin(elapsed * 2.2 + entity.phaseOffset)) * 0.04;
+            ? smoothBounce(elapsed * 2.6) * 0.22
+            : smoothBounce(elapsed * 1.1 + entity.phaseOffset * 0.5) * 0.04;
           entity.mouse.headGroup.rotation.y =
             Math.sin(elapsed * 1.5 + entity.phaseOffset) * 0.22;
         }
 
-        // Dice cup sliding animation
         entity.cup.visible = showCups;
         if (showCups) {
           const targetCupPos = hasRolled
@@ -625,28 +677,25 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
             : entity.cupOuterPos;
 
           if (isGameOver && hasRolled) {
-            // Tilt every cup up on game_over to reveal everyone's true die hour!
-            entity.cup.position.lerp(
-              new THREE.Vector3(targetCupPos.x, 0.86, targetCupPos.z),
-              0.12
-            );
+            scratchCupPos.set(targetCupPos.x, 0.86, targetCupPos.z);
+            entity.cup.position.lerp(scratchCupPos, cupAlpha);
             entity.cup.rotation.x = THREE.MathUtils.lerp(
               entity.cup.rotation.x,
               -0.65,
-              0.12
+              cupAlpha
             );
             entity.die.visible = true;
             entity.die.position.set(targetCupPos.x, 0.18, targetCupPos.z);
-            entity.die.quaternion.slerp(
-              getDieQuaternionForValue(pl?.diceHour || 1, entity.angle),
-              0.2
+            scratchDieQuat.copy(
+              getDieQuaternionForValue(pl?.diceHour || 1, entity.angle)
             );
+            entity.die.quaternion.slerp(scratchDieQuat, dieAlpha);
           } else {
-            entity.cup.position.lerp(targetCupPos, 0.12);
+            entity.cup.position.lerp(targetCupPos, cupAlpha);
             entity.cup.rotation.x = THREE.MathUtils.lerp(
               entity.cup.rotation.x,
               0,
-              0.15
+              cupAlpha
             );
             entity.die.visible = false;
           }
@@ -670,34 +719,37 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         voteArcsGroup.visible = false;
       }
 
-      // 6. Smooth Cinematic Orbit Camera (slightly tilted down for iPad tabletop viewing)
+      // 6. Smooth Cinematic Orbit Camera (frame-rate independent damping)
       const camYaw = lv.orbitDragYaw + Math.sin(elapsed * 0.18) * 0.14;
       const camRadius = isNight ? 6.45 : 6.95;
       const camHeight = isNight ? 5.25 : 5.65;
-      camera.position.lerp(
-        new THREE.Vector3(
-          Math.sin(camYaw) * camRadius,
-          camHeight,
-          Math.cos(camYaw) * camRadius
-        ),
-        0.05
+      scratchCamPos.set(
+        Math.sin(camYaw) * camRadius,
+        camHeight,
+        Math.cos(camYaw) * camRadius
       );
+      camera.position.lerp(scratchCamPos, dampAlpha(3.2, dt));
       camera.lookAt(0, 0.1, 0.35);
 
       renderer.render(scene, camera);
 
-      // 7. Throttled DOM projection for player seat cards & 1..6 AM clock tags
-      const nowMs = performance.now();
-      if (nowMs - lastLabelSync > 75) {
-        lastLabelSync = nowMs;
+      // 7. Throttled + Diffed DOM projection for player seat cards & 1..6 AM clock tags
+      if (lastLabelSync < 0 || elapsed - lastLabelSync > 0.085) {
+        lastLabelSync = elapsed;
 
         const nextSeats: ProjectedSeatLabel[] = seatEntities.map((entity) => {
           const pl = playerMap.get(entity.playerId);
           projVec
             .set(entity.seatPos.x, 1.35, entity.seatPos.z)
             .project(camera);
-          const xPct = THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * 100, 8, 92);
-          const yPct = THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * 100, 12, 76);
+          const xPct =
+            Math.round(
+              THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * 100, 8, 92) * 10
+            ) / 10;
+          const yPct =
+            Math.round(
+              THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * 100, 12, 76) * 10
+            ) / 10;
 
           const isFollower =
             Boolean(pl?.isFollower) || lv.followerIds.includes(entity.playerId);
@@ -728,14 +780,30 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
                 ? `${roleInfo.emoji} ${roleInfo.titleTh} (ตี ${pl?.diceHour || '?'})`
                 : undefined,
             funTitle:
-              isGameOver && pl ? getPlayerFamilyFunTitle(pl, lv.room) : undefined,
+              isGameOver && pl
+                ? getPlayerFamilyFunTitle(pl, lv.room)
+                : undefined,
             isAccused: isGameOver && lv.accusedPlayerId === entity.playerId,
             xPct,
             yPct,
             visible: projVec.z < 1,
           };
         });
-        setSeatLabels(nextSeats);
+
+        const nextSeatSig = nextSeats
+          .map(
+            (s) =>
+              `${s.id}:${s.xPct},${s.yPct}:${s.visible ? 1 : 0}:${s.score}:${
+                s.roundPts
+              }:${s.votesOnMe}:${s.statusText}:${s.roleBadge || ''}:${
+                s.isAccused ? 1 : 0
+              }`
+          )
+          .join('|');
+        if (nextSeatSig !== lastSeatSig) {
+          lastSeatSig = nextSeatSig;
+          setSeatLabels(nextSeats);
+        }
 
         const nextHours: ProjectedHourLabel[] = clockPegs.pegs.map((peg) => {
           projVec
@@ -743,13 +811,25 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
             .project(camera);
           return {
             hour: peg.hour,
-            xPct: (projVec.x * 0.5 + 0.5) * 100,
-            yPct: (-projVec.y * 0.5 + 0.5) * 100,
+            xPct: Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10,
+            yPct: Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10,
             active: lv.status === 'night_phases' && lv.currentHour === peg.hour,
             visible: projVec.z < 1,
           };
         });
-        setHourLabels(nextHours);
+
+        const nextHourSig = nextHours
+          .map(
+            (h) =>
+              `${h.hour}:${h.xPct},${h.yPct}:${h.active ? 1 : 0}:${
+                h.visible ? 1 : 0
+              }`
+          )
+          .join('|');
+        if (nextHourSig !== lastHourSig) {
+          lastHourSig = nextHourSig;
+          setHourLabels(nextHours);
+        }
       }
 
       scheduleNextFrame(animate);
@@ -758,7 +838,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener(
         'pointerup',
         handleCanvasPointerUp
@@ -767,9 +847,10 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         'webglcontextlost',
         handleContextLost
       );
+      bundleRef.current = null;
       dispose();
     };
-  }, [rosterKey, onWebGLError]);
+  }, [rosterKey]);
 
   return (
     <div

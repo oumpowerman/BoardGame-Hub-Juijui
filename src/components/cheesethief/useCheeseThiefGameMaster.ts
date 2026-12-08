@@ -123,6 +123,11 @@ export function useCheeseThiefGameMaster({
 
   const openingSpokenKeyRef = useRef<string>('');
   const wakeSpokenKeyRef = useRef<string>('');
+  const gameOverFanfareKeyRef = useRef<string>('');
+  const playersRef = useRef<FirestorePlayer[]>(players);
+  playersRef.current = players;
+  const pausedRef = useRef<boolean>(isNightPaused);
+  pausedRef.current = isNightPaused;
   const timersRef = useRef<{
     openingTimer?: number;
     interval?: number;
@@ -172,12 +177,14 @@ export function useCheeseThiefGameMaster({
     const roundNumber = activeRoom.ctRoundNumber || 1;
     const hourKey = `${activeRoom.id}_r${roundNumber}_h${currentHour}`;
 
-    const myPlayer = players.find((p) => p.id === currentUid);
-    const isMyWakeHour = Boolean(
-      myPlayer &&
-        (myPlayer.diceHour === currentHour ||
-          myPlayer.secondaryDiceHour === currentHour)
-    );
+    const isMyWakeNow = () => {
+      const myPlayer = playersRef.current.find((p) => p.id === currentUid);
+      return Boolean(
+        myPlayer &&
+          (myPlayer.diceHour === currentHour ||
+            myPlayer.secondaryDiceHour === currentHour)
+      );
+    };
 
     if (timersRef.current.interval) {
       window.clearInterval(timersRef.current.interval);
@@ -193,7 +200,7 @@ export function useCheeseThiefGameMaster({
 
       const interval = window.setInterval(() => {
         setHourSecondsLeft((prev) => {
-          if (activeRoom.cheeseNightPaused) {
+          if (pausedRef.current) {
             return prev;
           }
 
@@ -208,7 +215,7 @@ export function useCheeseThiefGameMaster({
           ) {
             if (isSpeakerDevice && audio.isVoiceEnabled) {
               thaiGameMaster.speakHourSleep(currentHour);
-            } else if (!isSpeakerDevice && isMyWakeHour && audio.isSfxEnabled) {
+            } else if (!isSpeakerDevice && isMyWakeNow() && audio.isSfxEnabled) {
               tableAudio.playSleepChime();
             }
           }
@@ -254,7 +261,7 @@ export function useCheeseThiefGameMaster({
           } else if (
             !isSpeakerDevice &&
             !paused &&
-            isMyWakeHour &&
+            isMyWakeNow() &&
             audio.isSfxEnabled
           ) {
             tableAudio.playWakeChime(1);
@@ -270,7 +277,7 @@ export function useCheeseThiefGameMaster({
         } else if (
           !isSpeakerDevice &&
           !paused &&
-          isMyWakeHour &&
+          isMyWakeNow() &&
           audio.isSfxEnabled
         ) {
           tableAudio.playWakeChime(currentHour);
@@ -304,7 +311,6 @@ export function useCheeseThiefGameMaster({
     audio.isVoiceEnabled,
     audio.isSfxEnabled,
     isIpadBoardView,
-    players,
   ]);
 
   // Non-speaker morning gong chime when entering voting phase
@@ -330,31 +336,42 @@ export function useCheeseThiefGameMaster({
     return () => window.clearInterval(timer);
   }, [activeRoom?.status]);
 
-  // Game Over Fanfare & Confetti
+  // Game Over Fanfare & Confetti (once per round)
   useEffect(() => {
-    if (activeRoom?.status === 'game_over') {
-      const myPlayer = players.find((p) => p.id === currentUid);
-      const isWinner =
-        (activeRoom.winnerTeam === 'fall_mouse' &&
-          myPlayer?.role === 'fall_mouse') ||
-        (activeRoom.winnerTeam === 'mice' &&
-          myPlayer?.role === 'sleepy_mouse' &&
-          !myPlayer?.isFollower) ||
-        (activeRoom.winnerTeam === 'thief' &&
-          (myPlayer?.role === 'cheese_thief' || myPlayer?.isFollower === true));
-      if (audio.isSfxEnabled) {
-        tableAudio.playDramaticReveal(Boolean(isWinner));
-      }
+    if (activeRoom?.status !== 'game_over') {
+      gameOverFanfareKeyRef.current = '';
+      return;
+    }
+    const fanfareKey = `${activeRoom.id}_r${activeRoom.ctRoundNumber || 1}`;
+    if (gameOverFanfareKeyRef.current === fanfareKey) return;
+    gameOverFanfareKeyRef.current = fanfareKey;
+
+    const myPlayer = playersRef.current.find((p) => p.id === currentUid);
+    const isWinner =
+      (activeRoom.winnerTeam === 'fall_mouse' &&
+        myPlayer?.role === 'fall_mouse') ||
+      (activeRoom.winnerTeam === 'mice' &&
+        myPlayer?.role === 'sleepy_mouse' &&
+        !myPlayer?.isFollower) ||
+      (activeRoom.winnerTeam === 'thief' &&
+        (myPlayer?.role === 'cheese_thief' || myPlayer?.isFollower === true));
+    if (audio.isSfxEnabled) {
+      tableAudio.playDramaticReveal(Boolean(isWinner));
+    }
+    try {
       confetti({
         particleCount: 90,
         spread: 65,
         origin: { y: 0.6 },
       });
+    } catch {
+      // Ignore in headless environments
     }
   }, [
+    activeRoom?.id,
     activeRoom?.status,
+    activeRoom?.ctRoundNumber,
     activeRoom?.winnerTeam,
-    players,
     currentUid,
     audio.isSfxEnabled,
   ]);

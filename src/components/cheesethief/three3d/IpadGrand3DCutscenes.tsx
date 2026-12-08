@@ -14,7 +14,9 @@ import {
   createTabletopOilLantern,
   createTabletopStage,
   createVolumetricBeamCone,
+  dampAlpha,
   getMouseColorForPlayer,
+  smoothBounce,
 } from './cheeseThiefModels';
 
 export type IpadGrandCutsceneMode =
@@ -61,11 +63,30 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
       Boolean(room.followerIds?.includes(accusedPlayer?.id || ''))
   );
 
+  // Snapshot reactive room/players in a ref so background polling never restarts the cutscene
+  const liveSnapshotRef = useRef({
+    players,
+    accusedPlayer,
+    accusedIdx,
+  });
+  liveSnapshotRef.current = {
+    players,
+    accusedPlayer,
+    accusedIdx,
+  };
+
   useEffect(() => {
     if (!mode) return;
     const container = mountRef.current;
     if (!container) return;
 
+    setProgressPct(0);
+    setStageStep(mode === 'verdict_spotlight' ? 3 : 0);
+
+    const snapshot = liveSnapshotRef.current;
+    const initialPlayers = snapshot.players;
+    const initialAccused = snapshot.accusedPlayer;
+    const initialAccusedIdx = snapshot.accusedIdx;
     const durationSec = DURATION_BY_MODE[mode];
 
     let bundle: ReturnType<typeof createBoardgameRenderer>;
@@ -84,7 +105,8 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
       return;
     }
 
-    const { renderer, scene, scheduleNextFrame, dispose } = bundle;
+    const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
+      bundle;
     const width = Math.max(container.clientWidth || 960, 320);
     const height = Math.max(container.clientHeight || 600, 240);
 
@@ -133,11 +155,11 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
     // Nightfall sleeping circle mice
     const nightMice: ReturnType<typeof createCuteMouseFigurine>[] = [];
     if (mode === 'nightfall') {
-      const count = Math.min(Math.max(players.length, 4), 8);
+      const count = Math.min(Math.max(initialPlayers.length, 4), 8);
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 - Math.PI / 2;
         const m = createCuteMouseFigurine({
-          bodyColor: getMouseColorForPlayer(players[i]?.id || `m${i}`, i),
+          bodyColor: getMouseColorForPlayer(initialPlayers[i]?.id || `m${i}`, i),
           sleeping: false,
           scale: 0.9,
         });
@@ -224,11 +246,11 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
       verdictPedestal.add(brassTrim);
 
       const colorHex = getMouseColorForPlayer(
-        accusedPlayer?.id || 'accused',
-        accusedIdx
+        initialAccused?.id || 'accused',
+        initialAccusedIdx
       );
 
-      // Mystery silhouette figurine (first 2.2s countdown)
+      // Mystery silhouette figurine (first 2.1s countdown)
       verdictMouseMystery = createCuteMouseFigurine({
         bodyColor: colorHex,
         isBandit: false,
@@ -238,9 +260,9 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
       verdictMouseMystery.group.position.y = 0.28;
       verdictPedestal.add(verdictMouseMystery.group);
 
-      // Revealed true role figurine (flips in at t >= 2.2s!)
-      const isActualThief = accusedPlayer?.role === 'cheese_thief';
-      const isActualFall = accusedPlayer?.role === 'fall_mouse';
+      // Revealed true role figurine (flips in at t >= 2.1s)
+      const isActualThief = initialAccused?.role === 'cheese_thief';
+      const isActualFall = initialAccused?.role === 'fall_mouse';
       verdictMouseRevealed = createCuteMouseFigurine({
         bodyColor: colorHex,
         isBandit: isActualThief,
@@ -272,22 +294,14 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 240);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-    resizeObserver.observe(container);
+    const detachResize = attachResizeObserver(camera, 320, 240);
 
-    const startTime = performance.now() * 0.001;
-    let lastTime = startTime;
+    const clock = new THREE.Clock();
+    let t = 0;
     let finished = false;
     let crumbsBurst = false;
     let confettiFired = false;
-    let lastUiTick = 0;
+    let lastUiTick = -1;
 
     const currentLookAt = new THREE.Vector3(
       0,
@@ -296,12 +310,12 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
     );
     const targetCam = new THREE.Vector3();
     const targetLook = new THREE.Vector3();
+    const dawnBgTarget = new THREE.Color(0x362015);
+    const currentBg = (scene.background as THREE.Color).clone();
 
     const animate = () => {
-      const now = performance.now() * 0.001;
-      const dt = Math.min(now - lastTime, 0.05);
-      lastTime = now;
-      const t = now - startTime;
+      const dt = Math.min(clock.getDelta(), 0.05);
+      t += dt;
 
       if (t >= durationSec && !finished) {
         finished = true;
@@ -309,12 +323,12 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
         return;
       }
 
+      const camAlpha = dampAlpha(5.4, dt);
       motes.update(t, mode !== 'grand_dawn_heist');
       lantern.flameLight.intensity = 1.6 + Math.sin(t * 9) * 0.2;
 
       if (mode === 'nightfall') {
         const p = THREE.MathUtils.clamp(t / durationSec, 0, 1);
-        // Dim lights smoothly & light up clock pegs sequentially 1..6
         lantern.flameLight.intensity = THREE.MathUtils.lerp(2.4, 1.3, p);
         heroSpot.intensity = THREE.MathUtils.lerp(2.6, 1.45, p);
 
@@ -324,7 +338,6 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
           peg.glowMat.color.setHex(peg.hour <= litHour ? 0xffdf59 : 0x302642);
         }
 
-        // Mice curl down into sleep
         for (const m of nightMice) {
           const sleepBlend = THREE.MathUtils.smoothstep(p, 0.2, 0.85);
           m.bodyGroup.rotation.x = sleepBlend * 0.25;
@@ -341,13 +354,12 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
         );
         targetLook.set(0, 0.3, 0);
       } else if (mode === 'grand_dawn_heist' && dawnBandit) {
-        // Widescreen cinematic heist + sunrise rays
         if (t < 1.25) {
           const p = THREE.MathUtils.smoothstep(t, 0, 1.15);
           dawnBandit.group.position.x = THREE.MathUtils.lerp(-3.1, -0.82, p);
           dawnBandit.group.position.z = THREE.MathUtils.lerp(-0.45, 0.1, p);
           dawnBandit.group.position.y =
-            Math.abs(Math.sin(t * 14)) * 0.12 * (1 - p * 0.4);
+            smoothBounce(t * 7) * 0.12 * (1 - p * 0.4);
           dawnBandit.headGroup.rotation.y = Math.sin(t * 9.5) * 0.58;
           cheese.position.set(0, 0.1 + Math.sin(t * 3.5) * 0.02, 0);
           sunbeam.material.opacity = THREE.MathUtils.lerp(0.0, 0.08, p);
@@ -378,8 +390,16 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
             p
           );
           dawnBandit.headGroup.rotation.y = 0;
-          dawnBandit.leftPaw.position.y = THREE.MathUtils.lerp(0.46, 0.94, Math.min(1, p * 2));
-          dawnBandit.rightPaw.position.y = THREE.MathUtils.lerp(0.46, 0.94, Math.min(1, p * 2));
+          dawnBandit.leftPaw.position.y = THREE.MathUtils.lerp(
+            0.46,
+            0.94,
+            Math.min(1, p * 2)
+          );
+          dawnBandit.rightPaw.position.y = THREE.MathUtils.lerp(
+            0.46,
+            0.94,
+            Math.min(1, p * 2)
+          );
 
           const lift = THREE.MathUtils.smoothstep(p, 0.15, 0.72);
           cheese.position.set(
@@ -405,7 +425,7 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
           const runEase = Math.pow(p, 1.35);
           dawnBandit.group.position.x = THREE.MathUtils.lerp(0, 4.9, runEase);
           dawnBandit.group.position.z = THREE.MathUtils.lerp(0.05, 1.5, runEase);
-          dawnBandit.group.position.y = Math.abs(Math.sin(t * 24)) * 0.2;
+          dawnBandit.group.position.y = smoothBounce(t * 12) * 0.2;
           dawnBandit.group.rotation.y = Math.PI * 0.42;
           cheese.position.set(
             dawnBandit.group.position.x,
@@ -413,9 +433,12 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
             dawnBandit.group.position.z
           );
 
-          // Morning sunrise breaks warmly across the wooden table!
           sunbeam.material.opacity = THREE.MathUtils.lerp(0.08, 0.34, p);
-          (scene.background as THREE.Color).lerp(new THREE.Color(0x362015), 0.04);
+          currentBg.lerp(dawnBgTarget, dampAlpha(2.4, dt));
+          (scene.background as THREE.Color).copy(currentBg);
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.copy(currentBg);
+          }
 
           targetCam.set(
             THREE.MathUtils.lerp(0.45, 0.9, p),
@@ -450,7 +473,6 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
       ) {
         const revealed = t >= 2.1;
         if (!revealed) {
-          // 3-2-1 Dramatic turntable buildup
           const p = t / 2.1;
           verdictPedestal.rotation.y = t * (2.2 + p * 4.5);
           sunbeam.material.color.setHex(
@@ -464,7 +486,6 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
           );
           targetLook.set(0, 1.05, 0);
         } else {
-          // Dramatic Unmasking & Celebration!
           verdictMouseMystery.group.visible = false;
           verdictMouseRevealed.group.visible = true;
           if (verdictCheeseTrophy) {
@@ -472,17 +493,18 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
             verdictCheeseTrophy.rotation.y = t * 2.2;
           }
           const rt = t - 2.1;
-          const jump = Math.max(0, Math.sin(Math.min(1, rt * 2.6) * Math.PI)) * 0.45;
+          const jump =
+            Math.max(0, Math.sin(Math.min(1, rt * 2.6) * Math.PI)) * 0.45;
           verdictMouseRevealed.group.position.y = 0.28 + jump;
           verdictMouseRevealed.leftPaw.position.y = 0.85;
           verdictMouseRevealed.rightPaw.position.y = 0.85;
           verdictPedestal.rotation.y = THREE.MathUtils.lerp(
             verdictPedestal.rotation.y,
             Math.round(verdictPedestal.rotation.y / (Math.PI * 2)) * Math.PI * 2,
-            0.1
+            dampAlpha(6.0, dt)
           );
           sunbeam.material.color.setHex(
-            accusedPlayer?.role === 'cheese_thief' ? 0xf43f5e : 0x34d399
+            initialAccused?.role === 'cheese_thief' ? 0xf43f5e : 0x34d399
           );
           sunbeam.material.opacity = 0.34;
           heroSpot.intensity = 3.2;
@@ -506,14 +528,14 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
         }
       }
 
-      camera.position.lerp(targetCam, 0.09);
-      currentLookAt.lerp(targetLook, 0.09);
+      camera.position.lerp(targetCam, camAlpha);
+      currentLookAt.lerp(targetLook, camAlpha);
       camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
 
-      if (now - lastUiTick > 0.06) {
-        lastUiTick = now;
+      if (t - lastUiTick > 0.06) {
+        lastUiTick = t;
         setProgressPct(Math.min(100, (t / durationSec) * 100));
         if (mode === 'verdict_spotlight') {
           setStageStep(t < 0.7 ? 3 : t < 1.4 ? 2 : t < 2.1 ? 1 : 0);
@@ -530,14 +552,14 @@ export const IpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = ({
     scheduleNextFrame(animate);
 
     return () => {
-      resizeObserver.disconnect();
+      detachResize();
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost
       );
       dispose();
     };
-  }, [mode, accusedPlayer?.id, accusedPlayer?.role, accusedIdx, players]);
+  }, [mode]);
 
   if (!mode) return null;
 

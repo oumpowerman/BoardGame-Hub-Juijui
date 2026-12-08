@@ -337,7 +337,7 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 select-none"
+        className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 sm:p-6 select-none"
       >
         <motion.div
           initial={{ scale: 0.9, y: 20 }}

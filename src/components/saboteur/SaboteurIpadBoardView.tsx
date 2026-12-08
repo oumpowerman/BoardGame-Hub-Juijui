@@ -169,7 +169,9 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
           scale: isTurn ? 1.04 : 1,
         }}
         transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-        className={`relative px-3 py-2 rounded-2xl border backdrop-blur-md flex items-center gap-2.5 min-w-[165px] max-w-[240px] ${
+        className={`relative px-3 py-2 rounded-2xl border ${
+          is3DMineMode ? '' : 'backdrop-blur-md'
+        } flex items-center gap-2.5 min-w-[165px] max-w-[240px] ${
           isTurn
             ? 'bg-amber-500/25 border-2 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]'
             : 'bg-stone-900/85 border-stone-800/90'
@@ -272,7 +274,9 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="h-12 shrink-0 px-3 sm:px-4 border-b border-amber-900/40 bg-[#17120f]/90 backdrop-blur-md flex items-center justify-between gap-2 z-20"
+            className={`h-12 shrink-0 px-3 sm:px-4 border-b border-amber-900/40 ${
+              is3DMineMode ? 'bg-[#17120f]/95' : 'bg-[#17120f]/90 backdrop-blur-md'
+            } flex items-center justify-between gap-2 z-20`}
           >
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/40 shrink-0">
@@ -411,7 +415,9 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             <button
               type="button"
               onClick={() => setIsHudCollapsed(false)}
-              className="h-9 px-3 rounded-full bg-stone-900/90 hover:bg-stone-800 border border-amber-500/50 text-amber-300 text-xs font-black flex items-center gap-1.5 shadow-lg backdrop-blur-md cursor-pointer"
+              className={`h-9 px-3 rounded-full bg-stone-900/95 hover:bg-stone-800 border border-amber-500/50 text-amber-300 text-xs font-black flex items-center gap-1.5 shadow-lg ${
+                is3DMineMode ? '' : 'backdrop-blur-md'
+              } cursor-pointer`}
             >
               <ChevronDown className="w-3.5 h-3.5" />
               แสดง HUD · รอบ {currentRound}/{totalRounds} · กองจั่ว {deckCount}
@@ -530,6 +536,7 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
               board={board}
               highlightCoord={room.sabLastEvent?.highlightCoord}
               lastEventKind={room.sabLastEvent?.type}
+              isPaused={inspectModalState.isOpen}
               onInspectTileOrProp={(payload) =>
                 setInspectModalState({
                   isOpen: true,

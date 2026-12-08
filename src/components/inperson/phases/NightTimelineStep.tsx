@@ -34,6 +34,7 @@ interface NightTimelineStepProps {
   coAwakeWithMeNow: FirestorePlayer[];
   hourSecondsLeft: number;
   is3DEnabled?: boolean;
+  is3DCutsceneOpen?: boolean;
   onWebGLFallback?: () => void;
   onGrabCheese: () => void;
   onPeekPlayerCup: (targetPlayerId: string) => void;
@@ -55,6 +56,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
   coAwakeWithMeNow,
   hourSecondsLeft,
   is3DEnabled = false,
+  is3DCutsceneOpen = false,
   onWebGLFallback,
   onGrabCheese,
   onPeekPlayerCup,
@@ -92,7 +94,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
 
   return (
     <motion.div
-      key={`phase-night-${currentHour}`}
+      key="phase-night"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -12 }}
@@ -202,6 +204,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
           coAwakeWithMeNow={coAwakeWithMeNow}
           peekedTargetId={myPlayer?.peekedTargetId}
           peekedDiceValue={myPlayer?.peekedDiceValue}
+          isPaused={is3DCutsceneOpen}
           onGrabCheese={onGrabCheese}
           onPeekPlayerCup={onPeekPlayerCup}
           onWebGLError={onWebGLFallback}

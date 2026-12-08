@@ -382,6 +382,7 @@ export const CheeseThiefCentralBoard: React.FC<
           onOpenScoreModal={onOpenScoreModal}
           onForceAdvancePhase={onForceAdvancePhase}
           onWebGLError={handleWebGLFallback}
+          isPaused={is3DEnabled && Boolean(activeCutscene)}
         />
       ) : (
         <CheeseThiefCircularArena

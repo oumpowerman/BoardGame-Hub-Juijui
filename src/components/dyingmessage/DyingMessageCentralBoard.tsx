@@ -217,7 +217,9 @@ export const DyingMessageCentralBoard: React.FC<
       <motion.div
         key={p.id}
         layout
-        className={`relative px-3 py-2 rounded-2xl border backdrop-blur-md flex items-center gap-2.5 min-w-[165px] max-w-[245px] ${
+        className={`relative px-3 py-2 rounded-2xl border ${
+          is3DTableMode ? '' : 'backdrop-blur-md'
+        } flex items-center gap-2.5 min-w-[165px] max-w-[245px] ${
           isRevealedKiller
             ? 'bg-rose-950/90 border-2 border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.45)]'
             : !isAlive
@@ -310,7 +312,9 @@ export const DyingMessageCentralBoard: React.FC<
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="h-12 shrink-0 px-3 sm:px-4 border-b border-sky-500/30 bg-[#111726]/90 backdrop-blur-md flex items-center justify-between gap-2 z-20"
+            className={`h-12 shrink-0 px-3 sm:px-4 border-b border-sky-500/30 ${
+              is3DTableMode ? 'bg-[#111726]/95' : 'bg-[#111726]/90 backdrop-blur-md'
+            } flex items-center justify-between gap-2 z-20`}
           >
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 shrink-0">
@@ -430,7 +434,9 @@ export const DyingMessageCentralBoard: React.FC<
             <button
               type="button"
               onClick={() => setIsHudCollapsed(false)}
-              className="h-9 px-3.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-black flex items-center gap-1.5 shadow-lg backdrop-blur-md cursor-pointer"
+              className={`h-9 px-3.5 rounded-full bg-slate-900/95 hover:bg-slate-800 border border-amber-400/60 text-amber-300 text-xs font-black flex items-center gap-1.5 shadow-lg ${
+                is3DTableMode ? '' : 'backdrop-blur-md'
+              } cursor-pointer`}
             >
               <ChevronDown className="w-3.5 h-3.5" />
               แสดง HUD · คืนที่ {roundNumber} · {formatTime(debateSecondsLeft)}
@@ -475,6 +481,7 @@ export const DyingMessageCentralBoard: React.FC<
                 displayedEvidenceRounds={displayedEvidenceRounds}
                 cardTags={cardTags}
                 isGameOver={isGameOver}
+                isPaused={Boolean(inspectedCardId)}
                 onInspectCard={(cid, rNum) => {
                   setInspectedCardId(cid);
                   setInspectedRoundNumber(rNum);

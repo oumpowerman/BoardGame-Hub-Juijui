@@ -20,18 +20,50 @@ export function getMouseColorForPlayer(playerId: string, index: number): string 
   return MOUSE_FIGURINE_PALETTE[hash % MOUSE_FIGURINE_PALETTE.length];
 }
 
-export function isSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
-  try {
-    const gl = renderer.getContext();
-    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!debugInfo) return false;
-    const rendererStr = String(
-      gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || ''
-    );
-    return /SwiftShader|llvmpipe|Software|Mesa OffScreen/i.test(rendererStr);
-  } catch {
+let cachedSoftwareGl: boolean | null = null;
+
+export function detectSoftwareWebGL(): boolean {
+  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
+  if (typeof document === 'undefined') {
+    cachedSoftwareGl = false;
     return false;
   }
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl =
+      (probeCanvas.getContext('webgl2') as WebGL2RenderingContext | null) ||
+      (probeCanvas.getContext('webgl') as WebGLRenderingContext | null);
+    if (!gl) {
+      cachedSoftwareGl = true;
+      return true;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedSoftwareGl =
+      /SwiftShader|llvmpipe|softpipe|Software|Basic Render|Mesa OffScreen/i.test(
+        gpu
+      );
+    return cachedSoftwareGl;
+  } catch {
+    cachedSoftwareGl = false;
+    return false;
+  }
+}
+
+export function isSoftwareWebGL(_renderer?: THREE.WebGLRenderer): boolean {
+  return detectSoftwareWebGL();
+}
+
+/** Frame-rate independent exponential smoothing alpha for Vector3.lerp / Quaternion.slerp */
+export function dampAlpha(lambda: number, dt: number): number {
+  return 1 - Math.exp(-lambda * Math.max(0, Math.min(dt, 0.1)));
+}
+
+/** Smooth non-cusp bounce curve in [0, 1] (zero velocity at ground contact) */
+export function smoothBounce(phase: number): number {
+  return (1 - Math.cos(phase * 2)) * 0.5;
 }
 
 export interface SafeRendererBundle {
@@ -40,6 +72,13 @@ export interface SafeRendererBundle {
   envTarget: THREE.WebGLRenderTarget;
   isSoftGl: boolean;
   scheduleNextFrame: (loop: () => void) => void;
+  setPaused: (paused: boolean) => void;
+  attachResizeObserver: (
+    camera: THREE.PerspectiveCamera,
+    minWidth: number,
+    minHeight: number,
+    onDidResize?: () => void
+  ) => () => void;
   cancelLoop: () => void;
   dispose: () => void;
 }
@@ -50,13 +89,13 @@ export function createBoardgameRenderer(
 ): SafeRendererBundle {
   const width = Math.max(container.clientWidth || 320, 160);
   const height = Math.max(container.clientHeight || 280, 160);
+  const isSoftGl = detectSoftwareWebGL();
 
   const renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !isSoftGl,
     alpha: false,
     powerPreference: 'high-performance',
   });
-  const isSoftGl = isSoftwareWebGL(renderer);
 
   renderer.setSize(width, height, false);
   renderer.setPixelRatio(
@@ -131,13 +170,53 @@ export function createBoardgameRenderer(
   let rafId = 0;
   let softTimerId = 0;
   let disposed = false;
+  let paused = false;
+  let scheduledLoop: (() => void) | null = null;
+  let pendingWhilePaused = false;
+
+  const afterDraw = (cb: () => void) => {
+    if (disposed || paused) return;
+    try {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (typeof gl.fenceSync === 'function') {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (disposed || paused) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
+          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) {
+            softTimerId = window.setTimeout(poll, 5);
+          } else {
+            if (sync) gl.deleteSync(sync);
+            softTimerId = window.setTimeout(() => {
+              if (!disposed && !paused) cb();
+            }, 80);
+          }
+        };
+        softTimerId = window.setTimeout(poll, 5);
+        return;
+      }
+    } catch {
+      // Fallback for WebGL1 contexts
+    }
+    softTimerId = window.setTimeout(() => {
+      if (!disposed && !paused) rafId = window.requestAnimationFrame(cb);
+    }, 80);
+  };
 
   const scheduleNextFrame = (loop: () => void) => {
     if (disposed) return;
+    scheduledLoop = loop;
+    if (paused) {
+      pendingWhilePaused = true;
+      return;
+    }
+    pendingWhilePaused = false;
     if (isSoftGl) {
-      softTimerId = window.setTimeout(() => {
-        if (!disposed) rafId = window.requestAnimationFrame(loop);
-      }, 45);
+      afterDraw(loop);
     } else {
       rafId = window.requestAnimationFrame(loop);
     }
@@ -154,9 +233,51 @@ export function createBoardgameRenderer(
     }
   };
 
+  const setPaused = (nextPaused: boolean) => {
+    if (disposed || paused === nextPaused) return;
+    paused = nextPaused;
+    if (paused) {
+      cancelLoop();
+      pendingWhilePaused = Boolean(scheduledLoop);
+    } else if (pendingWhilePaused && scheduledLoop) {
+      const loopToResume = scheduledLoop;
+      pendingWhilePaused = false;
+      scheduleNextFrame(loopToResume);
+    }
+  };
+
+  const attachResizeObserver = (
+    camera: THREE.PerspectiveCamera,
+    minWidth: number,
+    minHeight: number,
+    onDidResize?: () => void
+  ) => {
+    let lastW = Math.max(container.clientWidth || minWidth, minWidth);
+    let lastH = Math.max(container.clientHeight || minHeight, minHeight);
+
+    const observer = new ResizeObserver(() => {
+      if (disposed || !container) return;
+      const w = Math.max(container.clientWidth, minWidth);
+      const h = Math.max(container.clientHeight, minHeight);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      if (!paused) {
+        onDidResize?.();
+        renderer.render(scene, camera);
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  };
+
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    scheduledLoop = null;
     cancelLoop();
     disposeObjectTree(scene);
     envTarget.dispose();
@@ -172,6 +293,8 @@ export function createBoardgameRenderer(
     envTarget,
     isSoftGl,
     scheduleNextFrame,
+    setPaused,
+    attachResizeObserver,
     cancelLoop,
     dispose,
   };
@@ -202,7 +325,11 @@ export function disposeObjectTree(root: THREE.Object3D): void {
     }
   });
 
-  textures.forEach((t) => t.dispose());
+  textures.forEach((t) => {
+    if (!t.userData?.sharedTexture) {
+      t.dispose();
+    }
+  });
   materials.forEach((m) => m.dispose());
   geometries.forEach((g) => g.dispose());
 }
@@ -666,6 +793,9 @@ export function createTabletopStage(): TabletopStageHandle {
     color: 0x8f5d32,
     roughness: 0.65,
     metalness: 0.05,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const inlayRing = new THREE.Mesh(
     new THREE.RingGeometry(1.72, 1.8, 56),
@@ -676,7 +806,7 @@ export function createTabletopStage(): TabletopStageHandle {
   inlayRing.receiveShadow = true;
   group.add(inlayRing);
 
-  // Center cream ceramic cheese plate
+  // Center cream ceramic cheese plate (bottom-to-top LatheGeometry winding so all normals face outward)
   const plateGroup = new THREE.Group();
   const ceramicMat = new THREE.MeshStandardMaterial({
     color: 0xfaf4e8,
@@ -684,16 +814,18 @@ export function createTabletopStage(): TabletopStageHandle {
     metalness: 0.04,
   });
   const platePts = [
-    new THREE.Vector2(0.0, 0.01),
-    new THREE.Vector2(0.95, 0.01),
-    new THREE.Vector2(1.18, 0.1),
-    new THREE.Vector2(1.24, 0.13),
-    new THREE.Vector2(1.21, 0.07),
-    new THREE.Vector2(0.96, 0.0),
-    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.0, 0.012),
+    new THREE.Vector2(0.88, 0.012),
+    new THREE.Vector2(0.96, 0.018),
+    new THREE.Vector2(1.19, 0.075),
+    new THREE.Vector2(1.24, 0.125),
+    new THREE.Vector2(1.2, 0.135),
+    new THREE.Vector2(1.13, 0.105),
+    new THREE.Vector2(0.93, 0.052),
+    new THREE.Vector2(0.0, 0.052),
   ];
   const plateMesh = new THREE.Mesh(
-    new THREE.LatheGeometry(platePts, 40),
+    new THREE.LatheGeometry(platePts, 48),
     ceramicMat
   );
   plateMesh.receiveShadow = true;
@@ -702,7 +834,7 @@ export function createTabletopStage(): TabletopStageHandle {
 
   // Gold plate accent rim
   const goldRim = new THREE.Mesh(
-    new THREE.TorusGeometry(1.21, 0.018, 8, 44),
+    new THREE.TorusGeometry(1.21, 0.018, 10, 48),
     new THREE.MeshStandardMaterial({
       color: 0xdcb152,
       roughness: 0.28,
@@ -710,7 +842,7 @@ export function createTabletopStage(): TabletopStageHandle {
     })
   );
   goldRim.rotation.x = Math.PI / 2;
-  goldRim.position.y = 0.125;
+  goldRim.position.y = 0.132;
   plateGroup.add(goldRim);
 
   group.add(plateGroup);
@@ -722,12 +854,12 @@ export function createTabletopStage(): TabletopStageHandle {
     roughness: 0.55,
   });
   const crumbPositions: Array<[number, number, number, number]> = [
-    [0.24, 0.045, 0.18, 0.055],
-    [-0.31, 0.04, -0.14, 0.048],
-    [0.08, 0.038, -0.26, 0.042],
-    [-0.12, 0.042, 0.34, 0.05],
-    [0.52, 0.03, 0.45, 0.04],
-    [0.95, 0.025, 0.72, 0.038],
+    [0.24, 0.078, 0.18, 0.055],
+    [-0.31, 0.074, -0.14, 0.048],
+    [0.08, 0.072, -0.26, 0.042],
+    [-0.12, 0.076, 0.34, 0.05],
+    [0.52, 0.072, 0.45, 0.04],
+    [1.12, 0.032, 0.88, 0.038],
   ];
   for (const [cx, cy, cz, cr] of crumbPositions) {
     const crumb = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 0), crumbMat);
@@ -1180,19 +1312,25 @@ export function createGoldenDustMotes(
   spriteTex.colorSpace = THREE.SRGBColorSpace;
 
   const positions = new Float32Array(count * 3);
-  const seeds = new Float32Array(count * 3);
+  const baseCoords = new Float32Array(count * 3);
+  const seeds = new Float32Array(count * 2);
 
   for (let i = 0; i < count; i++) {
     const r = Math.sqrt(((i * 37) % 100) / 100) * radius;
     const theta = ((i * 137.5) * Math.PI) / 180;
+    const x = Math.cos(theta) * r;
     const y = 0.25 + (((i * 29) % 100) / 100) * height;
-    positions[i * 3] = Math.cos(theta) * r;
+    const z = Math.sin(theta) * r;
+    positions[i * 3] = x;
     positions[i * 3 + 1] = y;
-    positions[i * 3 + 2] = Math.sin(theta) * r;
+    positions[i * 3 + 2] = z;
 
-    seeds[i * 3] = theta;
-    seeds[i * 3 + 1] = y;
-    seeds[i * 3 + 2] = 0.4 + ((i * 19) % 10) * 0.08;
+    baseCoords[i * 3] = x;
+    baseCoords[i * 3 + 1] = y;
+    baseCoords[i * 3 + 2] = z;
+
+    seeds[i * 2] = theta;
+    seeds[i * 2 + 1] = 0.4 + ((i * 19) % 10) * 0.08;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -1214,16 +1352,16 @@ export function createGoldenDustMotes(
   const update = (elapsed: number, nightMode = false) => {
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < count; i++) {
-      const basePhase = seeds[i * 3];
-      const baseY = seeds[i * 3 + 1];
-      const speed = seeds[i * 3 + 2];
-      const curX = posAttr.getX(i);
-      const curZ = posAttr.getZ(i);
+      const baseX = baseCoords[i * 3];
+      const baseY = baseCoords[i * 3 + 1];
+      const baseZ = baseCoords[i * 3 + 2];
+      const basePhase = seeds[i * 2];
+      const speed = seeds[i * 2 + 1];
       posAttr.setXYZ(
         i,
-        curX + Math.sin(elapsed * speed + basePhase) * 0.0025,
+        baseX + Math.sin(elapsed * speed * 0.65 + basePhase) * 0.26,
         baseY + Math.sin(elapsed * speed * 0.9 + basePhase) * 0.24,
-        curZ + Math.cos(elapsed * speed + basePhase) * 0.0025
+        baseZ + Math.cos(elapsed * speed * 0.65 + basePhase) * 0.26
       );
     }
     posAttr.needsUpdate = true;
