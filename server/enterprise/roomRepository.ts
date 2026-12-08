@@ -1,5 +1,5 @@
 import { getSupabaseAdmin } from './supabaseClient.ts';
-import {
+import type {
   LobbyRoomHeader,
   PaginatedResult,
   RoomFullDocument,

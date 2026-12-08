@@ -1,12 +1,12 @@
 import { hashPinScrypt } from './authGuard.ts';
 import {
-  EnterpriseUserProfile,
+  type EnterpriseUserProfile,
   PRIMARY_SUPER_ADMIN_EMAIL,
   normalizeEmail,
 } from './types.ts';
 import { getCommercialConfig } from './commercialRepository.ts';
 import {
-  InternalSocialUserRecord,
+  type InternalSocialUserRecord,
   checkSupabaseSocialSchemaReady,
   generateFriendCode,
   getSupabaseIfV2Ready,

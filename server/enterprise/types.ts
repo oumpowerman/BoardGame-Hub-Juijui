@@ -1,7 +1,7 @@
 import { PLAYABLE_GAME_SLUGS } from '../../src/config/gameSlugs.ts';
 import {
   DEFAULT_HOW_TO_PLAY_CARDS,
-  HowToPlayMediaCard,
+  type HowToPlayMediaCard,
 } from '../../src/utils/howToPlayMedia.ts';
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';

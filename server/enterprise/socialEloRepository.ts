@@ -1,11 +1,11 @@
-import {
+import type {
   EnterpriseFriendRequest,
   EnterpriseLeaderboardEntry,
   EnterpriseRoomInvite,
   EnterpriseUserProfile,
 } from './types.ts';
 import {
-  InternalSocialUserRecord,
+  type InternalSocialUserRecord,
   generateFriendCode,
   getSupabaseIfV2Ready,
   mapSupabaseSocialRow,

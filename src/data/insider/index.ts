@@ -1,22 +1,22 @@
-import {
+import type {
   InsiderWordCategoryId,
   InsiderWordCategory,
   InsiderWordItem,
-} from './types';
-import { INSIDER_FOOD_WORDS } from './foodWords';
-import { INSIDER_ANIMAL_WORDS } from './animalWords';
-import { INSIDER_PLACE_WORDS } from './placeWords';
-import { INSIDER_OBJECT_WORDS } from './objectWords';
-import { INSIDER_JOB_WORDS } from './jobWords';
-import { INSIDER_POPCULTURE_WORDS } from './popCultureWords';
+} from './types.ts';
+import { INSIDER_FOOD_WORDS } from './foodWords.ts';
+import { INSIDER_ANIMAL_WORDS } from './animalWords.ts';
+import { INSIDER_PLACE_WORDS } from './placeWords.ts';
+import { INSIDER_OBJECT_WORDS } from './objectWords.ts';
+import { INSIDER_JOB_WORDS } from './jobWords.ts';
+import { INSIDER_POPCULTURE_WORDS } from './popCultureWords.ts';
 
-export * from './types';
-export { INSIDER_FOOD_WORDS } from './foodWords';
-export { INSIDER_ANIMAL_WORDS } from './animalWords';
-export { INSIDER_PLACE_WORDS } from './placeWords';
-export { INSIDER_OBJECT_WORDS } from './objectWords';
-export { INSIDER_JOB_WORDS } from './jobWords';
-export { INSIDER_POPCULTURE_WORDS } from './popCultureWords';
+export * from './types.ts';
+export { INSIDER_FOOD_WORDS } from './foodWords.ts';
+export { INSIDER_ANIMAL_WORDS } from './animalWords.ts';
+export { INSIDER_PLACE_WORDS } from './placeWords.ts';
+export { INSIDER_OBJECT_WORDS } from './objectWords.ts';
+export { INSIDER_JOB_WORDS } from './jobWords.ts';
+export { INSIDER_POPCULTURE_WORDS } from './popCultureWords.ts';
 
 export const INSIDER_WORD_CATEGORIES: InsiderWordCategory[] = [
   {

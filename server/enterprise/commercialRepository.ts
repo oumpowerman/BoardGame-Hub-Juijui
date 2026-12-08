@@ -4,20 +4,20 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getSupabaseAdmin } from './supabaseClient.ts';
 import {
-  ActiveSeatHolderItem,
-  ActorContext,
-  AuditActionType,
-  AuditLogEntry,
+  type ActiveSeatHolderItem,
+  type ActorContext,
+  type AuditActionType,
+  type AuditLogEntry,
   COMMERCIAL_CONFIG_ID,
-  CommercialPackageTier,
-  CommercialPackageTierOption,
+  type CommercialPackageTier,
+  type CommercialPackageTierOption,
   DEFAULT_PACKAGE_TIERS,
-  EnterpriseCommercialConfig,
-  EnterpriseLicensePackage,
-  EnterpriseUserProfile,
+  type EnterpriseCommercialConfig,
+  type EnterpriseLicensePackage,
+  type EnterpriseUserProfile,
   LANDING_MEDIA_CONFIG_ID,
   PRIMARY_SUPER_ADMIN_EMAIL,
-  PaginatedResult,
+  type PaginatedResult,
   buildDefaultCommercialConfig,
   isGameAllowedInTier,
   normalizeCorePackageTier,
@@ -38,8 +38,16 @@ import {
   updatePromptPayServerSettings,
 } from './slipRepository.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+function resolveCurrentDir(): string {
+  try {
+    if (typeof import.meta?.url === 'string' && import.meta.url.startsWith('file:')) {
+      return path.dirname(fileURLToPath(import.meta.url));
+    }
+  } catch {
+    // Ignore when bundled as CJS (e.g. Vercel @vercel/node)
+  }
+  return path.resolve(process.cwd(), 'server', 'enterprise');
+}
 
 function resolveCommercialFallbackFile(): string {
   const explicitDir = (process.env.ENTERPRISE_DATA_DIR || '').trim();
@@ -59,7 +67,7 @@ function resolveCommercialFallbackFile(): string {
   if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME) {
     return path.join(os.tmpdir(), 'tabletop-nexus-commercial.json');
   }
-  return path.resolve(__dirname, '../../.enterprise-commercial.json');
+  return path.resolve(resolveCurrentDir(), '../../.enterprise-commercial.json');
 }
 
 const FALLBACK_FILE = resolveCommercialFallbackFile();

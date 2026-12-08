@@ -1,6 +1,6 @@
 import express from 'express';
 import {
-  AuthenticatedRequest,
+  type AuthenticatedRequest,
   isSuperAdminEmailAllowed,
   signEnterpriseSessionToken,
   verifyFirebaseIdTokenServerSide,

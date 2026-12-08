@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { getSupabaseAdmin } from './supabaseClient.ts';
 import { verifyPinScrypt } from './authGuard.ts';
-import {
+import type {
   CommercialPackageTier,
   EnterpriseFriendRequest,
   EnterpriseRoomInvite,

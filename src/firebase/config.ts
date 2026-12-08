@@ -95,8 +95,8 @@ export function setCustomClientUid(uid: string): void {
 /**
  * Initiates Supabase Google OAuth Sign-In (full-page redirect back to app).
  */
-export async function signInWithGoogleOAuth(): Promise<void> {
-  await signInWithSupabaseGoogle();
+export async function signInWithGoogleOAuth() {
+  return signInWithSupabaseGoogle();
 }
 
 /**

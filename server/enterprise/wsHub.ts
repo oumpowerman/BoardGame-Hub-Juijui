@@ -1,5 +1,5 @@
 import { WebSocket, WebSocketServer } from 'ws';
-import {
+import type {
   AuditLogEntry,
   EnterpriseCommercialConfig,
   EnterpriseLicensePackage,

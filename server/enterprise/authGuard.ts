@@ -5,7 +5,7 @@ import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
 import { getSupabaseAdmin } from './supabaseClient.ts';
 import {
-  ActorContext,
+  type ActorContext,
   PRIMARY_SUPER_ADMIN_EMAIL,
   normalizeEmail,
 } from './types.ts';

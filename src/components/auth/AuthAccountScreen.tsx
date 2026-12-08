@@ -18,7 +18,10 @@ import {
   signInWithGoogleOAuth,
   signInWithLegacyGooglePopup,
 } from '../../firebase/config';
-import { loadBrowserSupabaseConfig } from '../../services/supabaseBrowserClient';
+import {
+  isRunningInIframe,
+  loadBrowserSupabaseConfig,
+} from '../../services/supabaseBrowserClient';
 import { exchangeEnterpriseSession } from '../../services/enterpriseAuthSession';
 import {
   authenticateExistingAccount,
@@ -136,6 +139,8 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [iframeGoogleUrl, setIframeGoogleUrl] = useState<string | null>(null);
+  const inIframe = isRunningInIframe();
 
   const handleSelectMode = (nextMode: AuthMode) => {
     if (nextMode === mode) return;
@@ -332,10 +337,14 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
   const handleGoogleSignIn = async () => {
     setIsSubmitting(true);
     setErrorMsg(null);
+    setIframeGoogleUrl(null);
     try {
-      const sbCfg = await loadBrowserSupabaseConfig();
+      const sbCfg = await loadBrowserSupabaseConfig(true);
       if (sbCfg.authEnabled) {
-        await signInWithGoogleOAuth();
+        const oauthResult = await signInWithGoogleOAuth();
+        if (oauthResult && !oauthResult.redirected && oauthResult.url) {
+          setIframeGoogleUrl(oauthResult.url);
+        }
         return;
       }
 
@@ -412,11 +421,21 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
       }
       onLoginSuccess(profile);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'ไม่สามารถเปิดหน้าต่าง Google Sign-In ได้ในขณะนี้ กรุณาเข้าสู่ระบบด้วยชื่อบัญชีหรืออีเมลด้านบน'
-      );
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (
+        rawMsg.includes('unauthorized-domain') ||
+        rawMsg.includes('popup-blocked') ||
+        rawMsg.includes('cancelled-popup-request')
+      ) {
+        setErrorMsg(
+          'เบราว์เซอร์หรือ iframe บล็อกหน้าต่าง Google Sign-In ชั่วคราว กรุณาเปิดแอปในแท็บใหม่ หรือเข้าสู่ระบบด้วยชื่อบัญชี + PIN 4 หลักด้านบนได้เลยครับ'
+        );
+      } else {
+        setErrorMsg(
+          rawMsg ||
+            'ไม่สามารถเปิดหน้าต่าง Google Sign-In ได้ในขณะนี้ กรุณาเข้าสู่ระบบด้วยชื่อบัญชีหรืออีเมลด้านบน'
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -701,6 +720,30 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
                 <LogIn className="w-4 h-4 text-amber-700" />
                 <span>เข้าสู่ระบบด้วย Google</span>
               </button>
+
+              {(iframeGoogleUrl || (inIframe && errorMsg)) && (
+                <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
+                  <p className="font-semibold leading-relaxed">
+                    Google ไม่อนุญาตให้เปิดหน้าล็อกอินซ้อนในกรอบ iframe กดปุ่มด้านล่างเพื่อเปิดล็อกอินในแท็บใหม่ หรือใช้ชื่อบัญชี + PIN 4 หลักในหน้านี้ได้ทันทีครับ
+                  </p>
+                  <a
+                    href={
+                      iframeGoogleUrl ||
+                      (typeof window !== 'undefined' ? window.location.href : '#')
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>
+                      {iframeGoogleUrl
+                        ? 'เปิด Google Login ในแท็บใหม่'
+                        : 'เปิดแอปเต็มจอในแท็บใหม่'}
+                    </span>
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Mobile Collapsible Guide Accordion (Collapsed by Default) */}

@@ -22,6 +22,51 @@ export interface ActiveSupabaseAuthSession {
 let cachedClient: SupabaseClient | null = null;
 let cachedConfig: BrowserSupabaseConfig | null = null;
 let configLoadPromise: Promise<BrowserSupabaseConfig> | null = null;
+const memoryStorageFallback = new Map<string, string>();
+
+export function isRunningInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function getSafeAuthStorage() {
+  return {
+    getItem(key: string): string | null {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          return window.localStorage.getItem(key);
+        }
+      } catch {
+        // Ignore restricted third-party iframe storage errors
+      }
+      return memoryStorageFallback.get(key) ?? null;
+    },
+    setItem(key: string, value: string): void {
+      memoryStorageFallback.set(key, value);
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(key, value);
+        }
+      } catch {
+        // Ignore restricted third-party iframe storage errors
+      }
+    },
+    removeItem(key: string): void {
+      memoryStorageFallback.delete(key);
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.removeItem(key);
+        }
+      } catch {
+        // Ignore restricted third-party iframe storage errors
+      }
+    },
+  };
+}
 
 function readEnvSupabaseConfig(): { url: string; anonKey: string } {
   const url = String(import.meta.env.VITE_SUPABASE_URL || '').trim();
@@ -123,6 +168,7 @@ export function getCachedSupabaseBrowserClient(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storage: getSafeAuthStorage(),
       },
       realtime: {
         params: {
@@ -145,6 +191,7 @@ export async function getSupabaseBrowserClient(): Promise<SupabaseClient | null>
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
+        storage: getSafeAuthStorage(),
       },
       realtime: {
         params: {
@@ -188,7 +235,12 @@ export async function getActiveSupabaseSession(): Promise<ActiveSupabaseAuthSess
   }
 }
 
-export async function signInWithSupabaseGoogle(): Promise<void> {
+export interface GoogleOAuthLaunchResult {
+  redirected: boolean;
+  url?: string;
+}
+
+export async function signInWithSupabaseGoogle(): Promise<GoogleOAuthLaunchResult> {
   const sb = await getSupabaseBrowserClient();
   if (!sb) {
     throw new Error(
@@ -200,10 +252,12 @@ export async function signInWithSupabaseGoogle(): Promise<void> {
       ? `${window.location.origin}${window.location.pathname}`
       : undefined;
 
-  const { error } = await sb.auth.signInWithOAuth({
+  const inIframe = isRunningInIframe();
+  const { data, error } = await sb.auth.signInWithOAuth({
     provider: 'google',
     options: {
       redirectTo,
+      skipBrowserRedirect: inIframe,
       queryParams: {
         prompt: 'select_account',
       },
@@ -212,6 +266,17 @@ export async function signInWithSupabaseGoogle(): Promise<void> {
   if (error) {
     throw new Error(error.message || 'ไม่สามารถเชื่อมต่อ Supabase Google Login ได้');
   }
+
+  if (inIframe) {
+    if (!data?.url) {
+      throw new Error(
+        'ไม่สามารถเปิดหน้า Google Login ในกรอบ iframe ได้ กรุณาเปิดแอปในแท็บใหม่หรือใช้ชื่อบัญชี + PIN 4 หลักแทน'
+      );
+    }
+    return { redirected: false, url: data.url };
+  }
+
+  return { redirected: true, url: data?.url };
 }
 
 export async function signOutSupabaseSession(): Promise<void> {

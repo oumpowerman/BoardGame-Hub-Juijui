@@ -5,10 +5,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { parsePromptPayTarget } from '../../src/utils/promptpayQr.ts';
 import { getSupabaseAdmin } from './supabaseClient.ts';
-import { COMMERCIAL_CONFIG_ID, PaginatedResult } from './types.ts';
+import { COMMERCIAL_CONFIG_ID, type PaginatedResult } from './types.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+function resolveCurrentDir(): string {
+  try {
+    if (typeof import.meta?.url === 'string' && import.meta.url.startsWith('file:')) {
+      return path.dirname(fileURLToPath(import.meta.url));
+    }
+  } catch {
+    // Ignore when bundled as CJS (e.g. Vercel @vercel/node)
+  }
+  return path.resolve(process.cwd(), 'server', 'enterprise');
+}
 
 export type PaidCoreTierId = 'pro' | 'ultra' | 'enterprise';
 
@@ -95,7 +103,7 @@ function resolveSlipStorePath(): string {
   if (process.env.VERCEL === '1' || process.env.AWS_LAMBDA_FUNCTION_NAME) {
     return path.join(os.tmpdir(), 'tabletop-nexus-slips.json');
   }
-  return path.resolve(__dirname, '../../.enterprise-slips.json');
+  return path.resolve(resolveCurrentDir(), '../../.enterprise-slips.json');
 }
 
 const SLIP_STORE_FILE = resolveSlipStorePath();

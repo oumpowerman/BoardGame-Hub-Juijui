@@ -5,7 +5,7 @@ import {
   isSupabaseConfigured,
 } from './supabaseClient.ts';
 import {
-  AuthenticatedRequest,
+  type AuthenticatedRequest,
   createAuthMiddlewares,
   isSuperAdminEmailAllowed,
   signEnterpriseSessionToken,
@@ -38,7 +38,7 @@ import {
   verifyServerAdminPin,
 } from './commercialRepository.ts';
 import {
-  RoomBatchOp,
+  type RoomBatchOp,
   commitRoomBatch,
   createOrReplaceRoom,
   deleteRoom,
@@ -51,7 +51,7 @@ import {
 } from './roomRepository.ts';
 import {
   COMMERCIAL_CONFIG_ID,
-  CommercialPackageTier,
+  type CommercialPackageTier,
   normalizeEmail,
   normalizeLicenseCode,
 } from './types.ts';
@@ -60,7 +60,7 @@ import { checkSupabaseSocialSchemaReady } from './socialStore.ts';
 import { createSocialEloRouter } from './socialEloRouter.ts';
 import { parsePriceAmountFromLabel } from '../../src/utils/promptpayQr.ts';
 import {
-  PaidCoreTierId,
+  type PaidCoreTierId,
   checkSupabaseV3SlipSchemaReady,
   generateAutoCouponCode,
   getPublicSlipOkAdminView,

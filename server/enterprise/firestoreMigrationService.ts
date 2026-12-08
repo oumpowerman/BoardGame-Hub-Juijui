@@ -1,16 +1,16 @@
 import { getSupabaseAdmin } from './supabaseClient.ts';
 import {
-  ActorContext,
-  CommercialPackageTier,
-  EnterpriseFriendRequest,
-  EnterpriseRoomInvite,
+  type ActorContext,
+  type CommercialPackageTier,
+  type EnterpriseFriendRequest,
+  type EnterpriseRoomInvite,
   PRIMARY_SUPER_ADMIN_EMAIL,
   normalizeEmail,
 } from './types.ts';
 import { appendAuditLog } from './commercialRepository.ts';
 import { enterpriseWsHub } from './wsHub.ts';
 import {
-  InternalSocialUserRecord,
+  type InternalSocialUserRecord,
   generateFriendCode,
   getSupabaseIfV2Ready,
   mapSupabaseSocialRow,
