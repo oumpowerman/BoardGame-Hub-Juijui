@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   CheckCircle2,
   Clock,
+  Crosshair,
   Crown,
   Lock,
   ShieldAlert,
@@ -37,6 +38,9 @@ function formatTimer(secs: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+const ARENA_CENTER_Y_PCT = 55.5;
+const ARENA_CENTER_SVG_Y = ARENA_CENTER_Y_PCT * 10;
+
 export const DeadLastCircularHeistArena: React.FC<
   DeadLastCircularHeistArenaProps
 > = ({ room, players, remainingSeconds }) => {
@@ -62,17 +66,17 @@ export const DeadLastCircularHeistArena: React.FC<
     [lastVote?.eliminated]
   );
 
-  // Arrange 4–12 players around an elliptical heist table
+  // Arrange 4–12 players around an elliptical heist table with safe top HUD clearance
   const seats = useMemo<SeatPosition[]>(() => {
     const count = Math.max(players.length, 1);
-    const rxPct = count >= 9 ? 41 : 38;
-    const ryPct = count >= 9 ? 38 : 35;
+    const rxPct = count >= 9 ? 40.5 : 37.5;
+    const ryPct = count >= 9 ? 33.5 : 32;
 
     return players.map((player, index) => {
       // Start at top (-90 deg) and go clockwise
       const angleRad = ((index / count) * 360 - 90) * (Math.PI / 180);
       const xPct = 50 + rxPct * Math.cos(angleRad);
-      const yPct = 53 + ryPct * Math.sin(angleRad);
+      const yPct = ARENA_CENTER_Y_PCT + ryPct * Math.sin(angleRad);
       return {
         player,
         xPct,
@@ -132,7 +136,7 @@ export const DeadLastCircularHeistArena: React.FC<
   ).length;
 
   return (
-    <div className="relative h-full w-full flex-1 overflow-hidden bg-[radial-gradient(circle_at_50%_53%,#1e172a_0%,#0f0c15_58%,#07060a_100%)] select-none">
+    <div className="relative h-full w-full flex-1 overflow-hidden bg-[radial-gradient(circle_at_50%_55.5%,#1e172a_0%,#0f0c15_58%,#07060a_100%)] select-none">
       {/* 1. Fullscreen SVG Heist Table Ring & Laser Crosshair Targeting Layer */}
       <svg
         viewBox="0 0 1000 1000"
@@ -154,9 +158,9 @@ export const DeadLastCircularHeistArena: React.FC<
         {/* Outer Table Rim & Inner Vault Ring */}
         <ellipse
           cx={500}
-          cy={530}
-          rx={415}
-          ry={380}
+          cy={ARENA_CENTER_SVG_Y}
+          rx={405}
+          ry={340}
           fill="none"
           stroke="rgba(245, 158, 11, 0.16)"
           strokeWidth={2}
@@ -164,9 +168,9 @@ export const DeadLastCircularHeistArena: React.FC<
         />
         <ellipse
           cx={500}
-          cy={530}
-          rx={245}
-          ry={215}
+          cy={ARENA_CENTER_SVG_Y}
+          rx={235}
+          ry={195}
           fill="rgba(20, 15, 29, 0.55)"
           stroke="rgba(245, 158, 11, 0.32)"
           strokeWidth={2}
@@ -188,53 +192,31 @@ export const DeadLastCircularHeistArena: React.FC<
                 strokeDasharray={beam.isTargetHit ? undefined : '7 5'}
                 filter={beam.isTargetHit ? 'url(#laserGlow)' : undefined}
               />
-              <motion.circle
-                initial={{ cx: beam.fromX, cy: beam.fromY, r: 0, opacity: 0 }}
-                animate={{ cx: beam.toX, cy: beam.toY, r: 7, opacity: 1 }}
+              <motion.ellipse
+                initial={{
+                  cx: beam.fromX,
+                  cy: beam.fromY,
+                  rx: 0,
+                  ry: 0,
+                  opacity: 0,
+                }}
+                animate={{
+                  cx: beam.toX,
+                  cy: beam.toY,
+                  rx: 5.5,
+                  ry: 7,
+                  opacity: 1,
+                }}
                 transition={{ duration: 0.42, ease: 'easeOut' }}
                 fill={beam.isTargetHit ? '#F43F5E' : beam.colorHex}
               />
             </g>
           ))}
         </AnimatePresence>
-
-        {/* Target Crosshair Lock Rings on Highest-Voted Players */}
-        {isRevealingVotes &&
-          (lastVote?.targetIds || []).map((targetId) => {
-            const targetSeat = seatMap.get(targetId);
-            if (!targetSeat) return null;
-            return (
-              <g key={`crosshair_${targetId}`}>
-                <motion.circle
-                  cx={targetSeat.svgX}
-                  cy={targetSeat.svgY}
-                  initial={{ r: 22, opacity: 0.95 }}
-                  animate={{ r: 68, opacity: 0 }}
-                  transition={{
-                    duration: 1.35,
-                    repeat: Infinity,
-                    ease: 'easeOut',
-                  }}
-                  fill="none"
-                  stroke="#F43F5E"
-                  strokeWidth={3.5}
-                />
-                <circle
-                  cx={targetSeat.svgX}
-                  cy={targetSeat.svgY}
-                  r={46}
-                  fill="none"
-                  stroke="#F43F5E"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                />
-              </g>
-            );
-          })}
       </svg>
 
       {/* 2. Center Vault Core (Gold Bars Pot + Countdown Timer + Showdown Arena) */}
-      <div className="pointer-events-none absolute top-[53%] left-1/2 z-10 w-full max-w-md -translate-x-1/2 -translate-y-1/2 px-4">
+      <div className="pointer-events-none absolute top-[55.5%] left-1/2 z-10 w-full max-w-md -translate-x-1/2 -translate-y-1/2 px-4">
         <motion.div
           layout
           className="pointer-events-auto rounded-3xl border-2 border-amber-500/45 bg-gradient-to-b from-[#1a1524]/95 via-[#120f19]/95 to-[#0b0910]/95 p-4 text-center shadow-[0_20px_60px_rgba(0,0,0,0.85)] backdrop-blur-md"
@@ -311,7 +293,7 @@ export const DeadLastCircularHeistArena: React.FC<
                       <div className="text-xs font-black text-amber-300">
                         {card.nameTh}
                       </div>
-                      <div className="mt-1 text-xs font-black text-emerald-400">
+                      <div className="mt-1 text-xs font-black text-emerald-400 tabular-nums">
                         {bars.length > 0
                           ? `+${total} (${bars.join('+')})`
                           : 'ไม่ได้ทอง'}
@@ -333,19 +315,20 @@ export const DeadLastCircularHeistArena: React.FC<
               <div className="text-2xl font-black text-white">
                 🏆 {room.dlWinnerName || 'แชมป์แผนปล้น'}
               </div>
-              <div className="text-sm font-black text-amber-300">
+              <div className="text-sm font-black text-amber-300 tabular-nums">
                 พิชิตทองคำรวม{' '}
-                {room.dlWinnerId ? scores[room.dlWinnerId] ?? 0 : 25} แต้ม!
+                {room.dlWinnerId ? scores[room.dlWinnerId] ?? 0 : targetScore}{' '}
+                แต้ม!
               </div>
             </div>
           ) : (
             /* Standard Collusion / Vote Reveal / Ambush Center Gold Vault */
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-black text-amber-300">
+                <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-black text-amber-300 tabular-nums">
                   💰 กองทองกลางโต๊ะ {centerPotCount} แท่ง
                 </span>
-                <span className="text-[11px] font-bold text-zinc-400">
+                <span className="text-[11px] font-bold text-zinc-400 tabular-nums">
                   ล็อกโหวต {lockedVoteCount}/{livingPlayers.length} คน
                 </span>
               </div>
@@ -414,7 +397,7 @@ export const DeadLastCircularHeistArena: React.FC<
         </motion.div>
       </div>
 
-      {/* 3. Circular Player Seats with 3D Card Flip & Elimination Shockwave */}
+      {/* 3. Circular Player Seats with True 2-Sided 3D Card Flip & Target Lock Ring */}
       {seats.map((seat) => {
         const p = seat.player;
         const col = getDeadLastColorMeta(p.dlColorId);
@@ -450,8 +433,22 @@ export const DeadLastCircularHeistArena: React.FC<
               left: `${seat.xPct}%`,
               top: `${seat.yPct}%`,
             }}
-            className=" absolute z-10 w-36 -translate-x-1/2 -translate-y-1/2 sm:w-44"
+            className="absolute z-10 w-36 -translate-x-1/2 -translate-y-1/2 sm:w-44"
           >
+            {/* True Circular Crosshair Pulse Ring on Highest-Voted Target */}
+            {isRevealingVotes && isTarget && (
+              <motion.div
+                initial={{ scale: 0.9, opacity: 0.9 }}
+                animate={{ scale: 1.28, opacity: 0 }}
+                transition={{
+                  duration: 1.35,
+                  repeat: Infinity,
+                  ease: 'easeOut',
+                }}
+                className="pointer-events-none absolute -inset-2 rounded-3xl border-2 border-rose-500"
+              />
+            )}
+
             <div
               className={`relative rounded-2xl border-2 p-2.5 shadow-2xl backdrop-blur-md ${
                 isPendingAmbusher
@@ -470,7 +467,7 @@ export const DeadLastCircularHeistArena: React.FC<
                 <motion.span
                   initial={{ scale: 0 }}
                   animate={{ scale: 1 }}
-                  className="absolute -top-2.5 -right-2 rounded-full border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-lg"
+                  className="absolute -top-2.5 -right-2 rounded-full border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-lg tabular-nums"
                 >
                   🎯 {tallyCount} โหวต
                 </motion.span>
@@ -494,13 +491,13 @@ export const DeadLastCircularHeistArena: React.FC<
                   </div>
                 </div>
 
-                <span className="shrink-0 rounded-lg bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-amber-300">
+                <span className="shrink-0 rounded-lg bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-black text-amber-300 tabular-nums">
                   ★{score}/{targetScore}
                 </span>
               </div>
 
-              {/* Bottom Row: 3D Flipping Vote Card / Status */}
-              <div className="mt-2">
+              {/* Bottom Row: True 2-Sided 3D Flipping Vote Card / Status */}
+              <div className="mt-2" style={{ perspective: '800px' }}>
                 {room.status === 'dl_collusion' ? (
                   isAlive ? (
                     <motion.div
@@ -510,31 +507,44 @@ export const DeadLastCircularHeistArena: React.FC<
                         stiffness: 260,
                         damping: 20,
                       }}
-                      className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-black ${
-                        isLocked
-                          ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                          : 'border-zinc-700 bg-zinc-950/70 text-zinc-400'
-                      }`}
+                      style={{ transformStyle: 'preserve-3d' }}
+                      className="relative h-7 w-full"
                     >
-                      {isLocked ? (
-                        <>
-                          <Lock className="h-3 w-3 text-emerald-400" />
-                          <span>ล็อกไพ่แล้ว</span>
-                        </>
-                      ) : (
-                        <span>กำลังเล็งเป้า...</span>
-                      )}
+                      {/* Front Face (0deg): Locked Vote Card */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                        }}
+                        className="absolute inset-0 flex items-center justify-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-2 py-1 text-[11px] font-black text-amber-200"
+                      >
+                        <Lock className="h-3 w-3 shrink-0 text-emerald-400" />
+                        <span className="truncate">ล็อกไพ่แล้ว</span>
+                      </div>
+
+                      {/* Back Face (180deg): Aiming Target (Never Mirrored) */}
+                      <div
+                        style={{
+                          backfaceVisibility: 'hidden',
+                          WebkitBackfaceVisibility: 'hidden',
+                          transform: 'rotateY(180deg)',
+                        }}
+                        className="absolute inset-0 flex items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950/80 px-2 py-1 text-[11px] font-black text-zinc-300"
+                      >
+                        <Crosshair className="h-3 w-3 shrink-0 text-amber-400/80" />
+                        <span className="truncate">กำลังเล็งเป้า...</span>
+                      </div>
                     </motion.div>
                   ) : (
-                    <div className="flex items-center justify-center gap-1 rounded-xl bg-zinc-950/80 px-2 py-1 text-[11px] font-bold text-zinc-500">
-                      <Skull className="h-3 w-3" />
-                      <span>ตกรอบนี้แล้ว</span>
+                    <div className="flex h-7 items-center justify-center gap-1 rounded-xl bg-zinc-950/80 px-2 py-1 text-[11px] font-bold text-zinc-500">
+                      <Skull className="h-3 w-3 shrink-0" />
+                      <span className="truncate">ตกรอบนี้แล้ว</span>
                     </div>
                   )
                 ) : isRevealingVotes ? (
                   <motion.div
                     key={`flip_${room.dlVoteTurnNumber}_${p.id}`}
-                    initial={{ rotateY: 180, scale: 0.8, opacity: 0 }}
+                    initial={{ rotateY: 90, scale: 0.85, opacity: 0 }}
                     animate={{ rotateY: 0, scale: 1, opacity: 1 }}
                     transition={{
                       type: 'spring',
@@ -545,12 +555,12 @@ export const DeadLastCircularHeistArena: React.FC<
                   >
                     {revealedVote === 'AMBUSH' ? (
                       <div className="flex items-center justify-center gap-1 rounded-xl border border-rose-400 bg-rose-600/30 px-2 py-1 text-[11px] font-black text-rose-200">
-                        <ShieldAlert className="h-3.5 w-3.5 text-rose-300" />
-                        <span>เปิดไพ่ AMBUSH!</span>
+                        <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                        <span className="truncate">เปิดไพ่ AMBUSH!</span>
                       </div>
                     ) : voteTargetPlayer && voteTargetColor ? (
                       <div className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950/90 px-2 py-1 text-[11px] font-black text-white">
-                        <span className="text-zinc-400">ยิง</span>
+                        <span className="shrink-0 text-zinc-400">ยิง</span>
                         <span
                           className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-black ${voteTargetColor.bgClass} ${voteTargetColor.badgeTextClass}`}
                         >
@@ -578,16 +588,16 @@ export const DeadLastCircularHeistArena: React.FC<
                     )}
                   </motion.div>
                 ) : (
-                  <div className="flex items-center justify-center gap-1 rounded-xl bg-zinc-950/70 px-2 py-1 text-[11px] font-bold text-amber-200">
+                  <div className="flex h-7 items-center justify-center gap-1 rounded-xl bg-zinc-950/70 px-2 py-1 text-[11px] font-bold text-amber-200">
                     {isAlive ? (
                       <>
-                        <Sparkles className="h-3 w-3 text-amber-400" />
-                        <span>รอดชีวิต</span>
+                        <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
+                        <span className="truncate">รอดชีวิต</span>
                       </>
                     ) : (
                       <>
-                        <CheckCircle2 className="h-3 w-3 text-zinc-500" />
-                        <span>รอเริ่มรอบใหม่</span>
+                        <CheckCircle2 className="h-3 w-3 shrink-0 text-zinc-500" />
+                        <span className="truncate">รอเริ่มรอบใหม่</span>
                       </>
                     )}
                   </div>

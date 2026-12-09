@@ -37,7 +37,22 @@ import {
   PRIMARY_SUPER_ADMIN_EMAIL,
   verifySuperAdminEmailAndPin,
 } from '../../firebase/commercialService';
-import { AuthLoginForm, AuthSignupForm } from './AuthModeForms';
+import {
+  AuthActiveField,
+  AuthLoginForm,
+  AuthSignupForm,
+} from './AuthModeForms';
+import {
+  AuthPastelBackdrop,
+  PastelLuminousCardWrapper,
+} from './AuthPastelAtmosphere';
+import {
+  AUTH_CHARACTER_ORDER,
+  AuthCharacterId,
+  AuthCharacterPose,
+  AuthRimMood,
+} from './three3d/authRimCharacterModels';
+import { AuthCardRimCharacterStage } from './three3d/AuthCardRimCharacterStage';
 
 interface AuthAccountScreenProps {
   onLoginSuccess: (profile: UserProfile) => void;
@@ -53,22 +68,50 @@ const GUIDE_ITEMS = [
   {
     icon: UserCheck,
     tone: 'text-amber-700',
+    surface: 'bg-[#FFF5EB] border-[#F8DEC4]',
     title: '1. ชื่อบัญชีไม่ซ้ำ + PIN 4 หลัก',
     body: 'ใช้สลับเข้าเล่นได้ทุกเครื่องและเก็บประวัติคะแนน ELO ครบถ้วน',
   },
   {
     icon: Users,
     tone: 'text-rose-600',
+    surface: 'bg-[#FFF0F5] border-[#F9D0E0]',
     title: '2. เพิ่มเพื่อนและดึงเข้าโต๊ะทันที',
     body: 'ค้นหาชื่อบัญชีหรือสแกน QR เพื่อนเพื่อชวนเข้าห้องสดได้ทันที',
   },
   {
     icon: ShieldCheck,
     tone: 'text-emerald-700',
+    surface: 'bg-[#EDFCF5] border-[#C3F0DA]',
     title: '3. 1 คน ต่อ 1 ที่นั่งในห้องเกม',
     body: 'ป้องกันชื่อซ้ำซ้อนในวงเล่นจริงและซิงก์บทบาทลับแบบเรียลไทม์',
   },
 ];
+
+const GoogleBrandMark: React.FC = () => (
+  <svg
+    viewBox="0 0 24 24"
+    className="w-[18px] h-[18px] shrink-0"
+    aria-hidden="true"
+  >
+    <path
+      fill="#4285F4"
+      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+    />
+    <path
+      fill="#34A853"
+      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+    />
+    <path
+      fill="#EA4335"
+      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+    />
+  </svg>
+);
 
 const formSlideVariants = {
   enter: (direction: number) => ({
@@ -90,12 +133,16 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
   onBackToLanding,
   pendingCouponCode,
 }) => {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
-  // Default to Login tab per user preference, tracking slide direction
   const [mode, setMode] = useState<AuthMode>('existing');
   const [direction, setDirection] = useState<number>(1);
   const [showMobileGuide, setShowMobileGuide] = useState<boolean>(false);
+
+  // 3D Rim Character & Interaction State
+  const [characterId, setCharacterId] = useState<AuthCharacterId>('mouse');
+  const [activeField, setActiveField] = useState<AuthActiveField>('none');
+  const [isStartledPulse, setIsStartledPulse] = useState<boolean>(false);
 
   // Smooth container height measurement so switching tabs or showing errors settles without jumps
   const formContentRef = useRef<HTMLDivElement | null>(null);
@@ -142,14 +189,34 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
   const [iframeGoogleUrl, setIframeGoogleUrl] = useState<string | null>(null);
   const inIframe = isRunningInIframe();
 
+  // Trigger a short startled head-shake on the 3D character whenever a new error appears
+  useEffect(() => {
+    if (!errorMsg) {
+      setIsStartledPulse(false);
+      return;
+    }
+    setIsStartledPulse(true);
+    const timer = window.setTimeout(() => setIsStartledPulse(false), 950);
+    return () => window.clearTimeout(timer);
+  }, [errorMsg]);
+
   const handleSelectMode = (nextMode: AuthMode) => {
     if (nextMode === mode) return;
     setDirection(nextMode === 'create' ? 1 : -1);
     setMode(nextMode);
     setErrorMsg(null);
+    // Automatically swap to the tab's signature board-game character
+    setCharacterId(nextMode === 'create' ? 'dwarf' : 'mouse');
     if (nextMode === 'create') {
       setNeedsLegacyMigration(false);
     }
+  };
+
+  const handleCycleCharacter = () => {
+    setCharacterId((prev) => {
+      const idx = AUTH_CHARACTER_ORDER.indexOf(prev);
+      return AUTH_CHARACTER_ORDER[(idx + 1) % AUTH_CHARACTER_ORDER.length];
+    });
   };
 
   // Debounced live uniqueness check when creating a new account
@@ -211,12 +278,6 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
     }
   };
 
-  /**
-   * Unified Login handler:
-   * - If user enters an email address + password/PIN (4–32 chars), verifies Super Admin on server.
-   * - Otherwise authenticates normal account (name or Friend Code + 4-digit PIN), and if that
-   *   account holds Super Admin privileges, automatically unlocks the server admin session too.
-   */
   const handleUnifiedLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const queryText = existingCodeOrName.trim();
@@ -235,8 +296,6 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
     setErrorMsg(null);
 
     try {
-      // Path A: Email + Admin PIN/Password -> try server-verified Super Admin first,
-      // and if the email is a normal player's email + 4-digit PIN, fall through to Path B.
       if (queryText.includes('@')) {
         const cleanEmail = queryText.toLowerCase();
         let result = await verifySuperAdminEmailAndPin(cleanEmail, rawPass);
@@ -282,8 +341,6 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
         }
       }
 
-      // Path B: Account Name, Friend Code, or Player Email + 4-digit PIN
-      // (Includes automatic legacy Firestore account recovery when not yet synced)
       if (!isValidFourDigitPin(rawPass)) {
         setErrorMsg(
           'รหัส PIN บัญชีทั่วไปต้องเป็นตัวเลข 4 หลัก (หากใช้รหัสผ่านแอดมินยาวกว่า 4 หลัก กรุณากรอกอีเมลในช่องด้านบน)'
@@ -297,7 +354,6 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
         needsLegacyMigration ? legacyFriendCodeInput : undefined
       );
 
-      // If this account is a Super Admin, silently mint the server admin session token too
       const normalizedEmail = (authenticated.email || '').trim().toLowerCase();
       if (
         authenticated.isSuperAdmin ||
@@ -442,17 +498,47 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
   };
 
   const isEmailInput = existingCodeOrName.includes('@');
+  const activeNameText =
+    mode === 'existing' ? existingCodeOrName : accountName;
+  const isPinVisible =
+    mode === 'existing' ? showExistingPin : showCreatePin;
+
+  // Compute live 3D character pose and card rim mood
+  const characterPose: AuthCharacterPose = isSubmitting
+    ? 'celebrating'
+    : isStartledPulse
+      ? 'startled'
+      : isPinVisible
+        ? 'turning_away'
+        : activeField === 'pin'
+          ? 'covering_eyes'
+          : activeField === 'name'
+            ? 'typing_name'
+            : 'walking';
+
+  const gazeRatio = Math.min(1, Math.max(0, activeNameText.length / 18));
+
+  const rimMood: AuthRimMood = isSubmitting
+    ? 'success'
+    : errorMsg
+      ? 'error'
+      : activeField !== 'none'
+        ? 'focus'
+        : 'pastel';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FDFBF7] text-slate-900">
-      {/* Compact Single-Row Top Bar (Never Overflows on Mobile) */}
-      <header className="w-full border-b border-stone-200/80 bg-[#FDFBF7]/95">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4">
-          <div className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
-            <span className="w-8 h-8 rounded-lg bg-amber-800 text-white flex items-center justify-center">
-              <Dices className="w-4 h-4" />
+    <div className="relative min-h-dvh flex flex-col bg-[#FFFBF2] text-slate-900 selection:bg-amber-200 selection:text-slate-900">
+      {/* Warm Pastel Cream-Peach-Mint-Lavender Atmosphere Backdrop */}
+      <AuthPastelBackdrop />
+
+      {/* Slim Pastel-Blended Top Bar (Compact 44px on Mobile, 56px on Desktop) */}
+      <header className="relative z-20 w-full border-b border-amber-200/45 bg-gradient-to-r from-[#FFF6EC]/90 via-[#FFFBF5]/90 to-[#F2FBF7]/90">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-11 sm:h-14 flex items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#8B3A0E] text-white flex items-center justify-center shadow-xs">
+              <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
-            <span className="font-display font-extrabold text-base sm:text-lg tracking-tight text-slate-900">
+            <span className="font-display font-extrabold text-[15px] sm:text-lg tracking-tight text-slate-900">
               TabletopNexus
             </span>
           </div>
@@ -461,17 +547,17 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
             <button
               type="button"
               onClick={onBackToLanding}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 hover:text-slate-950 bg-white hover:bg-stone-50 border border-stone-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-700 hover:text-slate-950 bg-white/85 hover:bg-white border border-stone-200/80 px-2.5 sm:px-3 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[32px] sm:min-h-[36px]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              กลับหน้าแรก
+              <span>กลับหน้าแรก</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Content — Form First on Mobile, Balanced 2-Col on Desktop */}
-      <main className="flex-1 flex flex-col justify-center w-full max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-10 space-y-3.5">
+      {/* Main Content — Balanced Top & Bottom Breathing on Mobile and Desktop */}
+      <main className="relative z-10 flex-1 flex flex-col justify-start sm:justify-center w-full max-w-4xl mx-auto px-4 sm:px-6 pt-1.5 pb-7 sm:py-8 space-y-2.5">
         {pendingCouponCode && (
           <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-300/80 text-amber-950 text-xs sm:text-sm">
             <KeyRound className="w-4 h-4 text-amber-800 shrink-0" />
@@ -486,330 +572,369 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.34, ease: AUTH_EASE }}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch bg-white border border-stone-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-8 shadow-sm"
+          className="w-full"
         >
-          {/* Desktop Left Column (Hidden on Mobile so Form Appears Immediately Above the Fold) */}
-          <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-[#F8F4EC] border border-stone-200/80 rounded-2xl p-6 space-y-5">
-            <div className="space-y-2.5">
-              <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-amber-800 font-semibold">
-                Player Account · PIN Access
-              </p>
-              <h1 className="text-2xl font-extrabold text-slate-900 leading-snug">
-                เข้าโต๊ะบอร์ดเกมได้ทุกเครื่องด้วยชื่อบัญชีและ PIN
-              </h1>
-              <p className="text-xs text-stone-600 leading-relaxed">
-                ชื่อบัญชีไม่ซ้ำใคร เก็บสถิติ ELO รายชื่อเพื่อน และสิทธิ์แพ็กเกจไว้ครบถ้วน
-              </p>
-            </div>
+          {/* 3D Miniature Game Character Walking Along the Top Rim of the Card */}
+          <AuthCardRimCharacterStage
+            characterId={characterId}
+            pose={characterPose}
+            gazeRatio={gazeRatio}
+            typingLength={activeNameText.length}
+            prefersReducedMotion={prefersReducedMotion}
+            onCycleCharacter={handleCycleCharacter}
+          />
 
-            <div className="space-y-2.5 text-xs text-stone-700">
-              {GUIDE_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div
-                    key={item.title}
-                    className="flex items-start gap-2.5 p-3 bg-white rounded-xl border border-stone-200/80"
-                  >
-                    <Icon className={`w-4 h-4 ${item.tone} shrink-0 mt-0.5`} />
-                    <div>
-                      <strong className="text-slate-900 block">
-                        {item.title}
-                      </strong>
-                      <span className="text-stone-600">{item.body}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {/* Pastel Luminous Rim Card */}
+          <PastelLuminousCardWrapper rimMood={rimMood}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+              {/* Desktop Left Column */}
+              <div className="hidden lg:flex lg:col-span-5 flex-col justify-between bg-gradient-to-br from-[#FFF6EC] via-[#FDFBF7] to-[#F3EEFF] border border-stone-200/80 rounded-2xl p-6 space-y-5">
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold text-amber-800">
+                    บัญชีผู้เล่นบอร์ดเกม · รหัส PIN 4 หลัก
+                  </p>
+                  <h1 className="text-2xl font-extrabold text-slate-900 leading-snug text-balance">
+                    เข้าโต๊ะบอร์ดเกมได้ทุกเครื่องด้วยชื่อบัญชีและ PIN
+                  </h1>
+                  <p className="text-xs text-stone-600 leading-relaxed">
+                    ชื่อบัญชีไม่ซ้ำใคร เก็บสถิติ ELO รายชื่อเพื่อน และสิทธิ์แพ็กเกจไว้ครบถ้วน
+                  </p>
+                </div>
 
-          {/* Auth Form Column (Primary Above-the-Fold on Mobile) */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
-            <div className="space-y-3.5">
-              {/* Mobile Compact Heading with Smooth Crossfade */}
-              <div className="lg:hidden min-h-[42px]">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={mode}
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16, ease: AUTH_EASE }}
-                  >
-                    <h1 className="text-lg font-extrabold text-slate-900 leading-tight">
-                      {mode === 'existing'
-                        ? 'เข้าสู่ระบบเพื่อเริ่มเล่น'
-                        : 'สร้างบัญชีผู้เล่นใหม่'}
-                    </h1>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      {mode === 'existing'
-                        ? 'ใช้ชื่อบัญชี รหัสเพื่อน หรืออีเมลพร้อมรหัส PIN'
-                        : 'ตั้งชื่อบัญชีเฉพาะตัวและ PIN 4 หลัก ใช้ได้ทุกเครื่อง'}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              {/* Sliding Segmented Control (Shared-Layout Active Pill) */}
-              <div
-                role="tablist"
-                aria-label="รูปแบบการเข้าใช้งาน"
-                className="relative grid grid-cols-2 gap-1 p-1 bg-stone-100 border border-stone-200/80 rounded-xl"
-              >
-                {(
-                  [
-                    { id: 'existing', label: 'เข้าสู่ระบบ' },
-                    { id: 'create', label: 'สมัครบัญชีใหม่' },
-                  ] as const
-                ).map((tab) => {
-                  const isActive = mode === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => handleSelectMode(tab.id)}
-                      className={`relative z-10 py-2 px-3 text-xs sm:text-sm font-bold rounded-lg transition-colors duration-200 cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'text-slate-900'
-                          : 'text-stone-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="auth-mode-active-pill"
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : {
-                                  type: 'spring',
-                                  stiffness: 460,
-                                  damping: 36,
-                                  mass: 0.85,
-                                }
-                          }
-                          className="absolute inset-0 -z-10 rounded-lg bg-white shadow-xs ring-1 ring-stone-200/70"
+                <div className="space-y-2.5 text-xs text-stone-700">
+                  {GUIDE_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div
+                        key={item.title}
+                        className={`flex items-start gap-2.5 p-3 rounded-xl border ${item.surface}`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 ${item.tone} shrink-0 mt-0.5`}
                         />
-                      )}
-                      {tab.label}
-                    </button>
-                  );
-                })}
+                        <div>
+                          <strong className="text-slate-900 block">
+                            {item.title}
+                          </strong>
+                          <span className="text-stone-600">{item.body}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Smooth Height Container for Error + Directional Sliding Forms */}
-              <motion.div
-                animate={
-                  prefersReducedMotion || measuredHeight === 'auto'
-                    ? undefined
-                    : { height: measuredHeight }
-                }
-                transition={{ duration: 0.24, ease: AUTH_EASE }}
-                className="overflow-hidden"
-              >
-                <div ref={formContentRef} className="space-y-3 py-0.5">
-                  <AnimatePresence initial={false}>
-                    {errorMsg && (
+              {/* Auth Form Column */}
+              <div className="lg:col-span-7 flex flex-col justify-between space-y-4">
+                <div className="space-y-3.5">
+                  {/* Mobile Compact Heading */}
+                  <div className="lg:hidden min-h-[44px] pb-0.5">
+                    <AnimatePresence mode="wait" initial={false}>
                       <motion.div
-                        key="auth-error-alert"
-                        role="alert"
+                        key={mode}
                         initial={
-                          prefersReducedMotion ? false : { opacity: 0, y: -6 }
+                          prefersReducedMotion ? false : { opacity: 0, y: 4 }
                         }
                         animate={{ opacity: 1, y: 0 }}
                         exit={
-                          prefersReducedMotion ? undefined : { opacity: 0, y: -4 }
+                          prefersReducedMotion
+                            ? undefined
+                            : { opacity: 0, y: -4 }
                         }
-                        transition={{ duration: 0.18, ease: AUTH_EASE }}
-                        className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs font-semibold text-rose-800 leading-relaxed"
+                        transition={{ duration: 0.16, ease: AUTH_EASE }}
                       >
-                        <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                        <span>{errorMsg}</span>
+                        <h1 className="text-[19px] font-extrabold text-slate-900 leading-tight tracking-tight">
+                          {mode === 'existing'
+                            ? 'เข้าสู่ระบบเพื่อเริ่มเล่น'
+                            : 'สร้างบัญชีผู้เล่นใหม่'}
+                        </h1>
+                        <p className="text-xs text-stone-500 mt-1">
+                          {mode === 'existing'
+                            ? 'ใช้ชื่อบัญชี รหัสเพื่อน หรืออีเมลพร้อมรหัส PIN'
+                            : 'ตั้งชื่อบัญชีเฉพาะตัวและ PIN 4 หลัก ใช้ได้ทุกเครื่อง'}
+                        </p>
                       </motion.div>
-                    )}
-                  </AnimatePresence>
+                    </AnimatePresence>
+                  </div>
 
-                  <AnimatePresence
-                    mode="wait"
-                    custom={direction}
-                    initial={false}
+                  {/* Clean Pure-White Segmented Tab Control */}
+                  <div
+                    role="tablist"
+                    aria-label="รูปแบบการเข้าใช้งาน"
+                    className="relative grid grid-cols-2 gap-1 p-1 bg-[#F4EEE6]/90 border border-stone-200/60 rounded-xl"
                   >
-                    {mode === 'existing' ? (
-                      <motion.div
-                        key="existing"
-                        custom={direction}
-                        variants={
-                          prefersReducedMotion ? undefined : formSlideVariants
-                        }
-                        initial={prefersReducedMotion ? false : 'enter'}
-                        animate="center"
-                        exit={prefersReducedMotion ? undefined : 'exit'}
-                        transition={{ duration: 0.22, ease: AUTH_EASE }}
-                      >
-                        <AuthLoginForm
-                          existingCodeOrName={existingCodeOrName}
-                          onChangeCodeOrName={(value) => {
-                            setExistingCodeOrName(value);
-                            setNeedsLegacyMigration(false);
-                            if (errorMsg) setErrorMsg(null);
-                          }}
-                          existingPin={existingPin}
-                          onChangePin={(value) => {
-                            setExistingPin(value);
-                            if (errorMsg) setErrorMsg(null);
-                          }}
-                          showExistingPin={showExistingPin}
-                          onToggleShowPin={() =>
-                            setShowExistingPin((prev) => !prev)
-                          }
-                          isEmailInput={isEmailInput}
-                          needsLegacyMigration={needsLegacyMigration}
-                          legacyFriendCodeInput={legacyFriendCodeInput}
-                          onChangeLegacyFriendCode={setLegacyFriendCodeInput}
-                          isSubmitting={isSubmitting}
-                          onSubmit={handleUnifiedLogin}
-                        />
-                      </motion.div>
-                    ) : (
-                      <motion.div
-                        key="create"
-                        custom={direction}
-                        variants={
-                          prefersReducedMotion ? undefined : formSlideVariants
-                        }
-                        initial={prefersReducedMotion ? false : 'enter'}
-                        animate="center"
-                        exit={prefersReducedMotion ? undefined : 'exit'}
-                        transition={{ duration: 0.22, ease: AUTH_EASE }}
-                      >
-                        <AuthSignupForm
-                          accountName={accountName}
-                          onChangeAccountName={setAccountName}
-                          nameAvailability={nameAvailability}
-                          createPin={createPin}
-                          onChangeCreatePin={setCreatePin}
-                          showCreatePin={showCreatePin}
-                          onToggleShowCreatePin={() =>
-                            setShowCreatePin((prev) => !prev)
-                          }
-                          isSubmitting={isSubmitting}
-                          onSubmit={handleCreateOrLoginAccount}
-                        />
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              </motion.div>
+                    {(
+                      [
+                        { id: 'existing', label: 'เข้าสู่ระบบ' },
+                        { id: 'create', label: 'สมัครบัญชีใหม่' },
+                      ] as const
+                    ).map((tab) => {
+                      const isActive = mode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => handleSelectMode(tab.id)}
+                          className={`relative z-10 py-2 px-3 text-xs sm:text-sm font-bold rounded-lg transition-colors duration-200 cursor-pointer whitespace-nowrap min-h-[38px] ${
+                            isActive
+                              ? 'text-slate-900'
+                              : 'text-stone-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="auth-mode-active-pill"
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : {
+                                      type: 'spring',
+                                      stiffness: 460,
+                                      damping: 36,
+                                      mass: 0.85,
+                                    }
+                              }
+                              className="absolute inset-0 -z-10 rounded-lg bg-white shadow-[0_2px_8px_-2px_rgba(15,23,42,0.10)] ring-1 ring-stone-200/70"
+                            />
+                          )}
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              {/* Subtle Divider + Google Login */}
-              <div className="relative py-1 flex items-center justify-center">
-                <div className="border-t border-stone-200 w-full" />
-                <span className="bg-white px-3 text-[11px] text-stone-400 font-medium shrink-0">
-                  หรือ
-                </span>
-                <div className="border-t border-stone-200 w-full" />
-              </div>
-
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleGoogleSignIn}
-                className="w-full py-2.5 px-4 bg-white hover:bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-bold text-slate-800 transition-colors cursor-pointer flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap"
-              >
-                <LogIn className="w-4 h-4 text-amber-700" />
-                <span>เข้าสู่ระบบด้วย Google</span>
-              </button>
-
-              {(iframeGoogleUrl || (inIframe && errorMsg)) && (
-                <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
-                  <p className="font-semibold leading-relaxed">
-                    Google ไม่อนุญาตให้เปิดหน้าล็อกอินซ้อนในกรอบ iframe กดปุ่มด้านล่างเพื่อเปิดล็อกอินในแท็บใหม่ หรือใช้ชื่อบัญชี + PIN 4 หลักในหน้านี้ได้ทันทีครับ
-                  </p>
-                  <a
-                    href={
-                      iframeGoogleUrl ||
-                      (typeof window !== 'undefined' ? window.location.href : '#')
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    <span>
-                      {iframeGoogleUrl
-                        ? 'เปิด Google Login ในแท็บใหม่'
-                        : 'เปิดแอปเต็มจอในแท็บใหม่'}
-                    </span>
-                  </a>
-                </div>
-              )}
-            </div>
-
-            {/* Mobile Collapsible Guide Accordion (Collapsed by Default) */}
-            <div className="lg:hidden pt-1 border-t border-stone-100">
-              <button
-                type="button"
-                aria-expanded={showMobileGuide}
-                onClick={() => setShowMobileGuide((prev) => !prev)}
-                className="w-full py-2 flex items-center justify-between gap-2 text-xs font-semibold text-stone-600 hover:text-slate-900 cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <HelpCircle className="w-3.5 h-3.5 text-amber-800 shrink-0" />
-                  <span>วิธีใช้งานชื่อบัญชี PIN 4 หลัก และการชวนเพื่อน</span>
-                </span>
-                <ChevronDown
-                  className={`w-4 h-4 text-stone-400 transition-transform duration-200 shrink-0 ${
-                    showMobileGuide ? 'rotate-180 text-amber-800' : ''
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence initial={false}>
-                {showMobileGuide && (
+                  {/* Smooth Height Container for Error + Directional Sliding Forms */}
                   <motion.div
-                    initial={
-                      prefersReducedMotion
-                        ? false
-                        : { opacity: 0, height: 0 }
-                    }
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={
-                      prefersReducedMotion
+                    animate={
+                      prefersReducedMotion || measuredHeight === 'auto'
                         ? undefined
-                        : { opacity: 0, height: 0 }
+                        : { height: measuredHeight }
                     }
-                    transition={{ duration: 0.22, ease: AUTH_EASE }}
+                    transition={{ duration: 0.24, ease: AUTH_EASE }}
                     className="overflow-hidden"
                   >
-                    <div className="mt-2 space-y-2 text-xs text-stone-700 pb-0.5">
-                      {GUIDE_ITEMS.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <div
-                            key={item.title}
-                            className="flex items-start gap-2.5 p-2.5 bg-[#F8F4EC] rounded-xl border border-stone-200/70"
+                    <div ref={formContentRef} className="space-y-3 py-0.5">
+                      <AnimatePresence initial={false}>
+                        {errorMsg && (
+                          <motion.div
+                            key="auth-error-alert"
+                            role="alert"
+                            initial={
+                              prefersReducedMotion
+                                ? false
+                                : { opacity: 0, y: -6 }
+                            }
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={
+                              prefersReducedMotion
+                                ? undefined
+                                : { opacity: 0, y: -4 }
+                            }
+                            transition={{ duration: 0.18, ease: AUTH_EASE }}
+                            className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-xs font-semibold text-rose-800 leading-relaxed"
                           >
-                            <Icon
-                              className={`w-4 h-4 ${item.tone} shrink-0 mt-0.5`}
+                            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                            <span>{errorMsg}</span>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      <AnimatePresence
+                        mode="wait"
+                        custom={direction}
+                        initial={false}
+                      >
+                        {mode === 'existing' ? (
+                          <motion.div
+                            key="existing"
+                            custom={direction}
+                            variants={
+                              prefersReducedMotion
+                                ? undefined
+                                : formSlideVariants
+                            }
+                            initial={prefersReducedMotion ? false : 'enter'}
+                            animate="center"
+                            exit={prefersReducedMotion ? undefined : 'exit'}
+                            transition={{ duration: 0.22, ease: AUTH_EASE }}
+                          >
+                            <AuthLoginForm
+                              existingCodeOrName={existingCodeOrName}
+                              onChangeCodeOrName={(value) => {
+                                setExistingCodeOrName(value);
+                                setNeedsLegacyMigration(false);
+                                if (errorMsg) setErrorMsg(null);
+                              }}
+                              existingPin={existingPin}
+                              onChangePin={(value) => {
+                                setExistingPin(value);
+                                if (errorMsg) setErrorMsg(null);
+                              }}
+                              showExistingPin={showExistingPin}
+                              onToggleShowPin={() =>
+                                setShowExistingPin((prev) => !prev)
+                              }
+                              isEmailInput={isEmailInput}
+                              needsLegacyMigration={needsLegacyMigration}
+                              legacyFriendCodeInput={legacyFriendCodeInput}
+                              onChangeLegacyFriendCode={
+                                setLegacyFriendCodeInput
+                              }
+                              isSubmitting={isSubmitting}
+                              onSubmit={handleUnifiedLogin}
+                              onFieldFocus={setActiveField}
+                              onFieldBlur={() => setActiveField('none')}
                             />
-                            <div>
-                              <strong className="text-slate-900 block">
-                                {item.title}
-                              </strong>
-                              <span className="text-stone-600">
-                                {item.body}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
+                          </motion.div>
+                        ) : (
+                          <motion.div
+                            key="create"
+                            custom={direction}
+                            variants={
+                              prefersReducedMotion
+                                ? undefined
+                                : formSlideVariants
+                            }
+                            initial={prefersReducedMotion ? false : 'enter'}
+                            animate="center"
+                            exit={prefersReducedMotion ? undefined : 'exit'}
+                            transition={{ duration: 0.22, ease: AUTH_EASE }}
+                          >
+                            <AuthSignupForm
+                              accountName={accountName}
+                              onChangeAccountName={setAccountName}
+                              nameAvailability={nameAvailability}
+                              createPin={createPin}
+                              onChangeCreatePin={setCreatePin}
+                              showCreatePin={showCreatePin}
+                              onToggleShowCreatePin={() =>
+                                setShowCreatePin((prev) => !prev)
+                              }
+                              isSubmitting={isSubmitting}
+                              onSubmit={handleCreateOrLoginAccount}
+                              onFieldFocus={setActiveField}
+                              onFieldBlur={() => setActiveField('none')}
+                            />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
                   </motion.div>
-                )}
-              </AnimatePresence>
+
+                  {/* Subtle Divider + Authentic 4-Color Google Sign-In */}
+                  <div className="relative py-1 flex items-center justify-center">
+                    <div className="border-t border-stone-200/80 w-full" />
+                    <span className="bg-[#FFFDFB] px-3 text-[11px] text-stone-400 font-medium shrink-0">
+                      หรือ
+                    </span>
+                    <div className="border-t border-stone-200/80 w-full" />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleGoogleSignIn}
+                    className="w-full py-2.5 px-4 bg-white hover:bg-[#FAF6F0] active:scale-[0.99] border border-stone-200/90 hover:border-stone-300 rounded-xl text-xs sm:text-sm font-bold text-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-colors cursor-pointer flex items-center justify-center gap-2.5 min-h-[46px] whitespace-nowrap"
+                  >
+                    <GoogleBrandMark />
+                    <span>เข้าสู่ระบบด้วย Google</span>
+                  </button>
+
+                  {(iframeGoogleUrl || (inIframe && errorMsg)) && (
+                    <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
+                      <p className="font-semibold leading-relaxed">
+                        Google ไม่อนุญาตให้เปิดหน้าล็อกอินซ้อนในกรอบ iframe กดปุ่มด้านล่างเพื่อเปิดล็อกอินในแท็บใหม่ หรือใช้ชื่อบัญชี + PIN 4 หลักในหน้านี้ได้ทันทีครับ
+                      </p>
+                      <a
+                        href={
+                          iframeGoogleUrl ||
+                          (typeof window !== 'undefined'
+                            ? window.location.href
+                            : '#')
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2 px-3 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>
+                          {iframeGoogleUrl
+                            ? 'เปิด Google Login ในแท็บใหม่'
+                            : 'เปิดแอปเต็มจอในแท็บใหม่'}
+                        </span>
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Airy Mobile Collapsible Guide Accordion */}
+                <div className="lg:hidden pt-1.5 border-t border-stone-100/90">
+                  <button
+                    type="button"
+                    aria-expanded={showMobileGuide}
+                    onClick={() => setShowMobileGuide((prev) => !prev)}
+                    className="w-full py-2 flex items-center justify-between gap-2 text-xs font-semibold text-stone-500 hover:text-slate-900 cursor-pointer min-h-[40px]"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <HelpCircle className="w-3.5 h-3.5 text-amber-700/80 shrink-0" />
+                      <span>วิธีใช้งานชื่อบัญชี PIN 4 หลัก และการชวนเพื่อน</span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-stone-400 transition-transform duration-200 shrink-0 ${
+                        showMobileGuide ? 'rotate-180 text-amber-800' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {showMobileGuide && (
+                      <motion.div
+                        initial={
+                          prefersReducedMotion
+                            ? false
+                            : { opacity: 0, height: 0 }
+                        }
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={
+                          prefersReducedMotion
+                            ? undefined
+                            : { opacity: 0, height: 0 }
+                        }
+                        transition={{ duration: 0.22, ease: AUTH_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="mt-2 space-y-2 text-xs text-stone-700 pb-0.5">
+                          {GUIDE_ITEMS.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                              <div
+                                key={item.title}
+                                className={`flex items-start gap-2.5 p-2.5 rounded-xl border ${item.surface}`}
+                              >
+                                <Icon
+                                  className={`w-4 h-4 ${item.tone} shrink-0 mt-0.5`}
+                                />
+                                <div>
+                                  <strong className="text-slate-900 block">
+                                    {item.title}
+                                  </strong>
+                                  <span className="text-stone-600">
+                                    {item.body}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
             </div>
-          </div>
+          </PastelLuminousCardWrapper>
         </motion.div>
       </main>
     </div>

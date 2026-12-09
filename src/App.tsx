@@ -4,7 +4,7 @@
  */
 
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BOARD_GAMES } from './data/seedData';
 import { BoardGame, PlayerRankingEntry } from './types/boardgame';
 import { ActiveSection, Navbar } from './components/Navbar';
@@ -73,6 +73,10 @@ import {
   setRuntimeCommercialSnapshot,
 } from './utils/packageEntitlement';
 import { useCommunityThreads } from './hooks/useCommunityThreads';
+import {
+  createHubSectionVariants,
+  getHubSectionRank,
+} from './utils/hubNavigationMotion';
 
 export default function App() {
   // 1. Auth & Account Setup Gate State
@@ -100,7 +104,27 @@ export default function App() {
     useState<LockedGameUpgradeContext | null>(null);
 
   // 2. Navigation & Scene Transition State
-  const [activeSection, setActiveSection] = useState<ActiveSection>('catalog');
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const [[activeSection, sectionDirection], setSectionState] = useState<
+    [ActiveSection, number]
+  >(['catalog', 1]);
+
+  const navigateToSection = (nextSection: ActiveSection) => {
+    setSectionState(([prevSection]) => {
+      if (prevSection === nextSection) return [prevSection, 1];
+      const dir =
+        getHubSectionRank(nextSection) >= getHubSectionRank(prevSection)
+          ? 1
+          : -1;
+      return [nextSection, dir];
+    });
+  };
+
+  const hubSectionVariants = useMemo(
+    () => createHubSectionVariants(prefersReducedMotion),
+    [prefersReducedMotion]
+  );
+
   const [forumGameFilter, setForumGameFilter] =
     useState<'all' | BoardGame['slug']>('all');
   const [initialRoomCode, setInitialRoomCode] = useState<string>('');
@@ -344,7 +368,7 @@ export default function App() {
 
     // Switch screen at 260ms when curtain is 100% opaque, without scroll jitter
     window.setTimeout(() => {
-      setActiveSection(plugin.sectionId);
+      navigateToSection(plugin.sectionId);
       window.scrollTo(0, 0);
     }, 260);
 
@@ -431,7 +455,7 @@ export default function App() {
     window.setTimeout(() => {
       setIsIpadBoardActive(false);
       setActiveCheeseRoom(null);
-      setActiveSection(targetSection);
+      navigateToSection(targetSection);
       window.scrollTo(0, 0);
     }, 260);
 
@@ -447,7 +471,7 @@ export default function App() {
       setIsIpadBoardActive(false);
       setCurrentUser(null);
       setGuestView('landing');
-      setActiveSection('catalog');
+      navigateToSection('catalog');
     }, 'backward');
   };
 
@@ -533,7 +557,7 @@ export default function App() {
             const queuedCode = pendingCouponCode;
             triggerCafeTransition(() => {
               setCurrentUser(profile);
-              setActiveSection(
+              navigateToSection(
                 isSuperAdminUser(profile, commercialConfig)
                   ? 'admin-dashboard'
                   : 'catalog'
@@ -583,7 +607,7 @@ export default function App() {
 
       const handleOpenGameSubForum = (slug: BoardGame['slug']) => {
         setForumGameFilter(slug);
-        setActiveSection('sub-forums');
+        navigateToSection('sub-forums');
       };
 
       const activeGamePlugin = getPluginBySection(activeSection);
@@ -595,7 +619,7 @@ export default function App() {
       const seatQuotaLabel = `${getTierDisplayLabel(currentUser.packageTier)} · ${quotaStatus.currentSeats}/${quotaStatus.maxSeats}`;
 
       renderedScreen = (
-    <div id="top" className="min-h-screen flex flex-col bg-amber-50/40 text-slate-800 w-full max-w-full overflow-x-hidden">
+    <div id="top" className="min-h-dvh flex flex-col bg-[#FAF7F2] text-[#1C1917] w-full max-w-full overflow-x-hidden">
       <GameSceneTransition
         isVisible={sceneTransition.isVisible}
         direction={sceneTransition.direction}
@@ -645,7 +669,7 @@ export default function App() {
               if (plugin) {
                 handleEnterGame(plugin.slug);
               } else {
-                setActiveSection(sec);
+                navigateToSection(sec);
               }
             }}
             onEnterGame={(slug) => handleEnterGame(slug)}
@@ -668,20 +692,21 @@ export default function App() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-5 right-5 z-40 px-4 py-2.5 bg-white/95 border border-amber-200 rounded-2xl shadow-xl text-xs sm:text-sm text-amber-900 font-medium flex items-center gap-2 backdrop-blur-sm"
+              className="fixed bottom-24 md:bottom-5 right-4 sm:right-5 z-[60] max-w-[calc(100vw-2rem)] px-4 py-2.5 bg-[#FDFBF7]/95 border border-[#D9C6A8] rounded-2xl shadow-xl text-xs sm:text-sm text-[#1C1917] font-medium flex items-center gap-2 backdrop-blur-sm"
             >
               <span>{liveBanner}</span>
             </div>
           )}
 
-          <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-8">
-            <AnimatePresence mode="wait">
+          <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-7 overflow-x-clip">
+            <AnimatePresence mode="wait" custom={sectionDirection}>
               <motion.div
                 key={activeSection}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                transition={{ duration: 0.24, ease: 'easeOut' }}
+                custom={sectionDirection}
+                variants={hubSectionVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
                 className="space-y-10"
               >
                 {activeSection === 'catalog' && (
@@ -698,6 +723,10 @@ export default function App() {
                         gameTitle: plugin?.navTitle || slug,
                         requiredTierName,
                       });
+                      setIsSeatModalOpen(true);
+                    }}
+                    onOpenUpgradeModal={() => {
+                      setLockedGameContext(null);
                       setIsSeatModalOpen(true);
                     }}
                   />
@@ -737,7 +766,7 @@ export default function App() {
                     currentUser={currentUser}
                     config={commercialConfig}
                     activeRooms={firestoreRooms}
-                    onBackToCatalog={() => setActiveSection('catalog')}
+                    onBackToCatalog={() => navigateToSection('catalog')}
                   />
                 )}
               </motion.div>
@@ -747,7 +776,7 @@ export default function App() {
           <MinimalFooter
             activeSection={activeSection}
             friendsCount={friends.length}
-            onSelectSection={setActiveSection}
+            onSelectSection={navigateToSection}
             onOpenFriendModal={() => setIsFriendModalOpen(true)}
           />
         </>
@@ -776,7 +805,7 @@ export default function App() {
         quotaStatus={quotaStatus}
         isSuperAdmin={isSuperAdmin}
         onUserUpdated={setCurrentUser}
-        onOpenAdminDashboard={() => setActiveSection('admin-dashboard')}
+        onOpenAdminDashboard={() => navigateToSection('admin-dashboard')}
         lockedGameContext={lockedGameContext}
       />
     </div>

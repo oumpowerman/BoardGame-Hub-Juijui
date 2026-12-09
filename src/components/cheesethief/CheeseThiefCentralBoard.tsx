@@ -18,7 +18,10 @@ import {
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { HOUR_THAI_NAMES } from '../inperson/phases/phaseUtils';
-import { useBrowserFullscreen } from '../common/IpadFullscreenViewport';
+import {
+  useBrowserFullscreen,
+  useIpadViewportContext,
+} from '../common/IpadFullscreenViewport';
 import { CheeseThiefCircularArena } from './CheeseThiefCircularArena';
 import { CheeseThiefCinematicCutscenes } from './CheeseThiefFamilyAndCutscenes';
 import { useCheeseThief3DMode } from './three3d/useCheeseThief3DMode';
@@ -74,13 +77,19 @@ export const CheeseThiefCentralBoard: React.FC<
   onPlayAgain,
   onForceAdvancePhase,
 }) => {
+  const { isImmersiveMode, setImmersiveMode } = useIpadViewportContext();
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
+  const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
   const [activeCutscene, setActiveCutscene] =
     useState<IpadGrandCutsceneMode | null>(null);
   const prevStatusRef = useRef<string>(room.status);
 
-  const { isBrowserFullscreen, toggleBrowserFullscreen } =
-    useBrowserFullscreen();
+  const {
+    isBrowserFullscreen,
+    isStandalone,
+    isIOSOrIpadOS,
+    toggleBrowserFullscreen,
+  } = useBrowserFullscreen();
   const {
     displayMode,
     is3DEnabled,
@@ -128,11 +137,11 @@ export const CheeseThiefCentralBoard: React.FC<
   );
 
   return (
-    <div className="fixed inset-0 z-40 flex h-dvh w-screen flex-col overflow-hidden bg-[#0b0914] text-white">
+    <div className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#0b0914] text-white">
       {/* 1. Translucent Minimal Floating Top HUD (no backdrop-blur over WebGL when 3D is active) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-30 p-2.5">
         <AnimatePresence mode="wait">
-          {!isHudCollapsed ? (
+          {!effectiveHudCollapsed ? (
             <motion.div
               key="ct_expanded_minimal_hud"
               initial={{ y: -24, opacity: 0 }}
@@ -303,18 +312,20 @@ export const CheeseThiefCentralBoard: React.FC<
                   <span className="hidden sm:inline">ตารางคะแนน</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => void toggleBrowserFullscreen()}
-                  className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
-                  title="ขยายเต็มจอ 100%"
-                >
-                  {isBrowserFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                {!isStandalone && !isIOSOrIpadOS && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleBrowserFullscreen()}
+                    className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
+                    title="ขยายเต็มจอ 100%"
+                  >
+                    {isBrowserFullscreen ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -356,7 +367,10 @@ export const CheeseThiefCentralBoard: React.FC<
               </span>
               <button
                 type="button"
-                onClick={() => setIsHudCollapsed(false)}
+                onClick={() => {
+                  setIsHudCollapsed(false);
+                  setImmersiveMode(false);
+                }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-400 px-2 py-0.5 text-[11px] font-black text-amber-950"
               >
                 <Eye className="h-3 w-3" />

@@ -24,19 +24,19 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
   };
 
   return (
-    <footer className="border-t border-rose-100 bg-white/75 backdrop-blur-xs mt-10">
+    <footer className="border-t border-[#E8DFD1] bg-[#FDFBF7]/85 backdrop-blur-xs mt-10 pb-24 md:pb-0">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 space-y-3.5">
         {/* Row 1: Brand Identity + Primary Navigation */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-gradient-to-tr from-amber-200 via-rose-100 to-pink-100 border border-amber-300/80 flex items-center justify-center shrink-0">
-              <Dices className="w-3.5 h-3.5 text-amber-700" />
+            <span className="w-7 h-7 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0">
+              <Dices className="w-3.5 h-3.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-extrabold text-slate-800 truncate">
+              <div className="text-xs font-extrabold text-[#1C1917] truncate">
                 TabletopNexus
               </div>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-[#7A6C5B] truncate">
                 แพลตฟอร์มบอร์ดเกมปาร์ตี้ออนไลน์ · {GAME_REGISTRY.length} เกมเล่นสด
               </p>
             </div>
@@ -51,8 +51,8 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
               onClick={() => handleNavigate('catalog')}
               className={`whitespace-nowrap shrink-0 py-1.5 cursor-pointer transition-colors ${
                 activeSection === 'catalog'
-                  ? 'text-amber-800 font-bold'
-                  : 'text-slate-600 hover:text-amber-700 font-medium'
+                  ? 'text-[#9A7440] font-bold'
+                  : 'text-[#6E604E] hover:text-[#1C1917] font-medium'
               }`}
             >
               คลังเกม
@@ -62,8 +62,8 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
               onClick={() => handleNavigate('leaderboard')}
               className={`whitespace-nowrap shrink-0 py-1.5 cursor-pointer transition-colors ${
                 activeSection === 'leaderboard'
-                  ? 'text-amber-800 font-bold'
-                  : 'text-slate-600 hover:text-amber-700 font-medium'
+                  ? 'text-[#9A7440] font-bold'
+                  : 'text-[#6E604E] hover:text-[#1C1917] font-medium'
               }`}
             >
               ตารางอันดับ
@@ -71,7 +71,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
             <button
               type="button"
               onClick={onOpenFriendModal}
-              className="whitespace-nowrap shrink-0 py-1.5 text-slate-600 hover:text-amber-700 font-medium cursor-pointer transition-colors"
+              className="whitespace-nowrap shrink-0 py-1.5 text-[#6E604E] hover:text-[#1C1917] font-medium cursor-pointer transition-colors"
             >
               เพื่อน ({friendsCount})
             </button>
@@ -80,8 +80,8 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
               onClick={() => handleNavigate('architecture')}
               className={`whitespace-nowrap shrink-0 py-1.5 cursor-pointer transition-colors ${
                 activeSection === 'architecture'
-                  ? 'text-amber-800 font-bold'
-                  : 'text-slate-600 hover:text-amber-700 font-medium'
+                  ? 'text-[#9A7440] font-bold'
+                  : 'text-[#6E604E] hover:text-[#1C1917] font-medium'
               }`}
             >
               โครงสร้างระบบ
@@ -90,7 +90,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
         </div>
 
         {/* Row 2: Quiet Sub-bar */}
-        <div className="pt-3 border-t border-rose-100/80 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-slate-400">
+        <div className="pt-3 border-t border-[#EFE7DA] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-[#9B8C78]">
           <span>รองรับการเล่นร่วมกันบนมือถือและหน้าจอกลาง iPad</span>
           <span>TabletopNexus · ปาร์ตี้บอร์ดเกมสด</span>
         </div>

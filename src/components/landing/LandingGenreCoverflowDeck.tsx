@@ -162,8 +162,8 @@ export const LandingGenreCoverflowDeck: React.FC<
       >
         {games.map((item, idx) => {
           const relOffset = getCircularOffset(idx, safeActiveIndex, total);
-          // Windowed 3D Ring: only mount visible (-2..+2) + adjacent entry/exit wings (-3, +3)
-          if (Math.abs(relOffset) > 3) return null;
+          // Windowed 3D Ring: keep ±2 visible + ±3/±4 staging wings so rapid spins never unmount exiting cards mid-fade
+          if (total > 9 && Math.abs(relOffset) > 4) return null;
 
           return (
             <LandingGameCoverflowCard

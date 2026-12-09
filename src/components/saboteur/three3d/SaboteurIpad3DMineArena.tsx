@@ -55,8 +55,24 @@ export const SaboteurIpad3DMineArena: React.FC<
   onInspectTileOrProp,
   onWebGLError,
 }) => {
+  const arenaRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
+
+  // Native non-passive touchmove guard directly on the 3D WebGL arena so iPadOS Safari never triggers swipe-down dismiss or bounce
+  useEffect(() => {
+    const el = arenaRef.current;
+    if (!el) return;
+    const preventNativeTouchScroll = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    el.addEventListener('touchmove', preventNativeTouchScroll, {
+      passive: false,
+    });
+    return () => {
+      el.removeEventListener('touchmove', preventNativeTouchScroll);
+    };
+  }, []);
 
   const callbacksRef = useRef({ onInspectTileOrProp, onWebGLError });
   callbacksRef.current = { onInspectTileOrProp, onWebGLError };
@@ -489,7 +505,8 @@ export const SaboteurIpad3DMineArena: React.FC<
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden rounded-3xl border border-amber-700/50 bg-[#0d0907] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+      ref={arenaRef}
+      className="relative w-full h-full overflow-hidden overscroll-none rounded-3xl border border-amber-700/50 bg-[#0d0907] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
       {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
@@ -530,8 +547,8 @@ export const SaboteurIpad3DMineArena: React.FC<
         </button>
       </div>
 
-      {/* Bottom Gesture Hint */}
-      <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 rounded-xl bg-stone-950/90 border border-amber-500/40 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg">
+      {/* Bottom-Right Gesture Hint (kept clear of bottom-left iPad tabletop dock) */}
+      <div className="pointer-events-none hidden md:block absolute bottom-2.5 right-3 z-10 rounded-xl bg-stone-950/90 border border-amber-500/40 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg">
         ⛏️ ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม · แตะอุโมงค์หรืออุปกรณ์รอบเหมืองเพื่อส่อง 360°
       </div>
     </div>

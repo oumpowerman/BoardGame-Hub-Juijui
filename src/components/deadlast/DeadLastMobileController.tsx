@@ -23,7 +23,6 @@ import {
   DeadLastShowdownFanDeck,
   DeadLastVoteFanDeck,
 } from './DeadLastFanDeckHand';
-import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
 
 interface DeadLastMobileControllerProps {
   room: FirestoreRoom;
@@ -498,9 +497,6 @@ export const DeadLastMobileController: React.FC<
           )}
         </div>
       )}
-
-      {/* Cinematic AMBUSH & Showdown Clash Overlays on Mobile as well */}
-      <DeadLastCinematicOverlays room={room} players={players} />
     </div>
   );
 };

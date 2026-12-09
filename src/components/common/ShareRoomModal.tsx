@@ -76,8 +76,8 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: 'ชีสหนูอยู่ไหน — เข้าร่วมเล่นกับฉัน',
-          text: `เข้ามาร่วมเล่นบอร์ดเกม "ชีสหนูอยู่ไหน" ที่โต๊ะ [${roomName || roomCode}] รหัสห้อง: ${roomCode}`,
+          title: `${roomName || 'ชวนเล่นบอร์ดเกม'} — เข้าร่วมโต๊ะกับฉัน`,
+          text: `เข้ามาร่วมเล่นที่โต๊ะ [${roomName || roomCode}] รหัสห้อง: ${roomCode}`,
           url: joinUrl,
         });
       } catch {

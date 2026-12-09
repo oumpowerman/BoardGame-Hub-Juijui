@@ -33,6 +33,7 @@ import {
 import { useDeadLastGameMaster } from './useDeadLastGameMaster';
 import { DeadLastLobby } from './DeadLastLobby';
 import { DeadLastIpadBoardView } from './DeadLastIpadBoardView';
+import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
 import { DeadLastMobileController } from './DeadLastMobileController';
 import {
   DeadLastGameOverView,
@@ -214,7 +215,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
                 : undefined
             }
             onResetToLobby={
-              isHost
+              isHost || isIpadBoardView
                 ? () =>
                     void runAction(
                       () => resetDeadLastToLobby(room.id, seatedPlayers),
@@ -254,6 +255,14 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
 
         return (
           <>
+            {room.status !== 'lobby' && (
+              <DeadLastCinematicOverlays
+                room={room}
+                players={seatedPlayers}
+                variant="mobile-compact"
+              />
+            )}
+
             {room.status === 'lobby' && (
               <DeadLastLobby
                 room={room}

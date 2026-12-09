@@ -141,13 +141,13 @@ export const Navbar: React.FC<NavbarProps> = ({
       id: 'catalog',
       label: 'คลังบอร์ดเกม',
       icon: Gamepad2,
-      iconClass: 'text-pink-500',
+      iconClass: 'text-[#B08952]',
     },
     {
       id: 'leaderboard',
       label: 'ตารางอันดับ',
       icon: Trophy,
-      iconClass: 'text-amber-500',
+      iconClass: 'text-[#B08952]',
     },
     ...(isSuperAdmin
       ? [
@@ -155,7 +155,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             id: 'admin-dashboard' as const,
             label: 'แอดมิน',
             icon: Crown,
-            iconClass: 'text-amber-600',
+            iconClass: 'text-[#B08952]',
           },
         ]
       : []),
@@ -163,8 +163,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-50 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
+      <header className="fixed top-0 left-0 right-0 z-30 w-full max-w-full bg-[#FDFBF7]/92 backdrop-blur-md border-b border-[#E8DFD1]">
+        <div className="max-w-7xl mx-auto h-12 sm:h-16 flex items-center justify-between gap-4 sm:gap-8 px-3.5 sm:px-6">
           {/* Zone 1: Clean Single-Line Brand Wordmark */}
           <a
             href="#top"
@@ -172,13 +172,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               e.preventDefault();
               handleNavClick('catalog');
             }}
-            className="inline-flex items-center gap-2.5 text-slate-900 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 text-[#1C1917] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
           >
-            <span className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
-              <Dices className="w-4 h-4 text-amber-700" />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0">
+              <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
-            <span className="font-display font-extrabold tracking-tight text-base sm:text-lg text-slate-900">
-              <span className="inline sm:hidden">Tabletop</span>
+            <span className="font-display font-extrabold tracking-tight text-[15px] sm:text-lg text-[#1C1917]">
+              <span className="inline sm:hidden">TabletopNexus</span>
               <span className="hidden sm:inline">TabletopNexus</span>
             </span>
           </a>
@@ -194,11 +194,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => handleNavClick('catalog')}
               className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeSection === 'catalog'
-                  ? 'text-slate-950 font-semibold'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'text-[#1C1917] font-semibold'
+                  : 'text-[#6E604E] hover:text-[#1C1917]'
               }`}
             >
-              <Gamepad2 className="w-4 h-4 text-pink-500 shrink-0" />
+              <Gamepad2 className="w-4 h-4 text-[#B08952] shrink-0" />
               <span>คลังบอร์ดเกม</span>
               {activeSection === 'catalog' && (
                 <motion.span
@@ -208,7 +208,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       ? { duration: 0 }
                       : { type: 'spring', stiffness: 420, damping: 34 }
                   }
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-600 rounded-full"
+                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#B08952] rounded-full"
                 />
               )}
             </button>
@@ -225,13 +225,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isCurrentGameActive || isGamesMenuOpen
-                    ? 'text-slate-950 font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'text-[#1C1917] font-semibold'
+                    : 'text-[#6E604E] hover:text-[#1C1917]'
                 }`}
               >
-                <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                <Sparkles className="w-4 h-4 text-[#B08952] shrink-0" />
                 <span>โต๊ะเล่นสด</span>
-                <span className="font-mono tabular-nums text-xs text-slate-400">
+                <span className="font-mono tabular-nums text-xs text-stone-400">
                   ({totalLiveRooms})
                 </span>
                 <ChevronDown
@@ -247,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         ? { duration: 0 }
                         : { type: 'spring', stiffness: 420, damping: 34 }
                     }
-                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-600 rounded-full"
+                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#B08952] rounded-full"
                   />
                 )}
               </button>
@@ -339,8 +339,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onClick={() => handleNavClick(item.id)}
                     className={`relative h-full inline-flex items-center gap-1.5 px-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       isActive
-                        ? 'text-slate-950 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-[#1C1917] font-semibold'
+                        : 'text-[#6E604E] hover:text-[#1C1917]'
                     }`}
                   >
                     <Icon className={`w-4 h-4 shrink-0 ${item.iconClass}`} />
@@ -353,7 +353,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             ? { duration: 0 }
                             : { type: 'spring', stiffness: 420, damping: 34 }
                         }
-                        className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber-600 rounded-full"
+                        className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#B08952] rounded-full"
                       />
                     )}
                   </button>
@@ -361,23 +361,30 @@ export const Navbar: React.FC<NavbarProps> = ({
               })}
           </nav>
 
-          {/* Zone 3: Single Unified Account & Actions Dropdown Trigger */}
+          {/* Zone 3: Slim Circular Avatar (Mobile) / Account Trigger (Tablet & Desktop) */}
           <div className="relative shrink-0" ref={accountDropdownRef}>
             <button
               type="button"
               aria-haspopup="menu"
               aria-expanded={isAccountMenuOpen}
+              aria-label={`เมนูบัญชี ${currentUser.accountName}`}
               onClick={() => {
                 setIsGamesMenuOpen(false);
                 setIsAccountMenuOpen((prev) => !prev);
               }}
-              className={`inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-lg border transition-colors cursor-pointer whitespace-nowrap min-h-[40px] ${
+              className={`relative inline-flex items-center justify-center sm:justify-start gap-0 sm:gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:min-h-[40px] sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-full sm:rounded-lg sm:border transition-colors cursor-pointer whitespace-nowrap ${
                 isAccountMenuOpen
-                  ? 'bg-slate-100 border-slate-300 text-slate-950'
-                  : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-800'
+                  ? 'sm:bg-[#F5EFE4] sm:border-[#D4C3AA] text-[#1C1917]'
+                  : 'sm:bg-white sm:hover:bg-[#FAF7F2] sm:border-[#E5DAC8] text-[#1C1917]'
               }`}
             >
-              <span className="relative w-7 h-7 rounded-full bg-amber-100 border border-amber-300/80 flex items-center justify-center font-bold text-amber-950 text-[11px] overflow-hidden shrink-0">
+              <span
+                className={`relative w-8 h-8 sm:w-7 sm:h-7 rounded-full bg-[#F4E7CF] border flex items-center justify-center font-bold text-[#3D2E1C] text-[11px] overflow-hidden shrink-0 ${
+                  isAccountMenuOpen
+                    ? 'border-[#B08952] ring-2 ring-[#B08952]/25 sm:ring-0'
+                    : 'border-[#C8A46B]/80'
+                }`}
+              >
                 {currentUser.avatarUrl ? (
                   <img
                     src={currentUser.avatarUrl}
@@ -390,18 +397,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 )}
               </span>
 
-              <span className="text-xs font-semibold text-slate-900 truncate max-w-[110px] sm:max-w-[140px]">
+              {pendingRequestsCount > 0 && (
+                <span className="sm:hidden absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white font-mono tabular-nums text-[9px] font-bold leading-none flex items-center justify-center ring-2 ring-[#FDFBF7]">
+                  {pendingRequestsCount}
+                </span>
+              )}
+
+              <span className="hidden sm:inline text-xs font-semibold text-[#1C1917] truncate max-w-[140px]">
                 {currentUser.accountName}
               </span>
 
               {pendingRequestsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-mono tabular-nums text-[10px] font-bold leading-none">
+                <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-rose-600 text-white font-mono tabular-nums text-[10px] font-bold leading-none">
                   {pendingRequestsCount}
                 </span>
               )}
 
               <ChevronDown
-                className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 shrink-0 ${
+                className={`hidden sm:block w-3.5 h-3.5 text-[#8C7454] transition-transform duration-150 shrink-0 ${
                   isAccountMenuOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -509,82 +522,162 @@ export const Navbar: React.FC<NavbarProps> = ({
             </AnimatePresence>
           </div>
         </div>
+      </header>
+      <div className="h-12 sm:h-16" aria-hidden="true" />
 
-        {/* Compact Mobile Navigation Strip */}
+      {/* One-Handed Floating Ivory-Champagne Mobile Bottom Dock */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
         <nav
           aria-label="เมนูมือถือ"
-          className="flex md:hidden items-center justify-around gap-1 px-2 py-1 border-t border-slate-100 bg-slate-50/80 w-full max-w-full"
+          className="pointer-events-auto mx-auto max-w-md flex items-center justify-around gap-1 p-1 rounded-2xl bg-[#FDFBF7]/94 backdrop-blur-md border border-[#E2D6C3] shadow-[0_12px_32px_-12px_rgba(28,25,23,0.22)]"
         >
-          <button
+          <motion.button
             type="button"
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 32 }}
             onClick={() => handleNavClick('catalog')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              activeSection === 'catalog'
-                ? 'bg-white text-slate-950 shadow-2xs'
-                : 'text-slate-600'
+            className={`relative z-10 flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
+              activeSection === 'catalog' && !isGamesMenuOpen
+                ? 'text-[#1C1917] font-bold'
+                : 'text-[#7A6C5B] font-medium'
             }`}
           >
-            <Gamepad2 className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-            <span>คลังเกม</span>
-          </button>
+            {activeSection === 'catalog' && !isGamesMenuOpen && (
+              <motion.span
+                layoutId="mobile-bottom-dock-active"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: 'spring', stiffness: 440, damping: 34 }
+                }
+                className="absolute inset-0 -z-10 rounded-xl bg-[#F4EBDD] ring-1 ring-[#D9C6A8]/80"
+              />
+            )}
+            <Gamepad2
+              className={`w-[18px] h-[18px] shrink-0 ${
+                activeSection === 'catalog' && !isGamesMenuOpen
+                  ? 'text-[#9A7440]'
+                  : 'text-[#8C7454]'
+              }`}
+            />
+            <span className="text-[11px] leading-tight">คลังเกม</span>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 32 }}
             onClick={() => {
               setIsAccountMenuOpen(false);
               setIsGamesMenuOpen((prev) => !prev);
             }}
-            className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+            className={`relative z-10 flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
               isCurrentGameActive || isGamesMenuOpen
-                ? 'bg-white text-slate-950 shadow-2xs'
-                : 'text-slate-600'
+                ? 'text-[#1C1917] font-bold'
+                : 'text-[#7A6C5B] font-medium'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span className="font-mono tabular-nums">โต๊ะสด ({totalLiveRooms})</span>
-          </button>
+            {(isCurrentGameActive || isGamesMenuOpen) && (
+              <motion.span
+                layoutId="mobile-bottom-dock-active"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: 'spring', stiffness: 440, damping: 34 }
+                }
+                className="absolute inset-0 -z-10 rounded-xl bg-[#F4EBDD] ring-1 ring-[#D9C6A8]/80"
+              />
+            )}
+            <Sparkles
+              className={`w-[18px] h-[18px] shrink-0 ${
+                isCurrentGameActive || isGamesMenuOpen
+                  ? 'text-[#9A7440]'
+                  : 'text-[#8C7454]'
+              }`}
+            />
+            <span className="text-[11px] leading-tight font-mono tabular-nums">
+              โต๊ะสด ({totalLiveRooms})
+            </span>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 500, damping: 32 }}
             onClick={() => handleNavClick('leaderboard')}
-            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-              activeSection === 'leaderboard'
-                ? 'bg-white text-slate-950 shadow-2xs'
-                : 'text-slate-600'
+            className={`relative z-10 flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
+              activeSection === 'leaderboard' && !isGamesMenuOpen
+                ? 'text-[#1C1917] font-bold'
+                : 'text-[#7A6C5B] font-medium'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-            <span>อันดับ</span>
-          </button>
+            {activeSection === 'leaderboard' && !isGamesMenuOpen && (
+              <motion.span
+                layoutId="mobile-bottom-dock-active"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: 'spring', stiffness: 440, damping: 34 }
+                }
+                className="absolute inset-0 -z-10 rounded-xl bg-[#F4EBDD] ring-1 ring-[#D9C6A8]/80"
+              />
+            )}
+            <Trophy
+              className={`w-[18px] h-[18px] shrink-0 ${
+                activeSection === 'leaderboard' && !isGamesMenuOpen
+                  ? 'text-[#9A7440]'
+                  : 'text-[#8C7454]'
+              }`}
+            />
+            <span className="text-[11px] leading-tight">อันดับ</span>
+          </motion.button>
 
           {isSuperAdmin && (
-            <button
+            <motion.button
               type="button"
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 500, damping: 32 }}
               onClick={() => handleNavClick('admin-dashboard')}
-              className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                activeSection === 'admin-dashboard'
-                  ? 'bg-slate-900 text-amber-300'
-                  : 'text-slate-700'
+              className={`relative z-10 flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-xl whitespace-nowrap cursor-pointer ${
+                activeSection === 'admin-dashboard' && !isGamesMenuOpen
+                  ? 'text-[#E8CFA0] font-bold'
+                  : 'text-[#7A6C5B] font-medium'
               }`}
             >
-              <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>แอดมิน</span>
-            </button>
+              {activeSection === 'admin-dashboard' && !isGamesMenuOpen && (
+                <motion.span
+                  layoutId="mobile-bottom-dock-active"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 440, damping: 34 }
+                  }
+                  className="absolute inset-0 -z-10 rounded-xl bg-[#1C1917] ring-1 ring-[#C8A46B]/40"
+                />
+              )}
+              <Crown
+                className={`w-[18px] h-[18px] shrink-0 ${
+                  activeSection === 'admin-dashboard' && !isGamesMenuOpen
+                    ? 'text-[#E8CFA0]'
+                    : 'text-[#8C7454]'
+                }`}
+              />
+              <span className="text-[11px] leading-tight">แอดมิน</span>
+            </motion.button>
           )}
         </nav>
-      </header>
-      <div className="h-[92px] md:h-16" aria-hidden="true" />
+      </div>
 
       {/* Mobile Live Rooms Sheet */}
       <AnimatePresence>
         {isGamesMenuOpen && (
-          <div className="md:hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs p-3">
+          <div className="md:hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#1C1917]/40 backdrop-blur-xs p-3 pb-24">
             <motion.div
               initial={prefersReducedMotion ? false : { opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               exit={prefersReducedMotion ? undefined : { opacity: 0, y: 24 }}
               transition={{ duration: 0.18, ease: SMOOTH_EASE }}
-              className="w-full max-w-sm max-h-[82dvh] overflow-y-auto bg-white rounded-2xl p-4 shadow-2xl border border-slate-200 space-y-2"
+              className="w-full max-w-sm max-h-[75dvh] overflow-y-auto bg-[#FDFBF7] rounded-2xl p-4 shadow-2xl border border-[#E2D6C3] space-y-2"
             >
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                 <span className="text-xs font-bold text-slate-900">

@@ -41,7 +41,10 @@ import {
   getValidSetupVillageVertices,
   getValidUpgradeCitadelVertices,
 } from '../../utils/ayutthayaEngine';
-import { useBrowserFullscreen } from '../common/IpadFullscreenViewport';
+import {
+  useBrowserFullscreen,
+  useIpadViewportContext,
+} from '../common/IpadFullscreenViewport';
 import {
   AyutthayaBoardInteractionMode,
   AyutthayaHexMapSvg,
@@ -78,7 +81,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   const [ipadBuildMode, setIpadBuildMode] = useState<
     'none' | 'canal' | 'village' | 'citadel'
   >('none');
+  const { isImmersiveMode, setImmersiveMode } = useIpadViewportContext();
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
+  const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
   const [is3DMode, setIs3DMode] = useState<boolean>(true);
   const [cameraViewMode, setCameraViewMode] =
     useState<Ayutthaya3DCameraView>('tilted');
@@ -86,8 +91,12 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
     useState<Ayutthaya3DShowcaseId | null>(null);
   const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
 
-  const { isBrowserFullscreen, toggleBrowserFullscreen } =
-    useBrowserFullscreen();
+  const {
+    isBrowserFullscreen,
+    isStandalone,
+    isIOSOrIpadOS,
+    toggleBrowserFullscreen,
+  } = useBrowserFullscreen();
 
   const gameState = getAyutthayaStateFromRoom(room);
   const activePlayerId = gameState.activePlayerId;
@@ -138,11 +147,11 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   }, [gameState.subPhase, gameState.freeCanalsRemaining, ipadBuildMode]);
 
   return (
-    <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#071120] text-[#F5EFE0]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#071120] text-[#F5EFE0]">
       {/* 1. Translucent Minimal Floating Top HUD (Collapsible for 100% Zero-Clutter Board) */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5">
         <AnimatePresence mode="wait">
-          {!isHudCollapsed ? (
+          {!effectiveHudCollapsed ? (
             <motion.div
               key="expanded_minimal_hud"
               initial={{ y: -24, opacity: 0 }}
@@ -419,18 +428,20 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 >
                   <BookOpen className="h-3.5 w-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void toggleBrowserFullscreen()}
-                  className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
-                  title="ขยายเต็มจอ 100%"
-                >
-                  {isBrowserFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                {!isStandalone && !isIOSOrIpadOS && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleBrowserFullscreen()}
+                    className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
+                    title="ขยายเต็มจอ 100%"
+                  >
+                    {isBrowserFullscreen ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setIsHudCollapsed(true)}
@@ -471,7 +482,10 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setIsHudCollapsed(false)}
+                onClick={() => {
+                  setIsHudCollapsed(false);
+                  setImmersiveMode(false);
+                }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-400 px-2 py-0.5 text-[11px] font-black text-slate-950"
               >
                 <Eye className="h-3 w-3" />

@@ -44,6 +44,7 @@ import {
 import { SaboteurIpad3DMineArena } from './three3d/SaboteurIpad3DMineArena';
 import { Saboteur3DInspectModal } from './three3d/Saboteur3DInspectModal';
 import { Saboteur3DShowcaseItem } from './three3d/saboteur3DModels';
+import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
 
 interface SaboteurIpadBoardViewProps {
   room: FirestoreRoom;
@@ -82,7 +83,9 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
   onAdvanceNextRound,
   onResetToLobby,
 }) => {
+  const { isImmersiveMode, setImmersiveMode } = useIpadViewportContext();
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
+  const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
   const [showRhythmBar, setShowRhythmBar] = useState<boolean>(false);
   const [is3DMineMode, setIs3DMineMode] = useState<boolean>(true);
   const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
@@ -267,10 +270,10 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
   };
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden flex flex-col bg-[#0e0b09] text-stone-100 select-none">
+    <div className="relative h-full w-full overflow-hidden overscroll-none flex flex-col bg-[#0e0b09] text-stone-100 select-none touch-none">
       {/* Collapsible Translucent Minimal Top HUD */}
       <AnimatePresence initial={false}>
-        {!isHudCollapsed ? (
+        {!effectiveHudCollapsed ? (
           <motion.header
             key="expanded-hud"
             initial={{ opacity: 0, y: -16 }}
@@ -413,10 +416,17 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             className="fixed top-2.5 left-3 z-30 flex items-center gap-2"
+            style={{
+              top: 'max(0.625rem, env(safe-area-inset-top, 0px))',
+              left: 'max(0.75rem, env(safe-area-inset-left, 0px))',
+            }}
           >
             <button
               type="button"
-              onClick={() => setIsHudCollapsed(false)}
+              onClick={() => {
+                setIsHudCollapsed(false);
+                setImmersiveMode(false);
+              }}
               className={`h-9 px-3 rounded-full bg-stone-900/95 hover:bg-stone-800 border border-amber-500/50 text-amber-300 text-xs font-black flex items-center gap-1.5 shadow-lg ${
                 is3DMineMode ? '' : 'backdrop-blur-md'
               } cursor-pointer`}
@@ -441,12 +451,18 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
       )}
 
       {/* 100% Fullscreen Underground Gold Mine Arena surrounded by Dwarven Seats */}
-      <main className="flex-1 min-h-0 flex flex-col justify-between px-3 sm:px-5 py-2 sm:py-3 gap-2 overflow-hidden">
+      <main
+        className={`flex-1 min-h-0 flex flex-col justify-between overflow-hidden ${
+          isImmersiveMode ? 'px-1.5 py-1.5 gap-1.5' : 'px-3 sm:px-5 py-2 sm:py-3 gap-2'
+        }`}
+      >
         {/* TOP PERIMETER: Dwarven Miner Seats + Floating Last Event Pill */}
         <div className="flex flex-col gap-1.5 shrink-0">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {topSeats.map(renderMinerSeatBadge)}
-          </div>
+          {!isImmersiveMode && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {topSeats.map(renderMinerSeatBadge)}
+            </div>
+          )}
 
           {/* Compact Status / Phase Action Strip */}
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -566,7 +582,10 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
               onWebGLError={() => setIs3DMineMode(false)}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center overflow-auto">
+            <div
+              data-ipad-scrollable="true"
+              className="w-full h-full flex items-center justify-center overflow-auto touch-pan-x touch-pan-y"
+            >
               <SaboteurMineBoard
                 board={board}
                 highlightCoord={room.sabLastEvent?.highlightCoord}
@@ -577,7 +596,7 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
         </div>
 
         {/* BOTTOM PERIMETER: Dwarven Miner Seats */}
-        {bottomSeats.length > 0 && (
+        {!isImmersiveMode && bottomSeats.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
             {bottomSeats.map(renderMinerSeatBadge)}
           </div>

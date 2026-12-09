@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { BOARD_GAMES } from '../../data/seedData';
@@ -51,6 +51,22 @@ function detectViewportTier(): CoverflowViewportTier {
   return 'desktop';
 }
 
+function computeCircularSpinDelta(
+  fromIndex: number,
+  toIndex: number,
+  total: number
+): number {
+  if (total <= 1 || fromIndex === toIndex) return 0;
+  let diff = (((toIndex - fromIndex) % total) + total) % total;
+  if (diff > total / 2) {
+    diff -= total;
+  } else if (diff === total / 2 && toIndex < fromIndex) {
+    // Exact half-ring tie-breaker follows left-to-right tab order
+    diff = -diff;
+  }
+  return diff;
+}
+
 export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
   config,
   onStartFree,
@@ -60,7 +76,25 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
     detectViewportTier
   );
   const [activeIndex, setActiveIndex] = useState(0);
+  const [spinTargetIndex, setSpinTargetIndex] = useState<number | null>(null);
+  const activeIndexRef = useRef(0);
+  const spinTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = Boolean(useReducedMotion());
+
+  const cancelSpin = useCallback(() => {
+    if (spinTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(spinTimerRef.current);
+    }
+    spinTimerRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
+
+  useEffect(() => {
+    return () => cancelSpin();
+  }, [cancelSpin]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -114,15 +148,76 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
 
   useEffect(() => {
     if (orderedGames.length > 0 && activeIndex >= orderedGames.length) {
+      cancelSpin();
+      setSpinTargetIndex(null);
       setActiveIndex(0);
     }
-  }, [activeIndex, orderedGames.length]);
+  }, [activeIndex, cancelSpin, orderedGames.length]);
+
+  const animateToIndex = useCallback(
+    (rawTargetIndex: number) => {
+      const total = orderedGames.length;
+      if (total === 0) return;
+
+      const targetIndex = ((rawTargetIndex % total) + total) % total;
+      cancelSpin();
+
+      const currentIndex = Math.max(
+        0,
+        Math.min(total - 1, activeIndexRef.current)
+      );
+      const delta = computeCircularSpinDelta(currentIndex, targetIndex, total);
+
+      if (delta === 0) {
+        setSpinTargetIndex(null);
+        return;
+      }
+
+      if (prefersReducedMotion || Math.abs(delta) === 1 || typeof window === 'undefined') {
+        setSpinTargetIndex(null);
+        activeIndexRef.current = targetIndex;
+        setActiveIndex(targetIndex);
+        return;
+      }
+
+      const direction = delta > 0 ? 1 : -1;
+      const totalSteps = Math.abs(delta);
+      const stepMs = totalSteps >= 5 ? 72 : totalSteps >= 4 ? 76 : 84;
+
+      setSpinTargetIndex(targetIndex);
+
+      let completed = 0;
+      const runTick = () => {
+        completed += 1;
+        const nextIdx =
+          (((activeIndexRef.current + direction) % total) + total) % total;
+        activeIndexRef.current = nextIdx;
+        setActiveIndex(nextIdx);
+
+        if (completed >= totalSteps || nextIdx === targetIndex) {
+          spinTimerRef.current = null;
+          setSpinTargetIndex(null);
+          return;
+        }
+
+        spinTimerRef.current = window.setTimeout(runTick, stepMs);
+      };
+
+      // Fire step 1 immediately for zero-latency tactile response
+      runTick();
+    },
+    [cancelSpin, orderedGames.length, prefersReducedMotion]
+  );
 
   const safeIndex =
     orderedGames.length > 0
       ? Math.max(0, Math.min(orderedGames.length - 1, activeIndex))
       : 0;
-  const activeGenreId = orderedGames[safeIndex]?.game.categoryId as
+  const tabDisplayIndex =
+    spinTargetIndex !== null && orderedGames.length > 0
+      ? Math.max(0, Math.min(orderedGames.length - 1, spinTargetIndex))
+      : safeIndex;
+  const activeGenreId = orderedGames[tabDisplayIndex]?.game.categoryId as
     | GenreId
     | undefined;
   const activeGenreMeta =
@@ -131,7 +226,7 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
   const handleSelectGenreTab = (genreId: GenreId) => {
     const targetRange = genreRanges.find((r) => r.id === genreId);
     if (!targetRange) return;
-    setActiveIndex(targetRange.startIndex);
+    animateToIndex(targetRange.startIndex);
   };
 
   return (
@@ -236,7 +331,7 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
             <LandingGenreCoverflowDeck
               games={orderedGames}
               activeIndex={safeIndex}
-              onChangeIndex={setActiveIndex}
+              onChangeIndex={animateToIndex}
               activeGenreTitle={activeGenreMeta?.title || ''}
               activeGenreStartIndex={activeGenreMeta?.startIndex ?? 0}
               activeGenreCount={activeGenreMeta?.count ?? orderedGames.length}
