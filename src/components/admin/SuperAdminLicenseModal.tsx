@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Dices, KeyRound, Loader2 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import {
   CommercialConfigDoc,
   LicensePackageDoc,

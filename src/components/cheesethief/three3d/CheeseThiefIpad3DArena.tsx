@@ -1,24 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import {
-  Clock,
-  FastForward,
-  Hand,
-  Play,
-  QrCode,
-  RotateCcw,
-  Trophy,
-} from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../../firebase/tableService';
-import { getCheeseThiefRoleDetails } from '../../inperson/phases/phaseUtils';
 import {
-  CheeseThiefFamilyInterrogationBox,
-  CheeseThiefFamilyPenaltyCard,
-  CheeseThiefNightDecoyRhythmBar,
-  getPlayerFamilyFunTitle,
-} from '../CheeseThiefFamilyAndCutscenes';
-import {
-  MouseFigurineHandle,
   createBoardgameRenderer,
   createClockHourPegs,
   createCuteMouseFigurine,
@@ -27,13 +10,23 @@ import {
   createTabletopOilLantern,
   createTabletopStage,
   createVolumetricBeamCone,
-  createWoodenDie,
-  createWoodenDiceCup,
   dampAlpha,
   getDieQuaternionForValue,
-  getMouseColorForPlayer,
   smoothBounce,
 } from './cheeseThiefModels';
+import {
+  ArenaLiveSnapshot,
+  BANDIT_RIM_STOP_X,
+  BANDIT_RIM_STOP_Z,
+  ProjectedHourLabel,
+  ProjectedSeatLabel,
+  buildArenaSeats,
+  createInteractiveHaloRing,
+  projectArenaOverlayLabels,
+  rebuildVoteArcs,
+  sampleRimSafeEscapeCurve,
+} from './cheeseThiefArenaHelpers';
+import { CheeseThiefIpad3DHud } from './CheeseThiefIpad3DHud';
 
 export interface CheeseThiefIpad3DArenaProps {
   room: FirestoreRoom;
@@ -49,29 +42,6 @@ export interface CheeseThiefIpad3DArenaProps {
   onOpenScoreModal: () => void;
   onForceAdvancePhase?: () => void;
   onWebGLError?: () => void;
-}
-
-interface ProjectedSeatLabel {
-  id: string;
-  name: string;
-  score: number;
-  roundPts: number;
-  votesOnMe: number;
-  statusText: string;
-  roleBadge?: string;
-  funTitle?: string;
-  isAccused: boolean;
-  xPct: number;
-  yPct: number;
-  visible: boolean;
-}
-
-interface ProjectedHourLabel {
-  hour: number;
-  xPct: number;
-  yPct: number;
-  active: boolean;
-  visible: boolean;
 }
 
 export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
@@ -141,8 +111,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     [players]
   );
 
-  // Live reactive snapshot read inside the Three.js animation loop
-  const liveRef = useRef({
+  const liveRef = useRef<ArenaLiveSnapshot>({
     status: room.status,
     currentHour,
     stolenHour,
@@ -163,7 +132,6 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
   useEffect(() => {
     const lv = liveRef.current;
     const nowStolen = Boolean(room.cheeseStolen);
-    // Trigger live silent stealth heist on the 3D table right when cheese is grabbed during stolenHour
     if (
       nowStolen &&
       !lv.prevCheeseStolen &&
@@ -205,7 +173,18 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     bundleRef.current?.setPaused(Boolean(isPaused));
   }, [isPaused]);
 
-  // Allow gentle horizontal finger drag on iPad to rotate the camera around the 3D table
+  const handleGrabCheeseWithArenaSync = () => {
+    const lv = liveRef.current;
+    if (
+      lv.status === 'night_phases' &&
+      lv.currentHour === lv.stolenHour &&
+      !lv.cheeseStolen
+    ) {
+      lv.pendingSilentHeist = true;
+    }
+    callbacksRef.current.onGrabCheese();
+  };
+
   const dragXRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -237,24 +216,19 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     camera.position.set(0, 5.7, 6.8);
     camera.lookAt(0, 0.25, 0.25);
 
-    // Warm Wooden Tabletop + Ceramic Plate + Paw Prints Trail
     const stage = createTabletopStage();
     scene.add(stage.group);
 
-    // 1:00 to 6:00 AM glowing brass clock pegs around center plate
     const clockPegs = createClockHourPegs(1.66);
     scene.add(clockPegs.group);
 
-    // Miniature handcrafted oil lantern sitting on upper-left rim of table
     const lantern = createTabletopOilLantern(1.18);
     lantern.group.position.set(-3.75, 0.0, -2.15);
     scene.add(lantern.group);
 
-    // Floating golden dust motes / night fireflies
     const motes = createGoldenDustMotes(72, 4.9, 3.2);
     scene.add(motes.points);
 
-    // Volumetric Morning Sunrise Sunbeam Cone (fades in smoothly at Dawn/Voting)
     const sunbeam = createVolumetricBeamCone({
       topRadius: 0.9,
       bottomRadius: 3.1,
@@ -267,25 +241,32 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     sunbeam.mesh.rotation.x = -0.14;
     scene.add(sunbeam.mesh);
 
-    // Center Golden Swiss Cheese Wedge
     const cheese = createSwissCheeseWedge(1.12);
     cheese.position.set(0, 0.1, 0);
     cheese.traverse((ch) => {
       ch.userData = { interactiveType: 'ipad_cheese' };
     });
+    const cheeseHit = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.05, 1.05, 1.0, 16),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    cheeseHit.position.y = 0.4;
+    cheeseHit.userData = { interactiveType: 'ipad_cheese' };
+    cheese.add(cheeseHit);
     scene.add(cheese);
 
-    // Center Plate Spotlight
+    const cheeseHalo = createInteractiveHaloRing(0.95, 1.22, 0xfbbf24);
+    cheeseHalo.mesh.position.set(0, 0.068, 0);
+    scene.add(cheeseHalo.mesh);
+
     const plateSpot = new THREE.PointLight(0xffcb66, 1.8, 12, 1.6);
     plateSpot.position.set(0, 3.1, 0.15);
     scene.add(plateSpot);
 
-    // Moonlight Rim Directional Light (rises during night_phases)
     const moonLight = new THREE.DirectionalLight(0x88a8ff, 0.2);
     moonLight.position.set(-4.5, 6.2, -4.0);
     scene.add(moonLight);
 
-    // Anonymous Bandit Mouse for the Live Silent Stealth Heist on the table
     const stealthBandit = createCuteMouseFigurine({
       bodyColor: '#4B485A',
       isBandit: true,
@@ -295,134 +276,27 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     stealthBandit.group.visible = false;
     scene.add(stealthBandit.group);
 
-    // Seated Player Mouse Figurines + Sliding Wooden Dice Cups + Hidden 3D Dice
-    interface SeatEntity {
-      playerId: string;
-      angle: number;
-      mouse: MouseFigurineHandle;
-      cup: THREE.Group;
-      die: THREE.Group;
-      seatPos: THREE.Vector3;
-      cupOuterPos: THREE.Vector3;
-      cupInnerPos: THREE.Vector3;
-      phaseOffset: number;
-    }
+    const seatEntities = buildArenaSeats(scene, liveRef.current.players);
 
-    const seatEntities: SeatEntity[] = [];
-    const initialPlayers = liveRef.current.players;
-    const seatCount = Math.max(initialPlayers.length, 1);
-
-    initialPlayers.forEach((p, idx) => {
-      const angle = (idx / seatCount) * Math.PI * 2 - Math.PI / 2;
-      const colorHex = getMouseColorForPlayer(p.id, idx);
-
-      const seatPos = new THREE.Vector3(
-        Math.cos(angle) * 3.55,
-        0,
-        Math.sin(angle) * 3.55
-      );
-      const cupOuterPos = new THREE.Vector3(
-        Math.cos(angle) * 2.85,
-        0,
-        Math.sin(angle) * 2.85
-      );
-      const cupInnerPos = new THREE.Vector3(
-        Math.cos(angle) * 2.15,
-        0,
-        Math.sin(angle) * 2.15
-      );
-
-      const mouse = createCuteMouseFigurine({
-        bodyColor: colorHex,
-        sleeping: false,
-        scale: 0.88,
-      });
-      mouse.group.position.copy(seatPos);
-      mouse.group.lookAt(0, 0, 0);
-      scene.add(mouse.group);
-
-      const cup = createWoodenDiceCup({
-        accentHex: colorHex,
-        scale: 0.62,
-      });
-      cup.position.copy(cupOuterPos);
-      cup.visible = false;
-      scene.add(cup);
-
-      const die = createWoodenDie(0.36);
-      die.position.set(cupInnerPos.x, 0.18, cupInnerPos.z);
-      die.visible = false;
-      scene.add(die);
-
-      seatEntities.push({
-        playerId: p.id,
-        angle,
-        mouse,
-        cup,
-        die,
-        seatPos,
-        cupOuterPos,
-        cupInnerPos,
-        phaseOffset: idx * 1.15,
-      });
-    });
-
-    // Dynamic Group for 3D Vote Accusation Arcs during voting / game_over
     const voteArcsGroup = new THREE.Group();
     scene.add(voteArcsGroup);
     let lastVoteSig = '';
 
-    const rebuildVoteArcs = (
-      currentPlayers: FirestorePlayer[],
-      accusedId: string
-    ) => {
-      while (voteArcsGroup.children.length > 0) {
-        const ch = voteArcsGroup.children[0] as THREE.Mesh;
-        voteArcsGroup.remove(ch);
-        ch.geometry?.dispose();
-        if (ch.material && !Array.isArray(ch.material)) {
-          ch.material.dispose();
-        }
-      }
-
-      const entityById = new Map(seatEntities.map((s) => [s.playerId, s]));
-      for (const voter of currentPlayers) {
-        if (!voter.voteTargetId) continue;
-        const from = entityById.get(voter.id);
-        const to = entityById.get(voter.voteTargetId);
-        if (!from || !to) continue;
-
-        const isHit = accusedId && accusedId === voter.voteTargetId;
-        const start = new THREE.Vector3(from.seatPos.x, 0.85, from.seatPos.z);
-        const end = new THREE.Vector3(to.seatPos.x, 0.95, to.seatPos.z);
-        const mid = start
-          .clone()
-          .add(end)
-          .multiplyScalar(0.5);
-        mid.y = 1.95;
-
-        const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-        const tubeGeo = new THREE.TubeGeometry(
-          curve,
-          24,
-          isHit ? 0.048 : 0.032,
-          8,
-          false
-        );
-        const tubeMat = new THREE.MeshBasicMaterial({
-          color: isHit ? 0xf43f5e : 0xfacc15,
-          transparent: true,
-          opacity: isHit ? 0.9 : 0.72,
-        });
-        voteArcsGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
-      }
-    };
-
-    // Raycaster so the Cheese Thief can tap directly on the 3D golden cheese on the iPad
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    let downPt: { x: number; y: number } | null = null;
+
+    const handleCanvasPointerDown = (ev: PointerEvent) => {
+      downPt = { x: ev.clientX, y: ev.clientY };
+    };
 
     const handleCanvasPointerUp = (ev: PointerEvent) => {
+      const start = downPt;
+      downPt = null;
+      if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 8) {
+        return;
+      }
+
       const lv = liveRef.current;
       if (
         lv.status !== 'night_phases' ||
@@ -438,10 +312,12 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObject(cheese, true);
       if (hits.length > 0) {
+        lv.pendingSilentHeist = true;
         callbacksRef.current.onGrabCheese();
       }
     };
 
+    renderer.domElement.addEventListener('pointerdown', handleCanvasPointerDown);
     renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
 
     const handleContextLost = (ev: Event) => {
@@ -461,6 +337,7 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
     const scratchCupPos = new THREE.Vector3();
     const scratchCamPos = new THREE.Vector3();
     const scratchDieQuat = new THREE.Quaternion();
+    const escapePose = { x: 0, z: 0, headingY: 0 };
     let lastLabelSync = -1;
     let lastSeatSig = '';
     let lastHourSig = '';
@@ -475,7 +352,10 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         lv.resetSilentHeist = false;
       }
       if (lv.pendingSilentHeist) {
-        silentHeistStartElapsed = elapsed;
+        // Avoid double-restarting if already playing an optimistic local heist
+        if (silentHeistStartElapsed < 0 || elapsed - silentHeistStartElapsed > 2.0) {
+          silentHeistStartElapsed = elapsed;
+        }
         lv.pendingSilentHeist = false;
       }
 
@@ -500,7 +380,6 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         scene.fog.color.copy(bgColor);
       }
 
-      // Cozy flickering oil lantern
       const flicker =
         Math.sin(elapsed * 7.5) * 0.1 + Math.cos(elapsed * 13.2) * 0.05;
       lantern.flameLight.intensity = (isNight ? 2.1 : 1.3) + flicker;
@@ -518,7 +397,6 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         dampAlpha(2.4, dt)
       );
       sunbeam.mesh.rotation.y = elapsed * 0.12;
-
       motes.update(elapsed, isNight);
 
       // 2. Clock Hour Pegs Glow
@@ -536,43 +414,77 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         );
       }
 
-      // 3. Center Cheese & Silent Live Stealth Heist Choreography
+      // 3. Center Cheese & Plate-Safe Silent Live Stealth Heist Choreography (stays outside r = 1.24)
       const heistElapsed =
         silentHeistStartElapsed >= 0 ? elapsed - silentHeistStartElapsed : -1;
-      const isPlayingLiveSilentHeist = heistElapsed >= 0 && heistElapsed < 1.9;
+      const isPlayingLiveSilentHeist = heistElapsed >= 0 && heistElapsed < 2.05;
 
       if (isPlayingLiveSilentHeist) {
         stealthBandit.group.visible = true;
-        const p = heistElapsed / 1.9;
-        if (p < 0.42) {
-          const tIn = p / 0.42;
+        cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+          cheeseHalo.material.opacity,
+          0,
+          dampAlpha(10, dt)
+        );
+        const p = heistElapsed / 2.05;
+        if (p < 0.35) {
+          const tIn = THREE.MathUtils.smoothstep(p / 0.35, 0, 1);
           stealthBandit.group.position.set(
-            THREE.MathUtils.lerp(-3.4, -0.2, tIn),
+            THREE.MathUtils.lerp(-3.55, BANDIT_RIM_STOP_X, tIn),
             smoothBounce(heistElapsed * 11) * 0.14,
-            THREE.MathUtils.lerp(-0.4, 0.15, tIn)
+            THREE.MathUtils.lerp(0.18, BANDIT_RIM_STOP_Z, tIn)
           );
-          stealthBandit.group.rotation.y = Math.PI * 0.45;
+          stealthBandit.group.rotation.y = Math.atan2(
+            -BANDIT_RIM_STOP_X,
+            -BANDIT_RIM_STOP_Z
+          );
+          stealthBandit.bodyGroup.rotation.x = 0.08;
           stealthBandit.leftPaw.position.y = 0.46;
           stealthBandit.rightPaw.position.y = 0.46;
           cheese.visible = true;
           cheese.position.set(0, 0.1, 0);
           stage.crumbsAndPawsGroup.visible = false;
+        } else if (p < 0.56) {
+          const tGrab = (p - 0.35) / 0.21;
+          const hop = Math.sin(tGrab * Math.PI) * 0.28;
+          stealthBandit.group.position.set(
+            BANDIT_RIM_STOP_X,
+            hop,
+            BANDIT_RIM_STOP_Z
+          );
+          stealthBandit.group.rotation.y = Math.atan2(
+            -BANDIT_RIM_STOP_X,
+            -BANDIT_RIM_STOP_Z
+          );
+          stealthBandit.bodyGroup.rotation.x = Math.sin(tGrab * Math.PI) * 0.42;
+          stealthBandit.leftPaw.position.y = THREE.MathUtils.lerp(0.46, 0.9, tGrab);
+          stealthBandit.rightPaw.position.y = THREE.MathUtils.lerp(0.46, 0.9, tGrab);
+          const arcLift = THREE.MathUtils.smoothstep(tGrab, 0.1, 0.92);
+          cheese.visible = true;
+          cheese.position.set(
+            THREE.MathUtils.lerp(0, BANDIT_RIM_STOP_X, arcLift),
+            THREE.MathUtils.lerp(0.1, 1.34 + hop, arcLift) +
+              Math.sin(arcLift * Math.PI) * 0.38,
+            THREE.MathUtils.lerp(0, BANDIT_RIM_STOP_Z, arcLift)
+          );
+          stage.crumbsAndPawsGroup.visible = tGrab > 0.3;
         } else {
-          const tOut = (p - 0.42) / 0.58;
-          const bx = THREE.MathUtils.lerp(-0.2, 4.1, tOut * tOut);
-          const bz = THREE.MathUtils.lerp(0.15, 1.35, tOut);
+          const tOut = (p - 0.56) / 0.44;
+          sampleRimSafeEscapeCurve(tOut * tOut, escapePose, 4.35, 1.45);
           const by = smoothBounce(heistElapsed * 13) * 0.2;
-          stealthBandit.group.position.set(bx, by, bz);
-          stealthBandit.group.rotation.y = Math.PI * 0.38;
+          stealthBandit.group.position.set(escapePose.x, by, escapePose.z);
+          stealthBandit.group.rotation.y = escapePose.headingY;
+          stealthBandit.bodyGroup.rotation.x = 0.12;
           stealthBandit.leftPaw.position.y = 0.88;
           stealthBandit.rightPaw.position.y = 0.88;
           cheese.visible = true;
-          cheese.position.set(bx, 1.32 + by, bz);
+          cheese.position.set(escapePose.x, 1.34 + by, escapePose.z);
           stage.crumbsAndPawsGroup.visible = true;
         }
         plateSpot.intensity = 2.2;
       } else {
         stealthBandit.group.visible = false;
+        stealthBandit.bodyGroup.rotation.x = 0;
         stealthBandit.leftPaw.position.y = 0.46;
         stealthBandit.rightPaw.position.y = 0.46;
         const showCheese =
@@ -605,7 +517,20 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
             : isNight
             ? 1.7
             : 1.4;
+          cheeseHalo.mesh.scale.setScalar(
+            isHeistReady ? 1 + Math.sin(elapsed * 4.5) * 0.05 : 1
+          );
+          cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+            cheeseHalo.material.opacity,
+            isHeistReady ? 0.65 + Math.sin(elapsed * 4.5) * 0.2 : 0,
+            dampAlpha(8, dt)
+          );
         } else {
+          cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+            cheeseHalo.material.opacity,
+            0,
+            dampAlpha(10, dt)
+          );
           plateSpot.intensity = isMorning ? 2.1 : 1.1;
         }
       }
@@ -712,14 +637,19 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
           lv.players.map((p) => `${p.id}:${p.voteTargetId || ''}`).join(',');
         if (voteSig !== lastVoteSig) {
           lastVoteSig = voteSig;
-          rebuildVoteArcs(lv.players, lv.accusedPlayerId);
+          rebuildVoteArcs(
+            voteArcsGroup,
+            seatEntities,
+            lv.players,
+            lv.accusedPlayerId
+          );
         }
         voteArcsGroup.visible = true;
       } else {
         voteArcsGroup.visible = false;
       }
 
-      // 6. Smooth Cinematic Orbit Camera (frame-rate independent damping)
+      // 6. Smooth Cinematic Orbit Camera
       const camYaw = lv.orbitDragYaw + Math.sin(elapsed * 0.18) * 0.14;
       const camRadius = isNight ? 6.45 : 6.95;
       const camHeight = isNight ? 5.25 : 5.65;
@@ -733,102 +663,25 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
 
       renderer.render(scene, camera);
 
-      // 7. Throttled + Diffed DOM projection for player seat cards & 1..6 AM clock tags
+      // 7. Throttled + Diffed DOM projection for seat cards & 1..6 AM clock tags
       if (lastLabelSync < 0 || elapsed - lastLabelSync > 0.085) {
         lastLabelSync = elapsed;
-
-        const nextSeats: ProjectedSeatLabel[] = seatEntities.map((entity) => {
-          const pl = playerMap.get(entity.playerId);
-          projVec
-            .set(entity.seatPos.x, 1.35, entity.seatPos.z)
-            .project(camera);
-          const xPct =
-            Math.round(
-              THREE.MathUtils.clamp((projVec.x * 0.5 + 0.5) * 100, 8, 92) * 10
-            ) / 10;
-          const yPct =
-            Math.round(
-              THREE.MathUtils.clamp((-projVec.y * 0.5 + 0.5) * 100, 12, 76) * 10
-            ) / 10;
-
-          const isFollower =
-            Boolean(pl?.isFollower) || lv.followerIds.includes(entity.playerId);
-          const roleInfo = pl
-            ? getCheeseThiefRoleDetails(pl.role, isFollower)
-            : null;
-          const hasRolled = (pl?.diceHour || 0) > 0;
-          const hasVoted = Boolean(pl?.voteTargetId);
-
-          let statusText = 'ประจำที่นั่ง';
-          if (lv.status === 'dice_roll') {
-            statusText = hasRolled ? 'เลื่อนถ้วยแล้ว' : 'กำลังทอยเต๋า...';
-          } else if (lv.status === 'voting') {
-            statusText = hasVoted ? 'ชี้โหวตแล้ว' : 'กำลังสืบสวน...';
-          } else if (lv.status === 'night_phases') {
-            statusText = 'หลับตาฟังสัญญาณ';
-          }
-
-          return {
-            id: entity.playerId,
-            name: pl?.name || 'ผู้เล่น',
-            score: lv.scoresMap[entity.playerId] || 0,
-            roundPts: lv.roundScoresMap[entity.playerId] || 0,
-            votesOnMe: lv.voteCounts[entity.playerId] || 0,
-            statusText,
-            roleBadge:
-              isGameOver && roleInfo
-                ? `${roleInfo.emoji} ${roleInfo.titleTh} (ตี ${pl?.diceHour || '?'})`
-                : undefined,
-            funTitle:
-              isGameOver && pl
-                ? getPlayerFamilyFunTitle(pl, lv.room)
-                : undefined,
-            isAccused: isGameOver && lv.accusedPlayerId === entity.playerId,
-            xPct,
-            yPct,
-            visible: projVec.z < 1,
-          };
+        const projected = projectArenaOverlayLabels({
+          seatEntities,
+          playerMap,
+          pegs: clockPegs.pegs,
+          camera,
+          projVec,
+          lv,
+          isGameOver,
         });
-
-        const nextSeatSig = nextSeats
-          .map(
-            (s) =>
-              `${s.id}:${s.xPct},${s.yPct}:${s.visible ? 1 : 0}:${s.score}:${
-                s.roundPts
-              }:${s.votesOnMe}:${s.statusText}:${s.roleBadge || ''}:${
-                s.isAccused ? 1 : 0
-              }`
-          )
-          .join('|');
-        if (nextSeatSig !== lastSeatSig) {
-          lastSeatSig = nextSeatSig;
-          setSeatLabels(nextSeats);
+        if (projected.seatSig !== lastSeatSig) {
+          lastSeatSig = projected.seatSig;
+          setSeatLabels(projected.seats);
         }
-
-        const nextHours: ProjectedHourLabel[] = clockPegs.pegs.map((peg) => {
-          projVec
-            .set(peg.group.position.x, 0.22, peg.group.position.z)
-            .project(camera);
-          return {
-            hour: peg.hour,
-            xPct: Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10,
-            yPct: Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10,
-            active: lv.status === 'night_phases' && lv.currentHour === peg.hour,
-            visible: projVec.z < 1,
-          };
-        });
-
-        const nextHourSig = nextHours
-          .map(
-            (h) =>
-              `${h.hour}:${h.xPct},${h.yPct}:${h.active ? 1 : 0}:${
-                h.visible ? 1 : 0
-              }`
-          )
-          .join('|');
-        if (nextHourSig !== lastHourSig) {
-          lastHourSig = nextHourSig;
-          setHourLabels(nextHours);
+        if (projected.hourSig !== lastHourSig) {
+          lastHourSig = projected.hourSig;
+          setHourLabels(projected.hours);
         }
       }
 
@@ -839,6 +692,10 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
 
     return () => {
       detachResize();
+      renderer.domElement.removeEventListener(
+        'pointerdown',
+        handleCanvasPointerDown
+      );
       renderer.domElement.removeEventListener(
         'pointerup',
         handleCanvasPointerUp
@@ -875,226 +732,26 @@ export const CheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> = ({
         dragXRef.current = null;
       }}
     >
-      {/* Full-Viewport 3D Wooden Tabletop Canvas */}
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Projected 1-6 AM Clock Peg Labels */}
-      {hourLabels.map((h) =>
-        h.visible ? (
-          <div
-            key={`ipad3d_hour_${h.hour}`}
-            style={{ left: `${h.xPct}%`, top: `${h.yPct}%` }}
-            className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-black transition-transform ${
-              h.active
-                ? 'bg-amber-400 text-amber-950 scale-115 shadow-lg'
-                : 'bg-stone-950/75 text-amber-200/90 border border-amber-400/35'
-            }`}
-          >
-            ตี {h.hour}
-          </div>
-        ) : null
-      )}
-
-      {/* Projected Semantic DOM Seat Plates over each 3D Mouse Figurine */}
-      {seatLabels.map((s) =>
-        s.visible ? (
-          <div
-            key={`ipad3d_seat_${s.id}`}
-            style={{ left: `${s.xPct}%`, top: `${s.yPct}%` }}
-            className={`pointer-events-none absolute -translate-x-1/2 -translate-y-full z-10 max-w-[165px] rounded-xl border px-2.5 py-1.5 shadow-xl ${
-              s.isAccused
-                ? 'border-rose-400 bg-rose-950/92 text-rose-50 ring-2 ring-rose-400/60'
-                : 'border-amber-400/45 bg-stone-950/88 text-white'
-            }`}
-          >
-            {(room.status === 'voting' || room.status === 'game_over') &&
-              s.votesOnMe > 0 && (
-                <span className="absolute -top-2.5 -right-2 rounded-full border border-rose-200 bg-rose-600 px-1.5 py-0.5 text-[10px] font-black text-white shadow">
-                  {s.votesOnMe} โหวต
-                </span>
-              )}
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs font-black">{s.name}</span>
-              <span className="font-mono text-[10px] font-black text-amber-300 shrink-0">
-                ★{s.score}
-                {room.status === 'game_over' && s.roundPts > 0
-                  ? ` (+${s.roundPts})`
-                  : ''}
-              </span>
-            </div>
-            {s.roleBadge ? (
-              <div className="mt-0.5 text-[10px] font-black text-amber-200 truncate">
-                {s.roleBadge}
-              </div>
-            ) : (
-              <div className="mt-0.5 text-[10px] font-semibold text-amber-100/80 truncate">
-                {s.statusText}
-              </div>
-            )}
-          </div>
-        ) : null
-      )}
-
-      {/* Compact Non-Blocking Bottom Action Dock (keeps 3D Table Centerpiece Unobstructed) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3">
-        <div className="pointer-events-auto w-full max-w-2xl">
-          {room.status === 'lobby' && (
-            <div className="rounded-2xl border-2 border-amber-400/60 bg-[#120d1d]/92 p-3.5 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {qrImageUrl && (
-                  <div className="shrink-0 rounded-xl bg-white p-1.5 shadow">
-                    <img
-                      src={qrImageUrl}
-                      alt="QR เข้าโต๊ะชีสหนูอยู่ไหน"
-                      referrerPolicy="no-referrer"
-                      className="h-16 w-16 object-contain"
-                    />
-                  </div>
-                )}
-                <div className="text-left space-y-0.5">
-                  <div className="text-xs font-black text-amber-300">
-                    โต๊ะไม้ 3D iPad · #{room.roomCode} ({players.length}/8 คน)
-                  </div>
-                  <div className="text-sm font-black text-white">
-                    สแกน QR ด้วยมือถือเพื่อนร่วมโต๊ะ แล้วกดเริ่มเกมได้เลย
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={onStartGame}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-amber-950 shadow hover:bg-amber-300"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>เริ่มรอบที่ {roundNumber}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenShareModal}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/15"
-                >
-                  <QrCode className="h-4 w-4" />
-                  <span>ขยาย QR</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {(room.status === 'role_deal' || room.status === 'dice_roll') && (
-            <div className="rounded-2xl border-2 border-amber-400/55 bg-[#120d1d]/92 px-4 py-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
-              <div className="text-left">
-                <div className="text-[11px] font-black text-amber-300">
-                  {room.status === 'role_deal'
-                    ? 'STEP 2 · แอบดูการ์ดบทบาทในมือถือ'
-                    : 'STEP 3 · เขย่าถ้วยเต๋าในมือถือแล้วเลื่อนเข้าหาจานชีส!'}
-                </div>
-                <div className="text-sm font-black text-white">
-                  {room.status === 'role_deal'
-                    ? `ยืนยันบทบาทแล้ว ${players.filter((p) => p.roleAcknowledged).length}/${players.length} คน`
-                    : `เลื่อนถ้วยเต๋าเข้าโต๊ะแล้ว ${players.filter((p) => (p.diceHour || 0) > 0).length}/${players.length} คน`}
-                </div>
-              </div>
-              {onForceAdvancePhase && (
-                <button
-                  type="button"
-                  onClick={onForceAdvancePhase}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/20 px-3.5 py-2 text-xs font-black text-amber-200 hover:bg-amber-400/30"
-                >
-                  <FastForward className="h-3.5 w-3.5" />
-                  <span>บังคับข้ามคนที่ค้าง</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {room.status === 'night_phases' && (
-            <div className="space-y-2">
-              {cheesePlateState === 'stealing_now' && !room.cheeseStolen && (
-                <div className="flex justify-center">
-                  <button
-                    type="button"
-                    onClick={onGrabCheese}
-                    className="inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-sm font-black text-amber-950 shadow-xl hover:bg-amber-300 active:scale-95"
-                  >
-                    <Hand className="h-4 w-4" />
-                    <span>แตะก้อนชีส 3D บนโต๊ะ หรือกดปุ่มนี้เพื่อคว้าชีส!</span>
-                  </button>
-                </div>
-              )}
-              <CheeseThiefNightDecoyRhythmBar currentHour={currentHour} />
-            </div>
-          )}
-
-          {(room.status === 'follower_phase' || room.status === 'voting') && (
-            <div className="rounded-2xl border-2 border-amber-400/60 bg-[#120d1d]/92 p-3.5 shadow-2xl space-y-2.5">
-              {room.status === 'follower_phase' ? (
-                <div className="text-center py-1">
-                  <div className="text-xs font-black text-rose-300">
-                    ช่วงลูกน้องจอมโจร (Follower Phase)
-                  </div>
-                  <div className="text-sm font-black text-white">
-                    จอมโจรชีสกำลังส่งสัญญาณหาลูกน้องในมือถือ...
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-black text-amber-300">
-                      เช้าแล้ว! ชีสหายไปไหน?! ทุกคนร่วมกันสืบสวนเลย
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1 font-mono text-xs font-black text-amber-950">
-                      <Clock className="h-3.5 w-3.5" />
-                      <span>เวลาถกเถียง {debateSecondsLeft}s</span>
-                    </span>
-                  </div>
-                  <CheeseThiefFamilyInterrogationBox compact />
-                </>
-              )}
-            </div>
-          )}
-
-          {room.status === 'game_over' && (
-            <div className="rounded-2xl border-2 border-amber-400 bg-[#120d1d]/94 p-3.5 shadow-2xl space-y-2.5 text-center">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-left">
-                  <span className="rounded-lg bg-amber-400 px-2.5 py-0.5 text-[10px] font-black text-amber-950">
-                    สรุปรอบที่ {roundNumber} · ขโมยตอนตี {room.stolenHour}:00 น.
-                  </span>
-                  <h3 className="mt-1 text-base font-black text-white">
-                    {room.winnerTeam === 'fall_mouse'
-                      ? 'Fall Mouse หลอกสำเร็จ ชนะเดี่ยว (+3 แต้ม)!'
-                      : room.winnerTeam === 'mice'
-                      ? 'จับจอมโจรชีสสำเร็จ! ฝ่ายหนูขี้เซาชนะ!'
-                      : 'จอมโจรชีสลอยนวล! ฝ่ายจอมโจรและลูกน้องชนะ!'}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={onPlayAgain}
-                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-amber-950 shadow hover:bg-amber-300"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>เล่นรอบต่อไป</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenScoreModal}
-                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-black text-slate-950 shadow hover:bg-emerald-400"
-                  >
-                    <Trophy className="h-3.5 w-3.5" />
-                    <span>คะแนนรวม</span>
-                  </button>
-                </div>
-              </div>
-              <CheeseThiefFamilyPenaltyCard />
-            </div>
-          )}
-        </div>
-      </div>
+      <CheeseThiefIpad3DHud
+        room={room}
+        players={players}
+        roundNumber={roundNumber}
+        currentHour={currentHour}
+        debateSecondsLeft={debateSecondsLeft}
+        cheesePlateState={cheesePlateState}
+        qrImageUrl={qrImageUrl}
+        isLoading={isLoading}
+        hourLabels={hourLabels}
+        seatLabels={seatLabels}
+        onStartGame={onStartGame}
+        onOpenShareModal={onOpenShareModal}
+        onGrabCheese={handleGrabCheeseWithArenaSync}
+        onPlayAgain={onPlayAgain}
+        onOpenScoreModal={onOpenScoreModal}
+        onForceAdvancePhase={onForceAdvancePhase}
+      />
     </div>
   );
 };

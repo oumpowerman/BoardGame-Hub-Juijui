@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, Crown, Eye, Shield, Skull, Swords } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface AvalonGuideModalProps {
   isOpen: boolean;

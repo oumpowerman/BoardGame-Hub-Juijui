@@ -11,7 +11,7 @@ import {
   X,
   Plus,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { UserProfile } from '../../firebase/userService';
 import {
   useSortedFriends,

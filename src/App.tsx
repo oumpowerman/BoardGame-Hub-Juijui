@@ -6,10 +6,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BOARD_GAMES } from './data/seedData';
-import {
-  BoardGame,
-  PlayerRankingEntry,
-} from './types/boardgame';
+import { BoardGame, PlayerRankingEntry } from './types/boardgame';
 import { ActiveSection, Navbar } from './components/Navbar';
 import { GameCatalogGrid } from './components/GameCatalogGrid';
 import { GameSubForum } from './components/GameSubForum';
@@ -19,14 +16,8 @@ import { MinimalFooter } from './components/layout/MinimalFooter';
 import { AuthAccountScreen } from './components/auth/AuthAccountScreen';
 import { LandingPageScreen } from './components/landing/LandingPageScreen';
 import { FriendManagerModal } from './components/friends/FriendManagerModal';
-import {
-  GameSceneTransition,
-  TransitionGameVariant,
-} from './components/transitions/GameSceneTransition';
-import {
-  CafeRouteCurtain,
-  useCafeRouteTransition,
-} from './components/transitions/CafeRouteCurtain';
+import { GameSceneTransition, TransitionGameVariant } from './components/transitions/GameSceneTransition';
+import { CafeRouteCurtain, useCafeRouteTransition } from './components/transitions/CafeRouteCurtain';
 import {
   GAME_REGISTRY_BY_SLUG,
   PlayableGameSlug,
@@ -34,23 +25,17 @@ import {
   getPluginBySlug,
   isPlayableGameSlug,
 } from './config/gameRegistry';
-import {
-  buildDefaultUserRankingEntry,
-  mapLeaderboardEntryToRanking,
-} from './utils/leaderboardMapper';
+import { buildDefaultUserRankingEntry, mapLeaderboardEntryToRanking } from './utils/leaderboardMapper';
 import {
   listenToActiveRooms,
   listenToLeaderboard,
   FirestoreRoom,
   addFriendToRoomSeat,
+  syncHostActiveRoomCapacity,
 } from './firebase/tableService';
-import {
-  getClientUid,
-  setCustomClientUid,
-  signOutAccount,
-} from './firebase/config';
+import { getClientUid, setCustomClientUid, signOutAccount } from './firebase/config';
 import { getActiveSupabaseSession } from './services/supabaseBrowserClient';
-import { exchangeEnterpriseSession } from './services/enterpriseAuthSession';
+import { exchangeEnterpriseSession, clearInMemoryEnterpriseToken } from './services/enterpriseAuthSession';
 import {
   UserProfile,
   FriendRequestDoc,
@@ -64,10 +49,7 @@ import {
   sendRoomInviteToFriend,
   addInstantMutualFriendByCodeOrUid,
 } from './firebase/userService';
-import {
-  getActiveRoomSession,
-  clearActiveRoomSession,
-} from './utils/activeRoomPersistence';
+import { getActiveRoomSession, clearActiveRoomSession } from './utils/activeRoomPersistence';
 import {
   CommercialConfigDoc,
   LicensePackageDoc,
@@ -80,18 +62,15 @@ import {
   redeemLicenseKeyForUser,
   syncUserProfileToEnterprise,
 } from './firebase/commercialService';
-import { clearInMemoryEnterpriseToken } from './services/enterpriseAuthSession';
 import { SeatQuotaGateScreen } from './components/admin/SeatQuotaGateScreen';
-import {
-  LockedGameUpgradeContext,
-  PackageSeatManagerModal,
-} from './components/admin/PackageSeatManagerModal';
+import { LockedGameUpgradeContext, PackageSeatManagerModal } from './components/admin/PackageSeatManagerModal';
 import { SuperAdminDashboardScreen } from './components/admin/SuperAdminDashboardScreen';
 import {
   buildLockedGamesMap,
   getMinimumUnlockTierForGame,
   getTierDisplayLabel,
   isGameUnlockedForUser,
+  setRuntimeCommercialSnapshot,
 } from './utils/packageEntitlement';
 import { useCommunityThreads } from './hooks/useCommunityThreads';
 
@@ -505,7 +484,14 @@ export default function App() {
     return () => unsubLic();
   }, [currentUser?.licenseKey]);
 
-  // Sync user profile to Enterprise PostgreSQL & atomically claim active seat
+  // Sync user profile to Enterprise PostgreSQL, claim active seat & sync host room capacity
+  useEffect(() => {
+    setRuntimeCommercialSnapshot({ user: currentUser, config: commercialConfig, licenseDoc: userLicenseDoc });
+    if (currentUser?.uid && activeCheeseRoom?.id && activeCheeseRoom.hostId === currentUser.uid) {
+      void syncHostActiveRoomCapacity(activeCheeseRoom.id, currentUser);
+    }
+  }, [currentUser, commercialConfig, userLicenseDoc, activeCheeseRoom?.id, activeCheeseRoom?.hostId]);
+
   useEffect(() => {
     if (!currentUser?.uid) return;
     void syncUserProfileToEnterprise(currentUser)

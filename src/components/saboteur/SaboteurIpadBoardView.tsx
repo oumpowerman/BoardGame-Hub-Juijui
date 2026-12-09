@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
+  Crosshair,
   Flame,
   Gem,
   Hammer,
@@ -84,6 +85,7 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
   const [showRhythmBar, setShowRhythmBar] = useState<boolean>(false);
   const [is3DMineMode, setIs3DMineMode] = useState<boolean>(true);
+  const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
   const [inspectModalState, setInspectModalState] = useState<{
     isOpen: boolean;
     tile?: SabPlacedTile | null;
@@ -454,16 +456,31 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
               </div>
             )}
 
-            {room.sabLastEvent && (
-              <motion.div
-                key={room.sabLastEvent.id}
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="px-3.5 py-1 rounded-full bg-stone-900/90 border border-amber-500/40 text-xs font-bold text-amber-100 truncate max-w-2xl"
-              >
-                {room.sabLastEvent.summaryTh}
-              </motion.div>
-            )}
+            {room.sabLastEvent &&
+              (is3DMineMode && room.sabLastEvent.highlightCoord ? (
+                <motion.button
+                  key={room.sabLastEvent.id}
+                  type="button"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setFocusRequestNonce((n) => n + 1)}
+                  className="px-3.5 py-1 rounded-full bg-stone-900/95 hover:bg-stone-800 border border-amber-500/55 text-xs font-bold text-amber-100 flex items-center gap-1.5 max-w-2xl cursor-pointer"
+                  title="แตะเพื่อแพนกล้อง 3D โฟกัสช่องล่าสุดอีกครั้ง"
+                >
+                  <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="truncate">{room.sabLastEvent.summaryTh}</span>
+                </motion.button>
+              ) : (
+                <motion.div
+                  key={room.sabLastEvent.id}
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="px-3.5 py-1 rounded-full bg-stone-900/90 border border-amber-500/40 text-xs font-bold text-amber-100 truncate max-w-2xl"
+                >
+                  {room.sabLastEvent.summaryTh}
+                </motion.div>
+              ))}
 
             {room.status === 'saboteur_role_deal' && (
               <div className="px-4 py-1.5 rounded-full bg-amber-950/90 border border-amber-400/60 flex items-center gap-3">
@@ -535,6 +552,7 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
             <SaboteurIpad3DMineArena
               board={board}
               highlightCoord={room.sabLastEvent?.highlightCoord}
+              focusRequestNonce={focusRequestNonce}
               lastEventKind={room.sabLastEvent?.type}
               isPaused={inspectModalState.isOpen}
               onInspectTileOrProp={(payload) =>

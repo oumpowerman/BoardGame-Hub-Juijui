@@ -10,7 +10,7 @@ import {
   Award,
   Sparkles,
 } from 'lucide-react';
-import { BaseModal } from './BaseModal';
+import { BaseModal } from './ui/BaseModal';
 import { BoardGame, ForumThread, ThreadTag } from '../types/boardgame';
 import { filterForumThreads } from '../utils/gameLogic';
 

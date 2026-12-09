@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, EyeOff, Search, Shield, Sparkles, Trophy } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface DetectiveClubGuideModalProps {
   isOpen: boolean;

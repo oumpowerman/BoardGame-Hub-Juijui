@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Trash2, ArrowLeft } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface DisbandRoomConfirmModalProps {
   isOpen: boolean;

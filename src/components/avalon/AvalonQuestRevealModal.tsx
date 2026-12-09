@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck, ShieldAlert, Sparkles, Play, RotateCcw, Check, Flame } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { AvalonQuestResult } from '../../firebase/tableService';
 
 export interface AvalonQuestRevealModalProps {

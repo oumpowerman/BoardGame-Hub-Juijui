@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   SAB_GRID_MAX_X,
   SAB_GRID_MAX_Y,
@@ -10,7 +11,10 @@ import {
   computeReachablePorts,
   coordKey,
 } from '../../../utils/saboteurEngine';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import {
+  createBoardgameRenderer,
+  dampAlpha,
+} from '../../../utils/three3d/rendererCore';
 import {
   create3DMineTileBlock,
   create3DTargetBeacon,
@@ -23,6 +27,7 @@ import {
   createProcedural3DRockfallPile,
   disposeThreeObject,
 } from './saboteur3DModels';
+import { useSaboteurOrbitGestures } from './useSaboteurOrbitGestures';
 
 export type Mobile3DCameraView = 'high' | 'tilted';
 
@@ -37,12 +42,17 @@ export interface SaboteurMobile3DMineBoardProps {
   privatePeekedGoals?: Record<string, 'gold' | 'stone'>;
   cameraViewMode: Mobile3DCameraView;
   sizeMode?: 'mobile' | 'modal';
+  isPaused?: boolean;
   onSelectEmptyCoord?: (x: number, y: number) => void;
   onSelectRockfallCoord?: (x: number, y: number) => void;
   onSelectGoalSlot?: (slotIndex: number) => void;
   onInspectTile?: (tile: SabPlacedTile, coordKeyStr: string) => void;
   onWebGLError?: () => void;
 }
+
+const DEFAULT_YAW = 0;
+const DEFAULT_PITCH = 0.72;
+const DEFAULT_DISTANCE = 9.4;
 
 export const SaboteurMobile3DMineBoard: React.FC<
   SaboteurMobile3DMineBoardProps
@@ -57,6 +67,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
   privatePeekedGoals,
   cameraViewMode,
   sizeMode = 'mobile',
+  isPaused = false,
   onSelectEmptyCoord,
   onSelectRockfallCoord,
   onSelectGoalSlot,
@@ -64,22 +75,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-
-  const dragRef = useRef<{
-    pointerId: number | null;
-    startX: number;
-    startY: number;
-    lastX: number;
-    lastY: number;
-    moved: boolean;
-  }>({
-    pointerId: null,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
-    moved: false,
-  });
+  const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
 
   const callbacksRef = useRef({
     onSelectEmptyCoord,
@@ -98,15 +94,17 @@ export const SaboteurMobile3DMineBoard: React.FC<
 
   const liveRef = useRef({
     cameraViewMode,
-    panX: 0,
-    panZ: 0,
-    orbitYaw: 0,
     aspect: 1.25,
     actionAnimTimer: 0,
+    goalFocusBiasX: 0,
     activeHighlightWorldPos: new THREE.Vector3(0, 0, 0),
     activeEffectType: 'dig' as 'dig' | 'rockfall',
   });
   liveRef.current.cameraViewMode = cameraViewMode;
+
+  useEffect(() => {
+    bundleRef.current?.setPaused(isPaused);
+  }, [isPaused]);
 
   const connectedTileSet = useMemo(() => {
     const reachablePorts = computeReachablePorts(board);
@@ -161,9 +159,115 @@ export const SaboteurMobile3DMineBoard: React.FC<
   ]);
 
   const sceneCtxRef = useRef<{
+    camera: THREE.PerspectiveCamera;
+    renderer: THREE.WebGLRenderer;
     tilesGroup: THREE.Group;
     beaconsGroup: THREE.Group;
+    raycaster: THREE.Raycaster;
+    pointerNdc: THREE.Vector2;
   } | null>(null);
+
+  const handleTapRaycast = useCallback((clientX: number, clientY: number) => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    const rect = ctx.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    ctx.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ctx.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    ctx.raycaster.setFromCamera(ctx.pointerNdc, ctx.camera);
+
+    // Prioritize interactive placement pedestals & target beacons first for forgiving mobile taps
+    const beaconHits = ctx.raycaster.intersectObjects(
+      ctx.beaconsGroup.children,
+      true
+    );
+    for (const hit of beaconHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        const ud = curr.userData;
+        if (ud?.interactiveAction === 'place') {
+          callbacksRef.current.onSelectEmptyCoord?.(
+            ud.x as number,
+            ud.y as number
+          );
+          return;
+        }
+        if (ud?.interactiveAction === 'rockfall') {
+          callbacksRef.current.onSelectRockfallCoord?.(
+            ud.x as number,
+            ud.y as number
+          );
+          return;
+        }
+        if (ud?.interactiveAction === 'map_goal') {
+          callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+
+    // Fallback: check placed tiles (for rockfall / map peek / 360° tile inspect)
+    const tileHits = ctx.raycaster.intersectObjects(ctx.tilesGroup.children, true);
+    for (const hit of tileHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        const ud = curr.userData;
+        if (ud?.interactiveAction === 'rockfall') {
+          callbacksRef.current.onSelectRockfallCoord?.(
+            ud.x as number,
+            ud.y as number
+          );
+          return;
+        }
+        if (ud?.interactiveAction === 'map_goal') {
+          callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
+          return;
+        }
+        if (ud?.interactiveTile) {
+          callbacksRef.current.onInspectTile?.(
+            ud.interactiveTile as SabPlacedTile,
+            String(ud.coordKey || '')
+          );
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+  }, []);
+
+  const handleUserInteract = useCallback(() => {
+    liveRef.current.goalFocusBiasX = 0;
+  }, []);
+
+  const { orbitRef, handleZoomBy, handleResetCamera, bindGestures } =
+    useSaboteurOrbitGestures({
+      defaultYaw: DEFAULT_YAW,
+      defaultPitch: DEFAULT_PITCH,
+      defaultDistance: DEFAULT_DISTANCE,
+      minPitch: 0.3,
+      maxPitch: 1.32,
+      minDistance: 4.8,
+      maxDistance: 13.8,
+      maxPanX: 3.9,
+      maxPanZ: 2.5,
+      isPanMode: cameraViewMode === 'high',
+      onTap: handleTapRaycast,
+      onUserInteract: handleUserInteract,
+    });
+
+  // Gently bias mobile camera toward the right-hand goal vaults when Map Peek mode activates
+  useEffect(() => {
+    if (selectableGoalMapMode) {
+      orbitRef.current.targetPanX = 2.1;
+      orbitRef.current.targetPanZ = 0;
+      liveRef.current.goalFocusBiasX = 1.6;
+    } else {
+      liveRef.current.goalFocusBiasX = 0;
+    }
+  }, [selectableGoalMapMode, orbitRef]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -180,6 +284,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
       return;
     }
 
+    bundleRef.current = bundle;
     const {
       renderer,
       scene,
@@ -227,7 +332,6 @@ export const SaboteurMobile3DMineBoard: React.FC<
     bottomBeam.position.z = 3.35;
     cavernGroup.add(bottomBeam);
 
-    // Perimeter 3D Dwarven Atmospheric Props (non-intrusive along edges)
     const rimLantern = createProcedural3DMinerLantern(false, 0.82);
     rimLantern.position.set(-5.05, 0.02, 2.35);
     cavernGroup.add(rimLantern);
@@ -248,7 +352,6 @@ export const SaboteurMobile3DMineBoard: React.FC<
 
     scene.add(cavernGroup);
 
-    // Cavern Warm Torches & Cyan Crystal Accent
     const startTorchLight = new THREE.PointLight(0xffa733, 2.35, 13, 1.45);
     startTorchLight.position.set(-4.1, 2.8, 0);
     scene.add(startTorchLight);
@@ -267,7 +370,6 @@ export const SaboteurMobile3DMineBoard: React.FC<
     const beaconsGroup = new THREE.Group();
     scene.add(beaconsGroup);
 
-    // 3D Action FX on newly placed or rockfalled tile
     const actionFxGroup = new THREE.Group();
     const pickaxeFx = createProcedural3DPickaxe(false, 1.08);
     pickaxeFx.visible = false;
@@ -279,74 +381,13 @@ export const SaboteurMobile3DMineBoard: React.FC<
     scene.add(actionFxGroup);
 
     sceneCtxRef.current = {
+      camera,
+      renderer,
       tilesGroup,
       beaconsGroup,
+      raycaster: new THREE.Raycaster(),
+      pointerNdc: new THREE.Vector2(),
     };
-
-    // Raycaster for accurate touch placement, rockfall, map peek, and tile inspect
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-    const lookTarget = new THREE.Vector3(0, 0, 0);
-
-    const handleCanvasPointerUp = (ev: PointerEvent) => {
-      if (dragRef.current.moved) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-
-      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNdc, camera);
-
-      // Prioritize interactive beacons/placement pedestals first for forgiving mobile taps!
-      const beaconHits = raycaster.intersectObjects(beaconsGroup.children, true);
-      for (const hit of beaconHits) {
-        let curr: THREE.Object3D | null = hit.object;
-        while (curr) {
-          const ud = curr.userData;
-          if (ud?.interactiveAction === 'place') {
-            callbacksRef.current.onSelectEmptyCoord?.(ud.x as number, ud.y as number);
-            return;
-          }
-          if (ud?.interactiveAction === 'rockfall') {
-            callbacksRef.current.onSelectRockfallCoord?.(ud.x as number, ud.y as number);
-            return;
-          }
-          if (ud?.interactiveAction === 'map_goal') {
-            callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
-            return;
-          }
-          curr = curr.parent;
-        }
-      }
-
-      // Fallback: check placed tiles (for rockfall/map/inspect)
-      const tileHits = raycaster.intersectObjects(tilesGroup.children, true);
-      for (const hit of tileHits) {
-        let curr: THREE.Object3D | null = hit.object;
-        while (curr) {
-          const ud = curr.userData;
-          if (ud?.interactiveAction === 'rockfall') {
-            callbacksRef.current.onSelectRockfallCoord?.(ud.x as number, ud.y as number);
-            return;
-          }
-          if (ud?.interactiveAction === 'map_goal') {
-            callbacksRef.current.onSelectGoalSlot?.(ud.goalSlotIndex as number);
-            return;
-          }
-          if (ud?.interactiveTile) {
-            callbacksRef.current.onInspectTile?.(
-              ud.interactiveTile as SabPlacedTile,
-              String(ud.coordKey || '')
-            );
-            return;
-          }
-          curr = curr.parent;
-        }
-      }
-    };
-
-    renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -358,6 +399,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
       liveRef.current.aspect = camera.aspect;
     });
 
+    const lookTarget = new THREE.Vector3(0, 0, 0);
     const clock = new THREE.Clock();
     let elapsed = 0;
 
@@ -365,13 +407,12 @@ export const SaboteurMobile3DMineBoard: React.FC<
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       const lv = liveRef.current;
+      const orb = orbitRef.current;
 
-      // Flicker cavern torches
       startTorchLight.intensity = 2.25 + Math.sin(elapsed * 7.8) * 0.22;
       goalVaultLight.intensity = 2.05 + Math.cos(elapsed * 6.2) * 0.2;
       rimCrystal.rotation.y = elapsed * 0.45;
 
-      // Animate glowing placement pedestals & target beacons
       for (let i = 0; i < beaconsGroup.children.length; i++) {
         const grp = beaconsGroup.children[i];
         grp.traverse((child) => {
@@ -387,7 +428,6 @@ export const SaboteurMobile3DMineBoard: React.FC<
         });
       }
 
-      // Animate Pickaxe / Rockfall 3D Action FX on newly updated tile
       if (lv.actionAnimTimer > 0) {
         lv.actionAnimTimer = Math.max(0, lv.actionAnimTimer - dt);
         const progress = 1 - lv.actionAnimTimer / 1.6;
@@ -411,26 +451,75 @@ export const SaboteurMobile3DMineBoard: React.FC<
         rockfallFx.visible = false;
       }
 
-      // Responsive aspect zoom factor so the entire 9x5 board stays comfortable on narrow portrait phones
-      const aspectZoom = lv.aspect < 1.35 ? 1.35 / Math.max(lv.aspect, 0.78) : 1.0;
+      // Smooth camera interpolation for both High Overhead Pan+Zoom and Tilted 360° Orbit+Zoom
+      const camAlpha = dampAlpha(8.0, dt);
+      orb.currentYaw = THREE.MathUtils.lerp(orb.currentYaw, orb.targetYaw, camAlpha);
+      orb.currentPitch = THREE.MathUtils.lerp(orb.currentPitch, orb.targetPitch, camAlpha);
+      orb.currentDistance = THREE.MathUtils.lerp(
+        orb.currentDistance,
+        orb.targetDistance,
+        camAlpha
+      );
+      orb.currentPanX = THREE.MathUtils.lerp(orb.currentPanX, orb.targetPanX, camAlpha);
+      orb.currentPanZ = THREE.MathUtils.lerp(orb.currentPanZ, orb.targetPanZ, camAlpha);
+
+      const aspectZoom =
+        lv.aspect < 1.35 ? Math.min(1.35 / Math.max(lv.aspect, 0.78), 1.48) : 1.0;
+      const distScale = (orb.currentDistance / DEFAULT_DISTANCE) * aspectZoom;
 
       const isHigh = lv.cameraViewMode === 'high';
-      const targetHeight = (isHigh ? 10.2 : 6.1) * Math.min(aspectZoom, 1.55);
-      const targetRadius = (isHigh ? 2.6 : 6.6) * Math.min(aspectZoom, 1.48);
-      const yaw = isHigh ? lv.orbitYaw * 0.35 : lv.orbitYaw;
+      if (isHigh) {
+        const highHeight = Math.max(4.5, 10.2 * distScale);
+        const highRadius = Math.max(1.2, 2.5 * distScale);
+        const yaw = orb.currentYaw * 0.25;
 
-      const desiredCamX = lv.panX + Math.sin(yaw) * targetRadius;
-      const desiredCamY = targetHeight;
-      const desiredCamZ = lv.panZ + Math.cos(yaw) * targetRadius;
+        lookTarget.x = THREE.MathUtils.lerp(lookTarget.x, orb.currentPanX, camAlpha);
+        lookTarget.y = 0;
+        lookTarget.z = THREE.MathUtils.lerp(lookTarget.z, orb.currentPanZ, camAlpha);
 
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, desiredCamX, 7, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, desiredCamY, 7, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, desiredCamZ, 7, dt);
+        camera.position.x = THREE.MathUtils.lerp(
+          camera.position.x,
+          lookTarget.x + Math.sin(yaw) * highRadius,
+          camAlpha
+        );
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, highHeight, camAlpha);
+        camera.position.z = THREE.MathUtils.lerp(
+          camera.position.z,
+          lookTarget.z + Math.cos(yaw) * highRadius,
+          camAlpha
+        );
+      } else {
+        // Full unbounded 360° spherical orbit + pitch + pinch zoom
+        const tiltedDist = orb.currentDistance * aspectZoom;
+        const horizRadius = Math.cos(orb.currentPitch) * tiltedDist;
+        const verticalY = Math.max(1.1, Math.sin(orb.currentPitch) * tiltedDist);
 
-      lookTarget.x = THREE.MathUtils.damp(lookTarget.x, lv.panX, 8, dt);
-      lookTarget.z = THREE.MathUtils.damp(lookTarget.z, lv.panZ + (isHigh ? 0 : 0.15), 8, dt);
+        lookTarget.x = THREE.MathUtils.lerp(
+          lookTarget.x,
+          orb.currentPanX * 0.55 + lv.goalFocusBiasX,
+          camAlpha
+        );
+        lookTarget.y = 0;
+        lookTarget.z = THREE.MathUtils.lerp(
+          lookTarget.z,
+          orb.currentPanZ * 0.55 + 0.12,
+          camAlpha
+        );
+
+        camera.position.x = THREE.MathUtils.lerp(
+          camera.position.x,
+          lookTarget.x + Math.sin(orb.currentYaw) * horizRadius,
+          camAlpha
+        );
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, verticalY, camAlpha);
+        camera.position.z = THREE.MathUtils.lerp(
+          camera.position.z,
+          lookTarget.z + Math.cos(orb.currentYaw) * horizRadius,
+          camAlpha
+        );
+      }
+
       camera.lookAt(lookTarget);
-
       renderer.render(scene, camera);
       scheduleNextFrame(animate);
     };
@@ -439,12 +528,12 @@ export const SaboteurMobile3DMineBoard: React.FC<
 
     return () => {
       detachResize();
-      renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp);
+      bundleRef.current = null;
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       sceneCtxRef.current = null;
       dispose();
     };
-  }, []);
+  }, [orbitRef]);
 
   // Rebuild 3D Mine Grid & Interactive Targets whenever board or selection changes
   useEffect(() => {
@@ -631,7 +720,7 @@ export const SaboteurMobile3DMineBoard: React.FC<
 
   const heightClass =
     sizeMode === 'modal'
-      ? 'h-[62vh] min-h-[340px] max-h-[560px]'
+      ? 'h-[62dvh] min-h-[340px] max-h-[560px]'
       : 'h-[275px] sm:h-[330px]';
 
   const isTargeting =
@@ -645,94 +734,60 @@ export const SaboteurMobile3DMineBoard: React.FC<
         isTargeting
           ? 'border-amber-400/80 shadow-[0_0_24px_rgba(245,158,11,0.22)]'
           : 'border-amber-800/55 shadow-2xl'
-      } bg-[#0d0907] select-none touch-none`}
-      onPointerDown={(e) => {
-        dragRef.current.pointerId = e.pointerId;
-        dragRef.current.startX = e.clientX;
-        dragRef.current.startY = e.clientY;
-        dragRef.current.lastX = e.clientX;
-        dragRef.current.lastY = e.clientY;
-        dragRef.current.moved = false;
-      }}
-      onPointerMove={(e) => {
-        const dr = dragRef.current;
-        if (dr.pointerId !== e.pointerId) return;
-        const totalDist = Math.hypot(
-          e.clientX - dr.startX,
-          e.clientY - dr.startY
-        );
-        if (totalDist > 10) {
-          dr.moved = true;
-        }
-        const dx = e.clientX - dr.lastX;
-        const dy = e.clientY - dr.lastY;
-        dr.lastX = e.clientX;
-        dr.lastY = e.clientY;
-
-        if (!dr.moved) return;
-
-        if (liveRef.current.cameraViewMode === 'high') {
-          // Pan smoothly across the 9x5 mine in high overhead mode
-          liveRef.current.panX = THREE.MathUtils.clamp(
-            liveRef.current.panX - dx * 0.015,
-            -3.8,
-            3.8
-          );
-          liveRef.current.panZ = THREE.MathUtils.clamp(
-            liveRef.current.panZ - dy * 0.015,
-            -2.4,
-            2.4
-          );
-        } else {
-          // Orbit & gentle pan in tilted 3D cavern mode
-          liveRef.current.orbitYaw = THREE.MathUtils.clamp(
-            liveRef.current.orbitYaw + dx * 0.0055,
-            -0.85,
-            0.85
-          );
-          liveRef.current.panZ = THREE.MathUtils.clamp(
-            liveRef.current.panZ - dy * 0.012,
-            -2.0,
-            2.0
-          );
-        }
-      }}
-      onPointerUp={(e) => {
-        if (dragRef.current.pointerId === e.pointerId) {
-          dragRef.current.pointerId = null;
-        }
-      }}
-      onPointerCancel={() => {
-        dragRef.current.pointerId = null;
-      }}
+      } bg-[#0d0907] select-none touch-none cursor-grab active:cursor-grabbing`}
+      {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Bottom Gesture Cue & Quick Camera Reset (solid opaque bg — no backdrop-blur over WebGL) */}
+      {/* Top-Right Compact Zoom & Reset Camera Toolbar */}
+      <div
+        className="absolute top-2 right-2 z-10 flex items-center gap-1"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => handleZoomBy(-1.1)}
+          aria-label="ซูมเข้าเหมือง 3D"
+          title="ซูมเข้าเหมือง 3D"
+          className="w-9 h-9 rounded-xl bg-stone-950/92 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow cursor-pointer"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleZoomBy(1.1)}
+          aria-label="ซูมออกเหมือง 3D"
+          title="ซูมออกเหมือง 3D"
+          className="w-9 h-9 rounded-xl bg-stone-950/92 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow cursor-pointer"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleResetCamera}
+          aria-label="รีเซ็ตกล้องเหมือง 3D"
+          title="รีเซ็ตกล้อง"
+          className="h-9 px-2.5 rounded-xl bg-stone-950/92 hover:bg-stone-900 border border-amber-400/55 text-[11px] font-black text-amber-300 flex items-center gap-1 shadow cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">รีเซ็ต</span>
+        </button>
+      </div>
+
+      {/* Bottom Gesture Cue (solid opaque bg — no backdrop-blur over WebGL) */}
       <div className="pointer-events-none absolute bottom-2 inset-x-2.5 z-10 flex items-center justify-between gap-2">
-        <div className="rounded-xl bg-stone-950/90 border border-amber-500/40 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold text-amber-200 truncate">
+        <div className="rounded-xl bg-stone-950/92 border border-amber-500/40 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold text-amber-200 truncate">
           {validPlacementCoords.length > 0
-            ? 'แตะแท่นสีทองเพื่อวางทาง · ลากเลื่อนดูแผนที่'
+            ? 'แตะแท่นสีทองเพื่อวางทาง · ถ่างนิ้วซูม · ลากดูแผนที่'
             : selectableRockfallMode
-            ? 'แตะเป้าสีส้มเพื่อถล่มหิน'
+            ? 'แตะเป้าสีส้มเพื่อถล่มหิน · ถ่างนิ้วซูมได้'
             : selectableGoalMapMode
             ? 'แตะการ์ดเป้าหมายที่มีวงแสงเพื่อส่อง'
             : cameraViewMode === 'high'
-            ? 'มุมสูงวางง่าย · ลากนิ้วเลื่อนสำรวจ · แตะช่องเพื่อส่อง 3D'
-            : 'มุมเอียง 3D · ลากนิ้วหมุนชมเหมือง · แตะช่องเพื่อส่อง 3D'}
+            ? 'มุมสูงวางง่าย · ลากเลื่อน · ถ่างนิ้วซูม · แตะช่องส่อง 3D'
+            : 'มุมเอียง 3D · ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม'}
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            liveRef.current.panX = 0;
-            liveRef.current.panZ = 0;
-            liveRef.current.orbitYaw = 0;
-          }}
-          className="pointer-events-auto min-h-[34px] px-2.5 rounded-xl bg-stone-900/95 hover:bg-stone-800 border border-amber-400/50 text-[11px] font-black text-amber-300 cursor-pointer shrink-0 shadow"
-        >
-          รีเซ็ตกล้อง
-        </button>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Dices, FastForward, Sparkles } from 'lucide-react';
+import { Check, Dices, FastForward, Sparkles } from 'lucide-react';
 import { FirestorePlayer } from '../../../firebase/tableService';
 import { LazyDiceRoll3DStage } from '../../cheesethief/three3d/CheeseThief3DLazy';
 
@@ -54,6 +54,36 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
   const unrolledPlayers = players.filter((p) => (p.diceHour || 0) <= 0);
   const cupAccentHex = getCupAccentHex(myPlayer?.id);
 
+  const [selectedDieIndex, setSelectedDieIndex] = useState<number>(0);
+  const [selectionPulse, setSelectionPulse] = useState<number>(0);
+
+  // Reset highlighted die back to index 0 whenever a fresh roll arrives
+  useEffect(() => {
+    setSelectedDieIndex(0);
+    setSelectionPulse((n) => n + 1);
+  }, [rolledDicePair]);
+
+  const handleSelectDie = (idx: number) => {
+    if (idx < 0 || idx >= rolledDicePair.length) return;
+    setSelectedDieIndex(idx);
+    setSelectionPulse((n) => n + 1);
+  };
+
+  const handleConfirmSelectedDie = () => {
+    if (rolledDicePair.length === 0) return;
+    if (isFourPlayerDualDice && rolledDicePair.length === 2) {
+      const safeIdx = selectedDieIndex === 1 ? 1 : 0;
+      const primary = rolledDicePair[safeIdx];
+      const secondary = rolledDicePair[safeIdx === 0 ? 1 : 0];
+      onConfirmDiceCupChoice(primary, secondary);
+    } else {
+      onConfirmDiceCupChoice(rolledDicePair[0], 0);
+    }
+  };
+
+  const activePrimaryHour =
+    rolledDicePair[selectedDieIndex] ?? rolledDicePair[0] ?? 1;
+
   return (
     <motion.div
       key="phase-dice-roll"
@@ -74,9 +104,9 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
         <p className="mx-auto max-w-md text-xs text-slate-500">
           {isFourPlayerDualDice
             ? myPlayer?.role === 'cheese_thief'
-              ? 'โหมด 4 คน (เต๋า 2 ลูก): คุณคือจอมโจรชีส! คุณสามารถตื่นได้ทั้ง 2 ชั่วโมงตามเลขเต๋า และเลือกชั่วโมงที่จะลงมือขโมยชีส'
-              : 'โหมด 4 คน (เต๋า 2 ลูก): คุณคือหนูขี้เซา! เขย่าเต๋า 2 ลูกแล้วเลือก 1 ลูกเพื่อใช้เป็นชั่วโมงตื่นนอนของคุณ'
-            : 'แต่ละคนเขย่าถ้วยเต๋าแล้วแอบดูเลขที่ได้ (= ชั่วโมงที่จะตื่น 1–6 น.) จากนั้นเลื่อนถ้วยเข้าใกล้ก้อนชีสกลางโต๊ะ'}
+              ? 'โหมด 4 คน (เต๋า 2 ลูก): คุณคือจอมโจรชีส! แตะเลือกลูกเต๋าที่อยากใช้ลงมือขโมยชีส แล้วกดยืนยันครอบถ้วย'
+              : 'โหมด 4 คน (เต๋า 2 ลูก): คุณคือหนูขี้เซา! แตะเลือกลูกเต๋า 1 ลูก (บนปุ่มหรือบนเต๋า 3D) แล้วกดยืนยันครอบถ้วย'
+            : 'แต่ละคนเขย่าถ้วยเต๋าแล้วแอบดูเลขที่ได้ (= ชั่วโมงที่จะตื่น 1–6 น.) จากนั้นกดยืนยันครอบถ้วยเข้าใกล้ก้อนชีส'}
         </p>
       </div>
 
@@ -89,6 +119,9 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
             confirmedHour={myPlayer?.diceHour || 0}
             confirmedSecondaryHour={myPlayer?.secondaryDiceHour || 0}
             playerAccentColor={cupAccentHex}
+            selectedDieIndex={selectedDieIndex}
+            selectionPulse={selectionPulse}
+            onSelectDie={handleSelectDie}
             onTriggerRoll={onRollDiceInCup}
             onWebGLError={onWebGLFallback}
           />
@@ -97,7 +130,7 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
           <div className="rounded-2xl border border-amber-200 bg-white/95 p-4 shadow-sm space-y-3">
             {(myPlayer?.diceHour || 0) > 0 ? (
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-2 rounded-xl bg-amber-100 px-3.5 py-1.5 text-sm font-black text-amber-950">
+                <div className="inline-flex items-center gap-2 rounded-xl bg-amber-100 px-3.5 py-1.5 text-sm font-black text-amber-950 tabular-nums">
                   <span>เวลาตื่นของคุณ: ตี {myPlayer?.diceHour}:00 น.</span>
                   {(myPlayer?.secondaryDiceHour || 0) > 0 && (
                     <span className="text-xs font-bold text-amber-800">
@@ -111,72 +144,87 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
               </div>
             ) : rolledDicePair.length > 0 ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-center gap-3">
-                  {rolledDicePair.map((val, idx) => (
-                    <div
-                      key={idx}
-                      className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-amber-950"
-                    >
-                      <span className="text-[11px] font-bold text-amber-800">
-                        ลูกที่ {idx + 1}
-                      </span>
-                      <span className="font-mono text-xl font-black">
-                        ตี {val}:00 น.
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
                 {isFourPlayerDualDice && rolledDicePair.length === 2 ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <p className="text-xs font-semibold text-slate-700">
                       {myPlayer?.role === 'cheese_thief'
-                        ? 'จอมโจรชีส (โหมด 4 คน): เลือกชั่วโมงที่คุณต้องการคว้าชีส:'
-                        : 'หนูขี้เซา (โหมด 4 คน): เลือกเลขเต๋า 1 ลูกเป็นชั่วโมงตื่นนอน:'}
+                        ? 'แตะเลือกเต๋า (ปุ่มด้านล่างหรือบนลูกเต๋า 3D) เพื่อเล็งชั่วโมงขโมยชีส:'
+                        : 'แตะเลือกเต๋า 1 ลูก (ปุ่มด้านล่างหรือบนลูกเต๋า 3D) เพื่อเล็งเวลาตื่น:'}
                     </p>
                     <div className="grid grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onConfirmDiceCupChoice(
-                            rolledDicePair[0],
-                            rolledDicePair[1]
-                          )
-                        }
-                        className="min-h-[48px] cursor-pointer rounded-2xl bg-amber-400 px-4 py-3 text-xs font-extrabold text-amber-950 shadow hover:bg-amber-300 active:scale-[0.98] sm:text-sm"
-                      >
-                        {myPlayer?.role === 'cheese_thief'
-                          ? `ขโมยตอน ตี ${rolledDicePair[0]}:00 น.`
-                          : `เลือกตื่น ตี ${rolledDicePair[0]}:00 น.`}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onConfirmDiceCupChoice(
-                            rolledDicePair[1],
-                            rolledDicePair[0]
-                          )
-                        }
-                        className="min-h-[48px] cursor-pointer rounded-2xl bg-amber-400 px-4 py-3 text-xs font-extrabold text-amber-950 shadow hover:bg-amber-300 active:scale-[0.98] sm:text-sm"
-                      >
-                        {myPlayer?.role === 'cheese_thief'
-                          ? `ขโมยตอน ตี ${rolledDicePair[1]}:00 น.`
-                          : `เลือกตื่น ตี ${rolledDicePair[1]}:00 น.`}
-                      </button>
+                      {rolledDicePair.map((val, idx) => {
+                        const isSelected = selectedDieIndex === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => handleSelectDie(idx)}
+                            aria-pressed={isSelected}
+                            className={`relative min-h-[56px] cursor-pointer rounded-2xl border-2 px-3 py-2.5 text-left transition-colors ${
+                              isSelected
+                                ? 'border-amber-500 bg-amber-100 text-amber-950 ring-2 ring-amber-400/50 shadow-sm'
+                                : 'border-amber-200 bg-amber-50/60 text-slate-700 hover:bg-amber-50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-bold text-amber-800">
+                                เต๋าลูกที่ {idx + 1}
+                              </span>
+                              {isSelected && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                  <Check className="h-3 w-3" />
+                                  เลือกอยู่
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 font-mono text-lg font-black tabular-nums">
+                              ตี {val}:00 น.
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmSelectedDie}
+                      className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-400 px-6 py-3 text-sm font-black text-amber-950 shadow-md hover:bg-amber-300 active:scale-[0.98] tabular-nums"
+                    >
+                      <Sparkles className="h-4 w-4 shrink-0" />
+                      <span>
+                        {myPlayer?.role === 'cheese_thief'
+                          ? `ยืนยัน & ครอบถ้วย (ขโมยตอน ตี ${activePrimaryHour}:00 น.)`
+                          : `ยืนยัน & ครอบถ้วยเต๋า (ตื่น ตี ${activePrimaryHour}:00 น.)`}
+                      </span>
+                    </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => onConfirmDiceCupChoice(rolledDicePair[0], 0)}
-                    className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-400 px-6 py-3 text-sm font-black text-amber-950 shadow-md hover:bg-amber-300 active:scale-[0.98]"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>
-                      ครอบถ้วยเต๋า & เลื่อนเข้าใกล้จานชีส (ตื่น ตี{' '}
-                      {rolledDicePair[0]}:00 น.)
-                    </span>
-                  </button>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDie(0)}
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-2 text-amber-950 shadow-2xs hover:bg-amber-100"
+                      >
+                        <span className="text-[11px] font-bold text-amber-800">
+                          แตะเน้นเต๋า 3D
+                        </span>
+                        <span className="font-mono text-xl font-black tabular-nums">
+                          ตี {rolledDicePair[0]}:00 น.
+                        </span>
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleConfirmSelectedDie}
+                      className="inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-amber-400 px-6 py-3 text-sm font-black text-amber-950 shadow-md hover:bg-amber-300 active:scale-[0.98] tabular-nums"
+                    >
+                      <Sparkles className="h-4 w-4 shrink-0" />
+                      <span>
+                        ยืนยัน & ครอบถ้วยเต๋า (ตื่น ตี {rolledDicePair[0]}:00 น.)
+                      </span>
+                    </button>
+                  </div>
                 )}
               </div>
             ) : (

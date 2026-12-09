@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, EyeOff, MessageSquare, Shield, Sparkles, Vote } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface UndercoverGuideModalProps {
   isOpen: boolean;

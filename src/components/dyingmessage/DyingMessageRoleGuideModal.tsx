@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tablet, Smartphone, Sparkles, ShieldAlert, Eye } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { DYING_MESSAGE_ROLES } from '../../data/dyingMessageCards';
 
 interface DyingMessageRoleGuideModalProps {

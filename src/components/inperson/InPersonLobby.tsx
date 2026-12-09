@@ -304,7 +304,7 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
-        maxPlayersReached={players.length >= 8}
+        maxPlayersReached={players.length >= Math.max(2, Number(currentRoom.maxPlayers) || 8)}
         onPullFriend={(friend) => onInviteFriend?.(friend)}
         onOpenFriendModal={onOpenFriendModal}
         accent="emerald"
@@ -535,17 +535,17 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100">
           <span className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
             <Users className="w-4 h-4 text-amber-600" />
-            <span>ที่นั่งรอบก้อนชีส ({players.length}/8 คน · เล่นได้ 4–8 คน)</span>
+            <span>ที่นั่งรอบก้อนชีส ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน · เล่นได้ 4–{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน)</span>
           </span>
 
-          {isHost && players.length < 8 && onAddPracticeTablemate && (
+          {isHost && players.length < Math.max(2, Number(currentRoom.maxPlayers) || 8) && onAddPracticeTablemate && (
             <button
               type="button"
               onClick={onAddPracticeTablemate}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 px-3 py-1.5 rounded-xl transition-colors cursor-pointer min-h-[34px]"
             >
               <UserPlus className="w-3.5 h-3.5 text-amber-700" />
-              <span>+ เติมบอท 1 ที่นั่ง ({players.length}/8)</span>
+              <span>+ เติมบอท 1 ที่นั่ง ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)})</span>
             </button>
           )}
         </div>

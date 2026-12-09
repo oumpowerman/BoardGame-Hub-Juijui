@@ -9,6 +9,11 @@ import {
   dampAlpha,
   smoothBounce,
 } from './cheeseThiefModels';
+import {
+  BANDIT_RIM_STOP_X,
+  BANDIT_RIM_STOP_Z,
+  sampleRimSafeEscapeCurve,
+} from './cheeseThiefArenaHelpers';
 
 export interface CheeseTheft3DCutsceneProps {
   isOpen: boolean;
@@ -82,8 +87,8 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
       sleeping: false,
       scale: 1.08,
     });
-    bandit.group.position.set(-2.9, 0, -0.35);
-    bandit.group.rotation.y = Math.PI * 0.42;
+    bandit.group.position.set(-3.1, 0, 0.18);
+    bandit.group.rotation.y = Math.atan2(-BANDIT_RIM_STOP_X, -BANDIT_RIM_STOP_Z);
     scene.add(bandit.group);
 
     // Crumb burst particles when grabbing cheese
@@ -132,6 +137,8 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
     const currentLookAt = new THREE.Vector3(0, 0.45, 0);
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3();
+    const escapePose = { x: 0, z: 0, headingY: 0 };
+    const facePlateAngle = Math.atan2(-BANDIT_RIM_STOP_X, -BANDIT_RIM_STOP_Z);
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
@@ -143,18 +150,15 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         return;
       }
 
-      // Phase 1 (0.0 -> 1.15s): Bandit mouse sneaks toward plate & glances left/right
+      // Phase 1 (0.0 -> 1.15s): Bandit sneaks up to the outer rim of the ceramic plate (r ≈ 1.61 > 1.24)
       if (t < 1.15) {
         const p = THREE.MathUtils.smoothstep(t, 0, 1.0);
-        bandit.group.position.x = THREE.MathUtils.lerp(-2.7, -0.78, p);
-        bandit.group.position.z = THREE.MathUtils.lerp(-0.4, 0.12, p);
+        bandit.group.position.x = THREE.MathUtils.lerp(-3.1, BANDIT_RIM_STOP_X, p);
+        bandit.group.position.z = THREE.MathUtils.lerp(0.18, BANDIT_RIM_STOP_Z, p);
         bandit.group.position.y =
           smoothBounce(t * 7) * 0.11 * (1 - p * 0.5);
-        bandit.group.rotation.y = THREE.MathUtils.lerp(
-          Math.PI * 0.48,
-          Math.PI * 0.38,
-          p
-        );
+        bandit.group.rotation.y = facePlateAngle;
+        bandit.bodyGroup.rotation.x = 0.08;
         bandit.headGroup.rotation.y = Math.sin(t * 9.5) * 0.55;
         bandit.leftEar.rotation.z = 0.26 + Math.sin(t * 14) * 0.12;
         bandit.rightEar.rotation.z = -0.26 - Math.sin(t * 14) * 0.12;
@@ -163,33 +167,24 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         stage.crumbsAndPawsGroup.visible = false;
 
         targetCamPos.set(
-          THREE.MathUtils.lerp(0.35, -0.25, p),
-          THREE.MathUtils.lerp(2.4, 1.72, p),
-          THREE.MathUtils.lerp(4.4, 3.25, p)
+          THREE.MathUtils.lerp(0.25, -0.45, p),
+          THREE.MathUtils.lerp(2.45, 1.85, p),
+          THREE.MathUtils.lerp(4.6, 3.65, p)
         );
-        targetLookAt.set(-0.25, 0.55, 0);
+        targetLookAt.set(-0.55, 0.55, 0.15);
       }
-      // Phase 2 (1.15 -> 2.15s): Bandit hops up and snatches the golden cheese overhead
+      // Phase 2 (1.15 -> 2.15s): Bandit stays outside rim, leans over & scoops the golden cheese overhead
       else if (t < 2.15) {
         const p = THREE.MathUtils.clamp((t - 1.15) / 1.0, 0, 1);
-        const hop = Math.sin(Math.min(1, p * 1.4) * Math.PI) * 0.42;
+        const hop = Math.sin(Math.min(1, p * 1.4) * Math.PI) * 0.34;
 
-        bandit.group.position.x = THREE.MathUtils.lerp(
-          -0.78,
-          -0.05,
-          Math.min(1, p * 1.6)
-        );
-        bandit.group.position.z = THREE.MathUtils.lerp(
-          0.12,
-          0.05,
-          Math.min(1, p * 1.6)
-        );
-        bandit.group.position.y = hop;
+        bandit.group.position.set(BANDIT_RIM_STOP_X, hop, BANDIT_RIM_STOP_Z);
         bandit.group.rotation.y = THREE.MathUtils.lerp(
-          Math.PI * 0.38,
-          0.18,
+          facePlateAngle,
+          facePlateAngle - 0.35,
           p
         );
+        bandit.bodyGroup.rotation.x = Math.sin(Math.min(1, p * 1.5) * Math.PI) * 0.42;
         bandit.headGroup.rotation.y = 0;
 
         bandit.leftPaw.position.y = THREE.MathUtils.lerp(
@@ -203,11 +198,11 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
           Math.min(1, p * 2)
         );
 
-        const lift = THREE.MathUtils.smoothstep(p, 0.15, 0.72);
+        const lift = THREE.MathUtils.smoothstep(p, 0.12, 0.72);
         cheese.position.set(
-          bandit.group.position.x,
-          THREE.MathUtils.lerp(0.1, 1.38, lift) + hop,
-          bandit.group.position.z + 0.08
+          THREE.MathUtils.lerp(0, BANDIT_RIM_STOP_X, lift),
+          THREE.MathUtils.lerp(0.1, 1.38 + hop, lift) + Math.sin(lift * Math.PI) * 0.36,
+          THREE.MathUtils.lerp(0, BANDIT_RIM_STOP_Z + 0.06, lift)
         );
         cheese.rotation.y += dt * 2.4;
         cheese.rotation.z = Math.sin(t * 12) * 0.08;
@@ -221,17 +216,21 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
           }
         }
 
-        targetCamPos.set(0.25, 1.85, 3.1);
-        targetLookAt.set(0, 0.85, 0);
+        targetCamPos.set(-0.15, 1.95, 3.55);
+        targetLookAt.set(-0.45, 0.82, 0.22);
       }
-      // Phase 3 (2.15 -> 3.7s): Bandit scurries away with cheese; camera settles on empty plate & paw prints
+      // Phase 3 (2.15 -> 3.7s): Bandit sprints cleanly around the front outer rim; camera settles on empty plate
       else {
         const p = THREE.MathUtils.clamp((t - 2.15) / 1.55, 0, 1);
-        const runEase = Math.pow(p, 1.35);
-        bandit.group.position.x = THREE.MathUtils.lerp(-0.05, 4.4, runEase);
-        bandit.group.position.z = THREE.MathUtils.lerp(0.05, 1.35, runEase);
-        bandit.group.position.y = smoothBounce(t * 12) * 0.18;
-        bandit.group.rotation.y = Math.PI * 0.42;
+        const runEase = Math.pow(p, 1.3);
+        sampleRimSafeEscapeCurve(runEase, escapePose, 4.5, 1.55);
+        bandit.group.position.set(
+          escapePose.x,
+          smoothBounce(t * 12) * 0.18,
+          escapePose.z
+        );
+        bandit.group.rotation.y = escapePose.headingY;
+        bandit.bodyGroup.rotation.x = 0.12;
 
         cheese.position.set(
           bandit.group.position.x,
@@ -244,14 +243,14 @@ export const CheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = ({
         heistSpot.intensity = THREE.MathUtils.lerp(2.3, 1.25, p);
 
         targetCamPos.set(
-          THREE.MathUtils.lerp(0.25, 0.65, p),
-          THREE.MathUtils.lerp(1.85, 2.75, p),
-          THREE.MathUtils.lerp(3.1, 3.55, p)
+          THREE.MathUtils.lerp(-0.15, 0.55, p),
+          THREE.MathUtils.lerp(1.95, 2.8, p),
+          THREE.MathUtils.lerp(3.55, 3.85, p)
         );
         targetLookAt.set(
-          THREE.MathUtils.lerp(0, 0.45, p),
-          0.18,
-          THREE.MathUtils.lerp(0, 0.55, p)
+          THREE.MathUtils.lerp(-0.45, 0.15, p),
+          0.2,
+          THREE.MathUtils.lerp(0.22, 0.35, p)
         );
       }
 

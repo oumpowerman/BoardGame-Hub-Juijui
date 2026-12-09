@@ -1,8 +1,14 @@
 import { PLAYABLE_GAME_SLUGS } from '../../src/config/gameSlugs.ts';
 import {
+  CENTRAL_PACKAGE_TIER_MAX_SEATS,
+  CENTRAL_PACKAGE_TIER_NAMES,
+} from '../../src/config/packageTierLimits.ts';
+import {
   DEFAULT_HOW_TO_PLAY_CARDS,
   type HowToPlayMediaCard,
 } from '../../src/utils/howToPlayMedia.ts';
+
+export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
 export const COMMERCIAL_CONFIG_ID = 'commercial_config';
@@ -228,46 +234,42 @@ export const PRO_DEFAULT_GAMES: string[] = [
 export const DEFAULT_PACKAGE_TIERS: CommercialPackageTierOption[] = [
   {
     id: 'plus',
-    name: 'Plus',
-    maxSeats: 4,
+    name: CENTRAL_PACKAGE_TIER_NAMES.plus,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.plus,
     priceLabel: 'เริ่มต้น / ฟรี',
-    badgeText: '4 คน · เกมปาร์ตี้พื้นฐาน',
-    description:
-      'เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด 4 คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คน · เกมปาร์ตี้พื้นฐาน`,
+    description: `เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ`,
     allowedGames: [...PLUS_DEFAULT_GAMES],
     allowAllGames: false,
   },
   {
     id: 'pro',
-    name: 'Pro',
-    maxSeats: 6,
+    name: CENTRAL_PACKAGE_TIER_NAMES.pro,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.pro,
     priceLabel: '199 ฿ / เดือน',
-    badgeText: '6 คน · ปลดล็อกเกมเพิ่ม',
-    description:
-      'อัปเกรดวงเพื่อนสูงสุด 6 คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คน · ปลดล็อกเกมเพิ่ม`,
+    description: `อัปเกรดวงเพื่อนสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที`,
     allowedGames: [...PRO_DEFAULT_GAMES],
     allowAllGames: false,
     highlight: true,
   },
   {
     id: 'ultra',
-    name: 'Ultra',
-    maxSeats: 10,
+    name: CENTRAL_PACKAGE_TIER_NAMES.ultra,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra,
     priceLabel: '399 ฿ / เดือน',
-    badgeText: '10 คน · ปลดล็อกครบทุกเกม',
-    description:
-      `จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด 10 คน ปลดล็อกครบทุก ${ALL_PLAYABLE_GAME_IDS.length} บอร์ดเกมในคลังครบทุกแนว`,
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คน · ปลดล็อกครบทุกเกม`,
+    description: `จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คน ปลดล็อกครบทุก ${ALL_PLAYABLE_GAME_IDS.length} บอร์ดเกมในคลังครบทุกแนว`,
     allowedGames: [...ALL_PLAYABLE_GAME_IDS],
     allowAllGames: true,
   },
   {
     id: 'enterprise',
-    name: 'Enterprise',
-    maxSeats: 20,
+    name: CENTRAL_PACKAGE_TIER_NAMES.enterprise,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise,
     priceLabel: '790 ฿ / เดือน',
-    badgeText: '20 คน · ร้านบอร์ดเกม & อีเวนต์',
-    description:
-      'รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด 20 คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คน · ร้านบอร์ดเกม & อีเวนต์`,
+    description: `รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ`,
     allowedGames: [...ALL_PLAYABLE_GAME_IDS],
     allowAllGames: true,
   },
@@ -358,7 +360,7 @@ export function isGameAllowedInTier(
 export function buildDefaultCommercialConfig(): EnterpriseCommercialConfig {
   return {
     id: COMMERCIAL_CONFIG_ID,
-    baseMaxSeats: 4,
+    baseMaxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.plus,
     enforceGlobalQuota: true,
     excludeIpadFromQuota: true,
     activeSeatUids: [],
@@ -366,8 +368,7 @@ export function buildDefaultCommercialConfig(): EnterpriseCommercialConfig {
     leaderUid: '',
     adminEmails: [PRIMARY_SUPER_ADMIN_EMAIL],
     gateHeadline: 'โควตาที่นั่งแพ็กเกจเต็มแล้ว',
-    announcement:
-      'แพ็กเกจ Plus รองรับ 4 คนพร้อมกัน หากต้องการเพิ่มที่นั่งเป็น 6–20 คนและปลดล็อกเกมเพิ่มเติม สามารถกรอกรหัสคูปองแพ็กเกจ Pro / Ultra / Enterprise ได้ทันที',
+    announcement: `แพ็กเกจ ${CENTRAL_PACKAGE_TIER_NAMES.plus} รองรับ ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คนพร้อมกัน หากต้องการเพิ่มที่นั่งเป็น ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro}–${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คนและปลดล็อกเกมเพิ่มเติม สามารถกรอกรหัสคูปองแพ็กเกจ ${CENTRAL_PACKAGE_TIER_NAMES.pro} / ${CENTRAL_PACKAGE_TIER_NAMES.ultra} / ${CENTRAL_PACKAGE_TIER_NAMES.enterprise} ได้ทันที`,
     contactLine: '@tabletopnexus',
     contactUrl: 'https://line.me',
     promptPayInfo:

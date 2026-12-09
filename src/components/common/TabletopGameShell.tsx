@@ -16,6 +16,7 @@ import { ShareRoomModal } from './ShareRoomModal';
 import { DisbandRoomConfirmModal } from './DisbandRoomConfirmModal';
 import { TabletopAudioControlBar } from './TabletopAudioControlBar';
 import { IpadFullscreenViewport } from './IpadFullscreenViewport';
+import { LobbyHostPackageCapacityBanner } from './LobbyHostPackageCapacityBanner';
 import { GameSceneTransition } from '../transitions/GameSceneTransition';
 import { useRoomTransition } from '../../hooks/useRoomTransition';
 import {
@@ -243,8 +244,10 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
               setSelectedRoomId(found.id);
             }
           }
-        } catch {
-          // Ignore silent auto-join error
+        } catch (err) {
+          if (err instanceof Error && err.message) {
+            setErrorMessage(err.message);
+          }
         }
       })();
     }
@@ -726,6 +729,17 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {activeRoom.status === 'lobby' && (
+          <LobbyHostPackageCapacityBanner
+            room={activeRoom}
+            playersCount={players.length}
+            gameRuleMaxPlayers={maxPlayersOnCreate}
+            isHost={isHost}
+            currentUser={currentUser}
+            onRoomCapacityExpanded={(msg) => showToast(msg)}
+          />
+        )}
 
         {renderActiveRoomContent({
           room: activeRoom,

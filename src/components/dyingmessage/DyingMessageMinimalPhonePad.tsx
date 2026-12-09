@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   EyeOff,
   FlaskConical,
+  FolderOpen,
   Gavel,
   RotateCcw,
   Tablet,
@@ -21,6 +24,7 @@ import {
   DyingMessageSirenHeartbeatBar,
 } from './DyingMessageFamilyAndCutscenes';
 import { DyingMessageSuspectVoteFanDeck } from './DyingMessageFanDeckHand';
+import { DyingMessageMobileEvidenceSection } from './DyingMessageMobileEvidenceSection';
 
 interface DyingMessageMinimalPhonePadProps {
   room: FirestoreRoom;
@@ -50,6 +54,8 @@ export const DyingMessageMinimalPhonePad: React.FC<
   onPlayAgain,
 }) => {
   const [isPeekingSecret, setIsPeekingSecret] = useState<boolean>(false);
+  const [showInlineEvidenceDrawer, setShowInlineEvidenceDrawer] =
+    useState<boolean>(false);
 
   const isHost = myPlayer?.isHost;
   const isAlive = myPlayer?.dmIsAlive !== false;
@@ -65,7 +71,10 @@ export const DyingMessageMinimalPhonePad: React.FC<
     isDoctor &&
     !room.dmDoctorSkillUsed;
 
-  const doctorEliminatedRound = (room.dmEvidenceRounds || []).find((r) =>
+  const evidenceRounds = room.dmEvidenceRounds || [];
+  const isGameOver = room.status === 'dm_game_over';
+
+  const doctorEliminatedRound = evidenceRounds.find((r) =>
     Boolean(r.eliminatedFakeCardId)
   );
   const doctorEliminatedCard = doctorEliminatedRound?.eliminatedFakeCardId
@@ -92,7 +101,7 @@ export const DyingMessageMinimalPhonePad: React.FC<
               onClick={onToggleCardOnlyMode}
               className="px-2.5 py-1 rounded-xl bg-white hover:bg-sky-50 border border-sky-200 text-sky-900 text-[11px] font-bold cursor-pointer"
             >
-              🗺️ ดูแฟ้มหลักฐานบนมือถือ
+              🗺️ โหมดเต็มจอบนมือถือ
             </button>
           )}
         </div>
@@ -110,7 +119,7 @@ export const DyingMessageMinimalPhonePad: React.FC<
           <p className="text-xs text-slate-600 leading-relaxed">
             {!isAlive
               ? '👻 คุณเป็นวิญญาณผู้ตายในคดีนี้ ห้ามพูดใบ้เด็ดขาด แต่ร่วมทำภารกิจสายตาวิญญาณด้านล่างได้!'
-              : 'เงยหน้าดูการ์ดเบาะแสมรณะบนจอ iPad และสังเกตเสื้อผ้า ท่าทาง หรืออวตารของเพื่อนในวงได้เลย'}
+              : 'เงยหน้าดูการ์ดเบาะแสมรณะบนจอ iPad หรือเปิดลิ้นชักส่องการ์ด 3D บนมือถือด้านล่างได้ทันที'}
           </p>
         </div>
 
@@ -144,6 +153,27 @@ export const DyingMessageMinimalPhonePad: React.FC<
             </div>
           )}
 
+        {/* Quick Inline 3D Evidence Cards Drawer Button */}
+        {evidenceRounds.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowInlineEvidenceDrawer((prev) => !prev)}
+            className="w-full py-2.5 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+          >
+            <FolderOpen className="w-4 h-4 shrink-0" />
+            <span>
+              {showInlineEvidenceDrawer
+                ? 'ซ่อนแฟ้มหลักฐาน 3D บนมือถือ'
+                : `เปิดส่องการ์ดหลักฐาน 3D บนมือถือ (${evidenceRounds.length} คืน)`}
+            </span>
+            {showInlineEvidenceDrawer ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </button>
+        )}
+
         {/* Fan-Deck Suspect Arrest Hand during dm_voting */}
         {room.status === 'dm_voting' && isAlive && (
           <div className="pt-2 border-t border-sky-200/80 space-y-3 text-left">
@@ -157,6 +187,16 @@ export const DyingMessageMinimalPhonePad: React.FC<
           </div>
         )}
       </div>
+
+      {/* Inline Collapsible 3D Evidence Cards Drawer */}
+      {showInlineEvidenceDrawer && evidenceRounds.length > 0 && (
+        <DyingMessageMobileEvidenceSection
+          room={room}
+          evidenceRounds={evidenceRounds}
+          isGameOver={isGameOver}
+          compactDrawer
+        />
+      )}
 
       {/* 2. Tap to Peek Secret Role / Accomplice Info / Detective Result */}
       <div className="rounded-3xl bg-white border border-amber-200 p-4 space-y-3 shadow-2xs">

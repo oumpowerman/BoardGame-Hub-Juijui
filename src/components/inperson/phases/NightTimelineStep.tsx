@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Moon,
@@ -71,6 +71,51 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
   const currentHour = currentRoom.nightHour || 1;
   const hourName = HOUR_THAI_NAMES[currentHour] || `ตี ${currentHour}`;
   const isSleepWindow = hourSecondsLeft <= Math.max(2, Math.min(4, Math.floor(currentDuration / 2)));
+
+  // Optimistic local state for instant 3D cup-peek / button-focus / grab-cheese feedback
+  const [focusedCupPlayerId, setFocusedCupPlayerId] = useState<string | null>(null);
+  const [optimisticPeek, setOptimisticPeek] = useState<{
+    targetId: string;
+    targetName: string;
+    diceValue: number;
+  } | null>(null);
+  const [grabPulse, setGrabPulse] = useState<number>(0);
+
+  useEffect(() => {
+    setFocusedCupPlayerId(null);
+    setOptimisticPeek(null);
+  }, [currentHour, myPlayer?.id]);
+
+  useEffect(() => {
+    if (myPlayer?.peekedTargetId) {
+      setOptimisticPeek(null);
+    }
+  }, [myPlayer?.peekedTargetId]);
+
+  const effectivePeekTargetId = myPlayer?.peekedTargetId || optimisticPeek?.targetId;
+  const effectivePeekTargetName =
+    myPlayer?.peekedTargetName || optimisticPeek?.targetName;
+  const effectivePeekDiceValue =
+    myPlayer?.peekedDiceValue || optimisticPeek?.diceValue;
+
+  const handlePeekCupWithFeedback = (targetPlayerId: string) => {
+    if (effectivePeekTargetId) return;
+    const targetPlayer = players.find((p) => p.id === targetPlayerId);
+    if (targetPlayer) {
+      setOptimisticPeek({
+        targetId: targetPlayer.id,
+        targetName: targetPlayer.name,
+        diceValue: targetPlayer.diceHour || 1,
+      });
+    }
+    setFocusedCupPlayerId(null);
+    onPeekPlayerCup(targetPlayerId);
+  };
+
+  const handleGrabCheeseWithFeedback = () => {
+    setGrabPulse((n) => n + 1);
+    onGrabCheese();
+  };
 
   // Helper to render avatar with fallback
   const renderPlayerAvatar = (player: FirestorePlayer, sizeClass = 'w-10 h-10') => {
@@ -202,11 +247,13 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
           myPlayerId={currentUid}
           players={players}
           coAwakeWithMeNow={coAwakeWithMeNow}
-          peekedTargetId={myPlayer?.peekedTargetId}
-          peekedDiceValue={myPlayer?.peekedDiceValue}
+          peekedTargetId={effectivePeekTargetId}
+          peekedDiceValue={effectivePeekDiceValue}
+          focusedCupPlayerId={focusedCupPlayerId}
+          grabPulse={grabPulse}
           isPaused={is3DCutsceneOpen}
-          onGrabCheese={onGrabCheese}
-          onPeekPlayerCup={onPeekPlayerCup}
+          onGrabCheese={handleGrabCheeseWithFeedback}
+          onPeekPlayerCup={handlePeekCupWithFeedback}
           onWebGLError={onWebGLFallback}
         />
       )}
@@ -388,8 +435,8 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={onGrabCheese}
-                    className="w-full py-4 px-5 bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-amber-950 font-black text-base rounded-2xl shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2 border border-amber-300"
+                    onClick={handleGrabCheeseWithFeedback}
+                    className="w-full min-h-[52px] py-4 px-5 bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-amber-950 font-black text-base rounded-2xl shadow-md transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-2 border border-amber-300"
                   >
                     <Hand className="w-5 h-5 fill-current" />
                     <span>🧀 กดคว้าชีสไปซ่อนเดี๋ยวนี้!</span>
@@ -445,41 +492,62 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
                   </div>
 
                   {myPlayer?.role !== 'cheese_thief' && !isFourPlayerDualDice ? (
-                    myPlayer?.peekedTargetId ? (
+                    effectivePeekTargetId ? (
                       <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 space-y-1">
                         <div className="font-bold">
                           🔍 คุณแอบเปิดส่องถ้วยเต๋าของ{' '}
                           <span className="underline font-black">
-                            {myPlayer.peekedTargetName}
+                            {effectivePeekTargetName}
                           </span>{' '}
                           เรียบร้อยแล้ว:
                         </div>
-                        <div className="text-base font-mono font-black text-amber-900">
-                          เลขเต๋าใต้ถ้วยคือ: ตี {myPlayer.peekedDiceValue}:00 น.!
+                        <div className="text-base font-mono font-black text-amber-900 tabular-nums">
+                          เลขเต๋าใต้ถ้วยคือ: ตี {effectivePeekDiceValue}:00 น.!
                         </div>
                       </div>
                     ) : (
                       <div className="space-y-2">
                         <p className="text-slate-700 font-semibold">
-                          กติกาหนูขี้เซาตื่นคนเดียว: แอบส่องเลขเต๋าใต้ถ้วยเพื่อนได้ 1 คน:
+                          กติกาหนูขี้เซาตื่นคนเดียว: แอบส่องเลขเต๋าใต้ถ้วยเพื่อนได้ 1 คน (กดปุ่มหรือแตะถ้วย 3D):
                         </p>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                           {players
                             .filter((p) => p.id !== currentUid)
-                            .map((p) => (
-                              <button
-                                key={p.id}
-                                type="button"
-                                onClick={() => onPeekPlayerCup(p.id)}
-                                className="p-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl text-amber-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-transform active:scale-95 shadow-2xs"
-                              >
-                                {renderPlayerAvatar(p, 'w-6 h-6')}
-                                <div className="truncate text-left">
-                                  <div className="truncate font-black">{p.name}</div>
-                                  <div className="text-[10px] text-amber-800">แตะเพื่อส่อง</div>
-                                </div>
-                              </button>
-                            ))}
+                            .map((p) => {
+                              const isFocused = focusedCupPlayerId === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  onMouseEnter={() => setFocusedCupPlayerId(p.id)}
+                                  onMouseLeave={() =>
+                                    setFocusedCupPlayerId((prev) =>
+                                      prev === p.id ? null : prev
+                                    )
+                                  }
+                                  onFocus={() => setFocusedCupPlayerId(p.id)}
+                                  onBlur={() =>
+                                    setFocusedCupPlayerId((prev) =>
+                                      prev === p.id ? null : prev
+                                    )
+                                  }
+                                  onClick={() => handlePeekCupWithFeedback(p.id)}
+                                  className={`min-h-[44px] p-2 rounded-xl text-amber-950 font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors active:scale-95 shadow-2xs border ${
+                                    isFocused
+                                      ? 'bg-amber-200/80 border-amber-500 ring-2 ring-amber-400/50'
+                                      : 'bg-amber-50 hover:bg-amber-100 border-amber-300'
+                                  }`}
+                                >
+                                  {renderPlayerAvatar(p, 'w-6 h-6')}
+                                  <div className="min-w-0 truncate text-left">
+                                    <div className="truncate font-black">{p.name}</div>
+                                    <div className="text-[10px] text-amber-800">
+                                      แตะส่องถ้วย 3D
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
                     )

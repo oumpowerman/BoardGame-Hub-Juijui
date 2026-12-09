@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Crown, History, Shield, X } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import {
   AvalonTeamVoteRecord,
   FirestorePlayer,

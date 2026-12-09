@@ -9,7 +9,7 @@ import {
   Award,
   ChevronDown,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 
 export interface CheeseThiefScoreModalProps {

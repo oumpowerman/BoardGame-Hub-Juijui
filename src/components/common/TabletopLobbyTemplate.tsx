@@ -143,10 +143,11 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
     getPluginBySlug(gameSlug)?.lobbyTheme
   );
   const isHost = room.hostId === currentUser.uid;
+  const effectiveMaxPlayers = Math.max(2, Number(room.maxPlayers) || maxPlayers);
   const canHostOrIpadStart = canTriggerStart ?? isHost;
   const canStart =
     (allowStartBelowMinPlayers || players.length >= minPlayers) &&
-    players.length <= maxPlayers;
+    players.length <= effectiveMaxPlayers;
 
   const ipadBoardUrl =
     typeof window !== 'undefined'
@@ -388,10 +389,10 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
             className={`text-sm font-black flex items-center gap-2 tabular-nums ${styles.headingText}`}
           >
             <Users className={`w-4 h-4 ${styles.accentIcon}`} />
-            {seatedSectionTitle} ({players.length}/{maxPlayers} คน)
+            {seatedSectionTitle} ({players.length}/{effectiveMaxPlayers} คน)
           </h3>
 
-          {isHost && players.length < maxPlayers && (
+          {isHost && players.length < effectiveMaxPlayers && (
             <button
               type="button"
               disabled={isLoading}
@@ -465,7 +466,7 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
           })}
         </div>
 
-        {isHost && availableFriends.length > 0 && players.length < maxPlayers && (
+        {isHost && availableFriends.length > 0 && players.length < effectiveMaxPlayers && (
           <div className={`pt-2 border-t space-y-2 ${styles.dividerBorder}`}>
             <div className={`text-[11px] font-bold ${styles.mutedText}`}>
               {friendsInvitePromptText}

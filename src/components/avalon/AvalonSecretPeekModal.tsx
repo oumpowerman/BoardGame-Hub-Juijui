@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Shield, Sparkles } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { AVALON_ROLES_META } from '../../data/avalonRules';
 import { FirestorePlayer } from '../../firebase/tableService';
 import { getAvalonRoleVisionList } from '../../firebase/table/avalonService';

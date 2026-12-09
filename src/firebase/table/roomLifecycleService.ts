@@ -34,8 +34,28 @@ import {
   PlayableGameSlug,
   buildDefaultTableRoomName,
 } from '../../config/gameSlugs';
+import {
+  buildRoomCapacityReachedMessage,
+  getEffectivePackageTiers,
+  resolveHostRoomCapacitySpec,
+} from '../../utils/packageEntitlement';
+import { UserProfile as HostUserProfile } from '../userService';
 
 const cleaningRoomIds = new Set<string>();
+
+function createCapacityError(roomData: FirestoreRoom): Error {
+  const msg = buildRoomCapacityReachedMessage({
+    currentMaxPlayers: Number(roomData.maxPlayers) || 6,
+    gameRuleMaxPlayers: Number(roomData.gameRuleMaxPlayers) || 0,
+    hostTierId: roomData.hostTierId,
+    hostTierName: roomData.hostTierName,
+    hostTierMaxSeats: roomData.hostTierMaxSeats,
+    tiers: getEffectivePackageTiers(),
+  });
+  const err = new Error(msg);
+  err.name = 'RoomCapacityGateError';
+  return err;
+}
 
 export async function cleanupSingleExpiredRoom(roomId: string): Promise<void> {
   if (!roomId || cleaningRoomIds.has(roomId)) return;
@@ -114,7 +134,7 @@ export async function createTableRoom(
   const roomId = `room_${Date.now()}_${roomCode}`;
   const roomPath = `rooms/${roomId}`;
   const cleanHost = hostName.trim() || 'โฮสต์โต๊ะ';
-  const clampedMax = Math.min(12, Math.max(3, maxPlayers));
+  const capacitySpec = resolveHostRoomCapacitySpec(maxPlayers);
 
   const defaultName = buildDefaultTableRoomName(gameId, cleanHost);
 
@@ -129,7 +149,11 @@ export async function createTableRoom(
     stolenHour: 0,
     winnerTeam: 'in_progress',
     playerCount: 1,
-    maxPlayers: clampedMax,
+    maxPlayers: capacitySpec.effectiveMaxPlayers,
+    gameRuleMaxPlayers: capacitySpec.gameRuleMaxPlayers,
+    hostTierId: capacitySpec.hostTierId,
+    hostTierName: capacitySpec.hostTierName,
+    hostTierMaxSeats: capacitySpec.hostTierMaxSeats,
     createdAt: new Date().toISOString(),
     ...buildInitialGameScopedRoomFields(gameId, user.uid),
     ...buildRoomActivityTimestamps(),
@@ -138,7 +162,10 @@ export async function createTableRoom(
   try {
     await setDoc(doc(db, 'rooms', roomId), roomData);
 
-    const storedAvatar = typeof window !== 'undefined' ? localStorage.getItem('tabletop_player_avatar') || undefined : undefined;
+    const storedAvatar =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('tabletop_player_avatar') || undefined
+        : undefined;
     const playerData: FirestorePlayer = {
       id: user.uid,
       name: cleanHost,
@@ -154,6 +181,42 @@ export async function createTableRoom(
     return { id: roomId, ...roomData };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, roomPath);
+  }
+}
+
+// 1.5 Real-time sync of active room capacity when host redeems an upgraded coupon in-lobby
+export async function syncHostActiveRoomCapacity(
+  roomId: string,
+  hostUser?: HostUserProfile | null
+): Promise<number | null> {
+  if (!roomId) return null;
+  try {
+    const roomRef = doc(db, 'rooms', roomId);
+    const snap = await getDoc(roomRef);
+    if (!snap.exists()) return null;
+    const roomData = snap.data() as FirestoreRoom;
+    const gameRuleMax =
+      Number(roomData.gameRuleMaxPlayers) ||
+      Math.max(Number(roomData.maxPlayers) || 8, 10);
+    const spec = resolveHostRoomCapacitySpec(gameRuleMax, hostUser);
+
+    if (
+      roomData.maxPlayers !== spec.effectiveMaxPlayers ||
+      roomData.hostTierId !== spec.hostTierId ||
+      roomData.hostTierMaxSeats !== spec.hostTierMaxSeats
+    ) {
+      await updateDoc(roomRef, {
+        maxPlayers: spec.effectiveMaxPlayers,
+        gameRuleMaxPlayers: spec.gameRuleMaxPlayers,
+        hostTierId: spec.hostTierId,
+        hostTierName: spec.hostTierName,
+        hostTierMaxSeats: spec.hostTierMaxSeats,
+        ...buildRoomActivityTimestamps(),
+      });
+    }
+    return spec.effectiveMaxPlayers;
+  } catch {
+    return null;
   }
 }
 
@@ -215,14 +278,23 @@ export async function joinTableRoom(
       if (roomSnap.exists()) {
         void cleanupSingleExpiredRoom(roomId);
       }
-      throw new Error(
+      const expiredErr = new Error(
         'ห้องนี้หมดอายุการใช้งานเนื่องจากไม่มีการเล่นเกิน 24 ชั่วโมง และถูกยุบเรียบร้อยแล้ว'
       );
+      expiredErr.name = 'RoomExpiredError';
+      throw expiredErr;
     }
 
     const existingPlayers = playersSnap.docs.map(
       (d) => d.data() as FirestorePlayer
     );
+    const effectiveRoomMax = Math.max(2, Number(roomData.maxPlayers) || 8);
+
+    // Enforce Host Package Room Capacity when a new player attempts to join
+    if (!playerDoc.exists() && existingPlayers.length >= effectiveRoomMax) {
+      throw createCapacityError(roomData);
+    }
+
     const hasSeatedHumanHost = existingPlayers.some(
       (p) =>
         p.id === roomData?.hostId &&
@@ -281,6 +353,13 @@ export async function joinTableRoom(
     await syncRoomPlayerCount(roomId);
     return playerData;
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.name === 'RoomCapacityGateError' ||
+        error.name === 'RoomExpiredError')
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, playerPath);
   }
 }
@@ -310,7 +389,8 @@ export async function detachPlayerSeatForIpadMode(
       );
       if (roomData.hostId === user.uid) {
         const nextHuman = remainingPlayers.find(
-          (p) => !p.id.startsWith('bot_') && !p.isFriendSeat && p.id !== user.uid
+          (p) =>
+            !p.id.startsWith('bot_') && !p.isFriendSeat && p.id !== user.uid
         );
         if (nextHuman) {
           await updateDoc(doc(db, 'rooms', roomId, 'players', nextHuman.id), {
@@ -330,13 +410,32 @@ export async function detachPlayerSeatForIpadMode(
   }
 }
 
-// 4. Pull an Accepted Friend directly into the Room (4-8 players)
+// 4. Pull an Accepted Friend directly into the Room
 export async function addFriendToRoomSeat(
   roomId: string,
   friend: UserProfile
 ): Promise<FirestorePlayer> {
   const playerPath = `rooms/${roomId}/players/${friend.uid}`;
   try {
+    const [roomSnap, playersSnap] = await Promise.all([
+      getDoc(doc(db, 'rooms', roomId)),
+      getDocs(collection(db, 'rooms', roomId, 'players')),
+    ]);
+    const roomData = roomSnap.data() as FirestoreRoom | undefined;
+    const existingPlayers = playersSnap.docs.map(
+      (d) => d.data() as FirestorePlayer
+    );
+    const alreadySeated = existingPlayers.some((p) => p.id === friend.uid);
+    const effectiveRoomMax = Math.max(2, Number(roomData?.maxPlayers) || 8);
+
+    if (
+      !alreadySeated &&
+      roomData &&
+      existingPlayers.length >= effectiveRoomMax
+    ) {
+      throw createCapacityError(roomData);
+    }
+
     const friendPlayer: FirestorePlayer = {
       id: friend.uid,
       name: friend.accountName,
@@ -354,6 +453,9 @@ export async function addFriendToRoomSeat(
     recordFriendPlayedWith(friend.uid);
     return friendPlayer;
   } catch (error) {
+    if (error instanceof Error && error.name === 'RoomCapacityGateError') {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, playerPath);
   }
 }
@@ -374,7 +476,7 @@ export async function togglePlayerReady(
   }
 }
 
-// 6. Add Practice Tablemate (Up to 8 players max)
+// 6. Add Practice Tablemate (Enforces host package room capacity)
 export async function addPracticeTablemate(
   roomId: string
 ): Promise<FirestorePlayer> {
@@ -388,10 +490,27 @@ export async function addPracticeTablemate(
     joinedAt: new Date().toISOString(),
   };
   try {
+    const [roomSnap, playersSnap] = await Promise.all([
+      getDoc(doc(db, 'rooms', roomId)),
+      getDocs(collection(db, 'rooms', roomId, 'players')),
+    ]);
+    const roomData = roomSnap.data() as FirestoreRoom | undefined;
+    const existingPlayers = playersSnap.docs.map(
+      (d) => d.data() as FirestorePlayer
+    );
+    const effectiveRoomMax = Math.max(2, Number(roomData?.maxPlayers) || 8);
+
+    if (roomData && existingPlayers.length >= effectiveRoomMax) {
+      throw createCapacityError(roomData);
+    }
+
     await setDoc(doc(db, 'rooms', roomId, 'players', botId), botData);
     await syncRoomPlayerCount(roomId);
     return botData;
   } catch (error) {
+    if (error instanceof Error && error.name === 'RoomCapacityGateError') {
+      throw error;
+    }
     handleFirestoreError(
       error,
       OperationType.WRITE,

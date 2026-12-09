@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import { createBoardgameRenderer } from '../../../utils/three3d/rendererCore';
 import {
   create3DModelForSabCard,
   create3DPrivateGoalRevealModel,
@@ -36,20 +36,33 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
   const spinRef = useRef<{
     lastX: number | null;
     lastY: number | null;
-    userYaw: number;
-    userPitch: number;
+    isDragging: boolean;
+    resumeAutoAt: number;
+    targetYaw: number;
+    currentYaw: number;
+    targetPitch: number;
+    currentPitch: number;
     targetRotYOffset: number;
     currentRotYOffset: number;
   }>({
     lastX: null,
     lastY: null,
-    userYaw: 0,
-    userPitch: 0.2,
-    targetRotYOffset: 0,
-    currentRotYOffset: 0,
+    isDragging: false,
+    resumeAutoAt: 0,
+    targetYaw: 0.25,
+    currentYaw: 0.25,
+    targetPitch: 0.2,
+    currentPitch: 0.2,
+    targetRotYOffset: rotated ? Math.PI : 0,
+    currentRotYOffset: rotated ? Math.PI : 0,
   });
 
   const holderRef = useRef<THREE.Group | null>(null);
+
+  // Smoothly animate 180° flip without rebuilding geometry
+  useEffect(() => {
+    spinRef.current.targetRotYOffset = rotated ? Math.PI : 0;
+  }, [rotated]);
 
   // Initialize lightweight WebGL mini-turntable once per mount
   useEffect(() => {
@@ -128,16 +141,23 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
       elapsed += dt;
       const st = spinRef.current;
 
+      if (!st.isDragging && performance.now() >= st.resumeAutoAt) {
+        st.targetYaw += dt * 0.55;
+      }
+
+      const dampAlpha = 1 - Math.exp(-10 * dt);
+      st.currentYaw += (st.targetYaw - st.currentYaw) * dampAlpha;
+      st.currentPitch += (st.targetPitch - st.currentPitch) * dampAlpha;
       st.currentRotYOffset = THREE.MathUtils.damp(
         st.currentRotYOffset,
         st.targetRotYOffset,
-        9,
+        10,
         dt
       );
 
-      holder.rotation.y = elapsed * 0.65 + st.userYaw + st.currentRotYOffset;
-      holder.rotation.x = st.userPitch;
-      holder.position.y = 0.03 + Math.sin(elapsed * 2.2) * 0.028;
+      holder.rotation.y = st.currentYaw + st.currentRotYOffset;
+      holder.rotation.x = st.currentPitch;
+      holder.position.y = 0.03 + Math.sin(elapsed * 2.2) * 0.026;
 
       renderer.render(scene, camera);
       scheduleNextFrame(animate);
@@ -163,7 +183,7 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
     };
   }, [webglFailed]);
 
-  // Swap 3D subject cleanly whenever cardId / rotated / privateGoalReveal changes
+  // Swap 3D subject cleanly whenever cardId or privateGoalReveal changes (180° flip handled smoothly via rotYOffset)
   useEffect(() => {
     const holder = holderRef.current;
     if (!holder) return;
@@ -181,10 +201,10 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
       );
       holder.add(model);
     } else if (cardId) {
-      const model = create3DModelForSabCard(cardId, rotated, 1.08);
+      const model = create3DModelForSabCard(cardId, false, 1.08);
       holder.add(model);
     }
-  }, [cardId, rotated, privateGoalReveal]);
+  }, [cardId, privateGoalReveal]);
 
   if (webglFailed) {
     return <>{fallback}</>;
@@ -197,8 +217,10 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
       } ${className}`}
       onPointerDown={(e) => {
         if (!interactiveSpin) return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
         spinRef.current.lastX = e.clientX;
         spinRef.current.lastY = e.clientY;
+        spinRef.current.isDragging = true;
       }}
       onPointerMove={(e) => {
         if (!interactiveSpin) return;
@@ -208,20 +230,24 @@ export const Saboteur3DCardPreview: React.FC<Saboteur3DCardPreviewProps> = ({
         const dy = e.clientY - st.lastY;
         st.lastX = e.clientX;
         st.lastY = e.clientY;
-        st.userYaw += dx * 0.014;
-        st.userPitch = THREE.MathUtils.clamp(
-          st.userPitch + dy * 0.008,
-          -0.25,
-          0.7
+        st.targetYaw += dx * 0.015;
+        st.targetPitch = THREE.MathUtils.clamp(
+          st.targetPitch + dy * 0.009,
+          -0.3,
+          0.75
         );
       }}
       onPointerUp={() => {
         spinRef.current.lastX = null;
         spinRef.current.lastY = null;
+        spinRef.current.isDragging = false;
+        spinRef.current.resumeAutoAt = performance.now() + 1200;
       }}
       onPointerCancel={() => {
         spinRef.current.lastX = null;
         spinRef.current.lastY = null;
+        spinRef.current.isDragging = false;
+        spinRef.current.resumeAutoAt = performance.now() + 1200;
       }}
     >
       <div ref={mountRef} className="w-full h-full" />

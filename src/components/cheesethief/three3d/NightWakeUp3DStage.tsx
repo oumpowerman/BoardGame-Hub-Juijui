@@ -18,6 +18,13 @@ import {
   smoothBounce,
 } from './cheeseThiefModels';
 
+import {
+  SLEEPING_MOUSE_FRONT_Z,
+  SelectionRingHandle,
+  createInteractiveHaloRing,
+  createSleepingFeltMat,
+} from './cheeseThiefArenaHelpers';
+
 export interface NightWakeUp3DStageProps {
   currentHour: number;
   stolenHour: number;
@@ -31,6 +38,8 @@ export interface NightWakeUp3DStageProps {
   coAwakeWithMeNow: FirestorePlayer[];
   peekedTargetId?: string;
   peekedDiceValue?: number;
+  focusedCupPlayerId?: string | null;
+  grabPulse?: number;
   isPaused?: boolean;
   onGrabCheese: () => void;
   onPeekPlayerCup: (targetPlayerId: string) => void;
@@ -59,6 +68,7 @@ interface CupTargetItem {
   player: FirestorePlayer;
   cup: THREE.Group;
   die: THREE.Group;
+  halo: SelectionRingHandle;
   basePos: THREE.Vector3;
 }
 
@@ -75,6 +85,8 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
   coAwakeWithMeNow,
   peekedTargetId,
   peekedDiceValue,
+  focusedCupPlayerId = null,
+  grabPulse = 0,
   isPaused = false,
   onGrabCheese,
   onPeekPlayerCup,
@@ -146,25 +158,31 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
     canPeekCups,
     peekedTargetId,
     peekedDiceValue,
+    focusedCupPlayerId,
+    grabPulse,
+    pendingGrabPop: false,
     players,
     coAwakeWithMeNow,
     otherPlayers,
   });
 
-  liveStateRef.current = {
-    isMyHour,
-    currentHour,
-    stolenHour,
-    isCheeseVisibleOnPlate,
-    isCheeseAlreadyMissing,
-    canTapCheeseToSteal,
-    canPeekCups,
-    peekedTargetId,
-    peekedDiceValue,
-    players,
-    coAwakeWithMeNow,
-    otherPlayers,
-  };
+  if (grabPulse !== liveStateRef.current.grabPulse) {
+    liveStateRef.current.pendingGrabPop = true;
+  }
+  liveStateRef.current.isMyHour = isMyHour;
+  liveStateRef.current.currentHour = currentHour;
+  liveStateRef.current.stolenHour = stolenHour;
+  liveStateRef.current.isCheeseVisibleOnPlate = isCheeseVisibleOnPlate;
+  liveStateRef.current.isCheeseAlreadyMissing = isCheeseAlreadyMissing;
+  liveStateRef.current.canTapCheeseToSteal = canTapCheeseToSteal;
+  liveStateRef.current.canPeekCups = canPeekCups;
+  liveStateRef.current.peekedTargetId = peekedTargetId;
+  liveStateRef.current.peekedDiceValue = peekedDiceValue;
+  liveStateRef.current.focusedCupPlayerId = focusedCupPlayerId;
+  liveStateRef.current.grabPulse = grabPulse;
+  liveStateRef.current.players = players;
+  liveStateRef.current.coAwakeWithMeNow = coAwakeWithMeNow;
+  liveStateRef.current.otherPlayers = otherPlayers;
 
   const syncActorsRef = useRef<(() => void) | null>(null);
 
@@ -202,42 +220,57 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
 
     const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 45);
     const initiallyAwake = liveStateRef.current.isMyHour;
-    camera.position.set(0, initiallyAwake ? 2.68 : 1.78, initiallyAwake ? 4.15 : 3.15);
-    camera.lookAt(0, initiallyAwake ? 0.42 : 0.55, initiallyAwake ? -0.45 : 0.65);
+    camera.position.set(0, initiallyAwake ? 2.68 : 2.08, initiallyAwake ? 4.15 : 4.75);
+    camera.lookAt(0, initiallyAwake ? 0.42 : 0.42, initiallyAwake ? -0.45 : 1.32);
 
     const stage = createTabletopStage();
     scene.add(stage.group);
 
-    // Central golden Swiss cheese wedge
+    // Central golden Swiss cheese wedge + invisible touch hitbox & steal halo ring
     const cheeseWedge = createSwissCheeseWedge(1.0);
     cheeseWedge.position.set(0, 0.09, 0);
-    cheeseWedge.userData = { interactiveType: 'cheese' };
     cheeseWedge.traverse((child) => {
       child.userData = { interactiveType: 'cheese' };
     });
+    const cheeseHit = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 0.9, 16),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    cheeseHit.position.y = 0.36;
+    cheeseHit.userData = { interactiveType: 'cheese' };
+    cheeseWedge.add(cheeseHit);
     scene.add(cheeseWedge);
+
+    const cheeseHalo = createInteractiveHaloRing(0.86, 1.12, 0xfbbf24);
+    cheeseHalo.mesh.position.set(0, 0.068, 0);
+    scene.add(cheeseHalo.mesh);
 
     // Warm spotlight over the cheese plate
     const plateSpot = new THREE.PointLight(0xffcb69, 1.5, 9, 1.7);
     plateSpot.position.set(0, 2.35, 0.25);
     scene.add(plateSpot);
 
-    // Persistent Sleeping Mouse (toggled via visible = !isMyHour)
+    // Persistent Sleeping Mouse on a cozy felt mat at the front table edge (z = 2.28 >> plate r 1.24)
     const initialPlayers = liveStateRef.current.players;
     const myIdx = Math.max(
       0,
       initialPlayers.findIndex((p) => p.id === myPlayerId)
     );
+    const myColorHex = getMouseColorForPlayer(myPlayerId, myIdx);
+    const sleepingNestGroup = new THREE.Group();
+    sleepingNestGroup.position.set(0, 0, SLEEPING_MOUSE_FRONT_Z);
+    sleepingNestGroup.add(createSleepingFeltMat(myColorHex));
     const sleepingMouse = createCuteMouseFigurine({
-      bodyColor: getMouseColorForPlayer(myPlayerId, myIdx),
+      bodyColor: myColorHex,
       sleeping: true,
-      scale: 1.15,
+      scale: 1.08,
     });
-    sleepingMouse.group.position.set(0, 0, 0.85);
-    sleepingMouse.group.rotation.y = 0.28;
+    sleepingMouse.group.position.set(0, 0.052, 0);
+    sleepingMouse.group.rotation.y = 0.26;
     sleepingMouse.bodyGroup.rotation.x = 0.24;
     sleepingMouse.headGroup.rotation.x = 0.34;
-    scene.add(sleepingMouse.group);
+    sleepingNestGroup.add(sleepingMouse.group);
+    scene.add(sleepingNestGroup);
 
     // Dynamic Sub-Groups (rebuilt cleanly in place without destroying WebGLRenderer)
     const awakeMiceGroup = new THREE.Group();
@@ -258,7 +291,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
 
     const syncActors = () => {
       const st = liveStateRef.current;
-      sleepingMouse.group.visible = !st.isMyHour;
+      sleepingNestGroup.visible = !st.isMyHour;
 
       clearGroupTree(awakeMiceGroup);
       awakeMice = [];
@@ -328,7 +361,18 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
           cup.traverse((child) => {
             child.userData = { interactiveType: 'cup', playerId: p.id };
           });
+          const cupHit = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.56, 0.56, 1.1, 12),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          cupHit.position.y = 0.52;
+          cupHit.userData = { interactiveType: 'cup', playerId: p.id };
+          cup.add(cupHit);
           cupTargetsGroup.add(cup);
+
+          const halo = createInteractiveHaloRing(0.42, 0.58, 0xfbbf24);
+          halo.mesh.position.set(x, 0.02, z);
+          cupTargetsGroup.add(halo.mesh);
 
           const die = createWoodenDie(0.42);
           die.position.set(x, 0.21, z);
@@ -339,6 +383,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
             player: p,
             cup,
             die,
+            halo,
             basePos: new THREE.Vector3(x, 0, z),
           });
         });
@@ -350,11 +395,22 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
     syncActorsRef.current = syncActors;
     syncActors();
 
-    // Raycaster for tapping directly on 3D cheese or 3D dice cups
+    // Raycaster for tapping directly on 3D cheese or 3D dice cups (with <8px drag guard)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    let downPt: { x: number; y: number } | null = null;
+
+    const handleCanvasPointerDown = (ev: PointerEvent) => {
+      downPt = { x: ev.clientX, y: ev.clientY };
+    };
 
     const handleCanvasClick = (ev: PointerEvent) => {
+      const start = downPt;
+      downPt = null;
+      if (start && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= 8) {
+        return;
+      }
+
       const st = liveStateRef.current;
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -366,6 +422,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
       if (st.canTapCheeseToSteal && cheeseWedge.visible) {
         const cheeseHits = raycaster.intersectObject(cheeseWedge, true);
         if (cheeseHits.length > 0) {
+          st.pendingGrabPop = true;
           callbacksRef.current.onGrabCheese();
           return;
         }
@@ -385,6 +442,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
       }
     };
 
+    renderer.domElement.addEventListener('pointerdown', handleCanvasPointerDown);
     renderer.domElement.addEventListener('pointerup', handleCanvasClick);
 
     const handleContextLost = (ev: Event) => {
@@ -402,19 +460,28 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
     const targetLookAt = new THREE.Vector3();
     const currentLookAt = new THREE.Vector3(
       0,
-      initiallyAwake ? 0.42 : 0.55,
-      initiallyAwake ? -0.45 : 0.65
+      0.42,
+      initiallyAwake ? -0.45 : 1.32
     );
     const bgColor = new THREE.Color(initiallyAwake ? 0x1e1624 : 0x0f1224);
     const targetBg = new THREE.Color(initiallyAwake ? 0x1e1624 : 0x0f1224);
     const dieTargetQuat = new THREE.Quaternion();
     let elapsed = 0;
+    let grabPopStarted = -10;
     let lastTagUpdateMs = 0;
 
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       const st = liveStateRef.current;
+
+      if (st.pendingGrabPop) {
+        st.pendingGrabPop = false;
+        grabPopStarted = elapsed;
+      }
+      const grabPopAge = Math.max(0, elapsed - grabPopStarted);
+      const grabPopWave =
+        grabPopAge < 0.45 ? Math.sin((grabPopAge / 0.45) * Math.PI) : 0;
 
       // Smooth night/awake backdrop transition
       targetBg.setHex(st.isMyHour ? 0x1e1624 : 0x0f1224);
@@ -430,15 +497,37 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
 
       if (cheeseWedge.visible) {
         if (st.canTapCheeseToSteal) {
-          cheeseWedge.position.y = 0.14 + Math.sin(elapsed * 3.8) * 0.055;
-          cheeseWedge.rotation.y = elapsed * 0.7;
-          plateSpot.intensity = 2.0 + Math.sin(elapsed * 4.5) * 0.45;
+          cheeseWedge.position.y =
+            0.14 + Math.sin(elapsed * 3.8) * 0.055 + grabPopWave * 0.48;
+          cheeseWedge.rotation.y = elapsed * 0.75 + grabPopWave * 1.4;
+          cheeseWedge.scale.setScalar(1 + grabPopWave * 0.16);
+          plateSpot.intensity =
+            2.1 + Math.sin(elapsed * 4.5) * 0.45 + grabPopWave * 1.2;
+          cheeseHalo.mesh.scale.setScalar(
+            1 + Math.sin(elapsed * 4.5) * 0.05 + grabPopWave * 0.18
+          );
+          cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+            cheeseHalo.material.opacity,
+            0.68 + Math.sin(elapsed * 4.5) * 0.2,
+            dampAlpha(10, dt)
+          );
         } else {
           cheeseWedge.position.y = 0.09 + Math.sin(elapsed * 2.0) * 0.025;
           cheeseWedge.rotation.y = 0.4 + Math.sin(elapsed * 0.7) * 0.14;
+          cheeseWedge.scale.setScalar(1);
           plateSpot.intensity = 1.65;
+          cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+            cheeseHalo.material.opacity,
+            0,
+            dampAlpha(10, dt)
+          );
         }
       } else {
+        cheeseHalo.material.opacity = THREE.MathUtils.lerp(
+          cheeseHalo.material.opacity,
+          0,
+          dampAlpha(10, dt)
+        );
         plateSpot.intensity = THREE.MathUtils.lerp(
           plateSpot.intensity,
           st.isMyHour ? 0.95 : 0.45,
@@ -446,8 +535,8 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
         );
       }
 
-      // Animate sleeping mouse
-      if (sleepingMouse.group.visible) {
+      // Animate sleeping mouse on its front cushion (clearly outside plate rim)
+      if (sleepingNestGroup.visible) {
         const breath = 1 + Math.sin(elapsed * 1.8) * 0.032;
         sleepingMouse.bodyGroup.scale.set(1.02, breath, 1.02);
         sleepingMouse.leftEar.rotation.z = 0.26 + Math.sin(elapsed * 1.1) * 0.04;
@@ -482,42 +571,63 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
         }
       }
 
-      // Animate solo-wake peekable wooden cups (zero-GC + exponential damp)
+      // Animate solo-wake peekable wooden cups + focus/peek halo rings (zero-GC + exponential damp)
       const cupPosAlpha = dampAlpha(9, dt);
       const dieRotAlpha = dampAlpha(12, dt);
+      let focusTargetX = 0;
+      let focusTargetZ = -0.45;
       for (const c of cupTargets) {
         const isPeeked = st.peekedTargetId === c.player.id;
+        const isFocused = !st.peekedTargetId && st.focusedCupPlayerId === c.player.id;
         if (isPeeked) {
-          scratchTarget.set(c.basePos.x, 0.92, c.basePos.z - 0.25);
+          scratchTarget.set(c.basePos.x, 0.96, c.basePos.z - 0.25);
           c.cup.position.lerp(scratchTarget, cupPosAlpha);
-          c.cup.rotation.x = THREE.MathUtils.lerp(
-            c.cup.rotation.x,
-            -0.72,
-            cupPosAlpha
-          );
+          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, -0.74, cupPosAlpha);
           c.die.visible = true;
           if (st.peekedDiceValue) {
             dieTargetQuat.copy(getDieQuaternionForValue(st.peekedDiceValue, 0.18));
             c.die.quaternion.slerp(dieTargetQuat, dieRotAlpha);
           }
+          c.halo.material.color.setHex(0x34d399);
+          c.halo.material.opacity = THREE.MathUtils.lerp(c.halo.material.opacity, 0.85, dampAlpha(10, dt));
+          c.halo.mesh.scale.setScalar(1.05 + Math.sin(elapsed * 4.2) * 0.05);
+          focusTargetX = c.basePos.x * 0.42;
+          focusTargetZ = c.basePos.z * 0.45;
         } else {
-          const hoverY = !st.peekedTargetId
+          const hoverY = isFocused
+            ? 0.14 + Math.sin(elapsed * 5.2) * 0.03
+            : !st.peekedTargetId
             ? smoothBounce(elapsed * 1.4 + c.basePos.x) * 0.032
             : 0;
           scratchTarget.set(c.basePos.x, hoverY, c.basePos.z);
           c.cup.position.lerp(scratchTarget, cupPosAlpha);
-          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, 0, cupPosAlpha);
+          c.cup.rotation.x = THREE.MathUtils.lerp(c.cup.rotation.x, isFocused ? -0.14 : 0, cupPosAlpha);
           c.die.visible = false;
+          c.halo.material.color.setHex(0xfbbf24);
+          c.halo.material.opacity = THREE.MathUtils.lerp(
+            c.halo.material.opacity,
+            isFocused ? 0.82 : !st.peekedTargetId ? 0.22 : 0,
+            dampAlpha(10, dt)
+          );
+          c.halo.mesh.scale.setScalar(isFocused ? 1.12 + Math.sin(elapsed * 5) * 0.06 : 1);
+          if (isFocused) {
+            focusTargetX = c.basePos.x * 0.25;
+            focusTargetZ = c.basePos.z * 0.3;
+          }
         }
       }
 
-      // Smooth frame-rate independent camera wake-up choreography
+      // Smooth frame-rate independent camera wake-up choreography (with cup focus & sleeping foreground framing)
       if (st.isMyHour) {
-        targetCamPos.set(Math.sin(elapsed * 0.35) * 0.22, 2.68, 4.15);
-        targetLookAt.set(0, 0.42, -0.45);
+        targetCamPos.set(
+          Math.sin(elapsed * 0.35) * 0.2 + focusTargetX * 0.7,
+          2.68,
+          4.15
+        );
+        targetLookAt.set(focusTargetX, 0.42, focusTargetZ);
       } else {
-        targetCamPos.set(Math.sin(elapsed * 0.28) * 0.32, 1.78, 3.15);
-        targetLookAt.set(0, 0.55, 0.65);
+        targetCamPos.set(Math.sin(elapsed * 0.28) * 0.34, 2.08, 4.75);
+        targetLookAt.set(0, 0.42, 1.32);
       }
 
       const camAlpha = dampAlpha(5.2, dt);
@@ -616,6 +726,7 @@ export const NightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = ({
       syncActorsRef.current = null;
       bundleRef.current = null;
       disconnectResize();
+      renderer.domElement.removeEventListener('pointerdown', handleCanvasPointerDown);
       renderer.domElement.removeEventListener('pointerup', handleCanvasClick);
       renderer.domElement.removeEventListener(
         'webglcontextlost',

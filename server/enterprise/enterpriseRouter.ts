@@ -55,6 +55,7 @@ import {
   normalizeEmail,
   normalizeLicenseCode,
 } from './types.ts';
+import { buildRoomCapacityReachedMessage } from '../../src/config/packageTierLimits.ts';
 import { enterpriseWsHub } from './wsHub.ts';
 import { checkSupabaseSocialSchemaReady } from './socialStore.ts';
 import { createSocialEloRouter } from './socialEloRouter.ts';
@@ -856,9 +857,19 @@ export function createEnterpriseRouter(): express.Router {
           });
           return;
         }
+        const rawGameMax =
+          typeof payload.gameRuleMaxPlayers === 'number'
+            ? payload.gameRuleMaxPlayers
+            : typeof payload.maxPlayers === 'number'
+            ? payload.maxPlayers
+            : 8;
+        payload.gameRuleMaxPlayers = rawGameMax;
+        payload.hostTierId = entitlement.tierId;
+        payload.hostTierName = entitlement.tierName;
+        payload.hostTierMaxSeats = entitlement.maxSeats;
         if (!entitlement.isSuperAdmin && typeof payload.maxPlayers === 'number') {
           payload.maxPlayers = Math.min(
-            payload.maxPlayers,
+            rawGameMax,
             Math.max(2, entitlement.maxSeats)
           );
         }
@@ -913,6 +924,41 @@ export function createEnterpriseRouter(): express.Router {
 
   router.put('/rooms/:roomId/players/:playerId', async (req, res) => {
     try {
+      const existing = await getRoomFull(req.params.roomId);
+      if (!existing) {
+        res.status(404).json({ error: 'ไม่พบห้อง' });
+        return;
+      }
+      const isAlreadySeated = Boolean(existing.players[req.params.playerId]);
+      const currentSeatedCount = Object.keys(existing.players).length;
+      const roomMaxPlayers = Math.max(2, Number(existing.room.maxPlayers) || 8);
+
+      if (!isAlreadySeated && currentSeatedCount >= roomMaxPlayers) {
+        const cfg = await getCommercialConfig();
+        const errMessage = buildRoomCapacityReachedMessage({
+          currentMaxPlayers: roomMaxPlayers,
+          gameRuleMaxPlayers: Number(existing.room.gameRuleMaxPlayers) || 0,
+          hostTierId:
+            typeof existing.room.hostTierId === 'string'
+              ? existing.room.hostTierId
+              : undefined,
+          hostTierName:
+            typeof existing.room.hostTierName === 'string'
+              ? existing.room.hostTierName
+              : undefined,
+          hostTierMaxSeats:
+            typeof existing.room.hostTierMaxSeats === 'number'
+              ? existing.room.hostTierMaxSeats
+              : undefined,
+          tiers: cfg.packageTiers,
+        });
+        res.status(403).json({
+          error: errMessage,
+          code: 'ROOM_CAPACITY_FULL',
+        });
+        return;
+      }
+
       const merge = req.query.merge === 'true';
       const result = await upsertRoomPlayer(
         req.params.roomId,

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   SAB_GRID_MAX_X,
   SAB_GRID_MAX_Y,
@@ -13,24 +14,22 @@ import {
 import {
   createBoardgameRenderer,
   dampAlpha,
-} from '../../cheesethief/three3d/cheeseThiefModels';
+} from '../../../utils/three3d/rendererCore';
 import {
   Saboteur3DShowcaseItem,
   create3DMineTileBlock,
-  createProcedural3DCrystalCluster,
-  createProcedural3DGoldVault,
-  createProcedural3DJailCage,
-  createProcedural3DMinecart,
-  createProcedural3DMinerLantern,
   createProcedural3DPickaxe,
   createProcedural3DRockfallPile,
   disposeThreeObject,
 } from './saboteur3DModels';
+import { createSaboteurIpadCavernStage } from './models/saboteurCavernStage';
+import { useSaboteurOrbitGestures } from './useSaboteurOrbitGestures';
 
 export interface SaboteurIpad3DMineArenaProps {
   board: SabBoardMap;
   highlightCoord?: string;
   lastEventKind?: string;
+  focusRequestNonce?: number;
   isPaused?: boolean;
   onInspectTileOrProp: (payload: {
     tile?: SabPlacedTile;
@@ -40,31 +39,32 @@ export interface SaboteurIpad3DMineArenaProps {
   onWebGLError?: () => void;
 }
 
+const DEFAULT_YAW = 0;
+const DEFAULT_PITCH = 0.78;
+const DEFAULT_DISTANCE = 9.5;
+const TEMP_FOCUS_SECONDS = 2.6;
+
 export const SaboteurIpad3DMineArena: React.FC<
   SaboteurIpad3DMineArenaProps
 > = ({
   board,
   highlightCoord,
   lastEventKind,
+  focusRequestNonce = 0,
   isPaused = false,
   onInspectTileOrProp,
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
-  const dragRef = useRef<{
-    lastX: number | null;
-    lastY: number | null;
-    moved: boolean;
-  }>({ lastX: null, lastY: null, moved: false });
 
   const callbacksRef = useRef({ onInspectTileOrProp, onWebGLError });
   callbacksRef.current = { onInspectTileOrProp, onWebGLError };
 
   const liveRef = useRef({
-    orbitYaw: 0,
-    orbitPitch: 0,
     actionAnimTimer: 0,
+    tempFocusTimer: 0,
+    hasHighlightPos: false,
     activeHighlightWorldPos: new THREE.Vector3(0, 0, 0),
     activeEffectType: 'dig' as 'dig' | 'rockfall' | 'gold',
   });
@@ -73,7 +73,6 @@ export const SaboteurIpad3DMineArena: React.FC<
     bundleRef.current?.setPaused(isPaused);
   }, [isPaused]);
 
-  // Compute connected torchlight set
   const connectedTileSet = useMemo(() => {
     const reachablePorts = computeReachablePorts(board);
     const connected = new Set<string>();
@@ -109,13 +108,88 @@ export const SaboteurIpad3DMineArena: React.FC<
     return `${entries}__${highlightCoord || ''}__${lastEventKind || ''}`;
   }, [board, highlightCoord, lastEventKind]);
 
+  // Allow user tapping the event strip on iPad to smoothly re-focus the highlighted tile
+  useEffect(() => {
+    if (focusRequestNonce > 0 && liveRef.current.hasHighlightPos) {
+      liveRef.current.tempFocusTimer = TEMP_FOCUS_SECONDS;
+    }
+  }, [focusRequestNonce]);
+
   const sceneCtxRef = useRef<{
-    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    renderer: THREE.WebGLRenderer;
     tilesGroup: THREE.Group;
-    actionFxGroup: THREE.Group;
-    pickaxeFx: THREE.Group;
-    rockfallFx: THREE.Group;
+    interactiveProps: THREE.Object3D[];
+    raycaster: THREE.Raycaster;
+    pointerNdc: THREE.Vector2;
   } | null>(null);
+
+  const handleTapRaycast = useCallback((clientX: number, clientY: number) => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    const rect = ctx.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    ctx.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ctx.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    ctx.raycaster.setFromCamera(ctx.pointerNdc, ctx.camera);
+
+    // 1. Check 3D tunnel tiles first
+    const tileHits = ctx.raycaster.intersectObjects(ctx.tilesGroup.children, true);
+    for (const hit of tileHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        if (curr.userData?.interactiveTile) {
+          callbacksRef.current.onInspectTileOrProp({
+            tile: curr.userData.interactiveTile as SabPlacedTile,
+            coordKey: String(curr.userData.coordKey || ''),
+          });
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+
+    // 2. Check the 6 interactive perimeter dwarven equipment props
+    const propHits = ctx.raycaster.intersectObjects(ctx.interactiveProps, true);
+    for (const hit of propHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        if (curr.userData?.interactiveShowcaseItem) {
+          callbacksRef.current.onInspectTileOrProp({
+            showcaseItem: curr.userData
+              .interactiveShowcaseItem as Saboteur3DShowcaseItem,
+          });
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+  }, []);
+
+  const handleUserInteract = useCallback(() => {
+    // Release temporary auto-focus immediately so manual 360° orbit never fights the user
+    liveRef.current.tempFocusTimer = 0;
+  }, []);
+
+  const { orbitRef, handleZoomBy, handleResetCamera, bindGestures } =
+    useSaboteurOrbitGestures({
+      defaultYaw: DEFAULT_YAW,
+      defaultPitch: DEFAULT_PITCH,
+      defaultDistance: DEFAULT_DISTANCE,
+      minPitch: 0.28,
+      maxPitch: 1.38,
+      minDistance: 4.5,
+      maxDistance: 13.5,
+      onTap: handleTapRaycast,
+      onUserInteract: handleUserInteract,
+    });
+
+  const handleResetView = useCallback(() => {
+    liveRef.current.tempFocusTimer = 0;
+    handleResetCamera();
+  }, [handleResetCamera]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -138,94 +212,14 @@ export const SaboteurIpad3DMineArena: React.FC<
     const width = Math.max(container.clientWidth || 880, 320);
     const height = Math.max(container.clientHeight || 520, 240);
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 70);
-    camera.position.set(0, 7.2, 6.2);
-    camera.lookAt(0, 0, 0.25);
+    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 75);
+    camera.position.set(0, 7.2, 6.4);
+    camera.lookAt(0, 0, 0.15);
 
-    // 1. Deep Underground Basalt Cavern Base Table & Perimeter props
-    const cavernGroup = new THREE.Group();
+    const cavernStage = createSaboteurIpadCavernStage();
+    scene.add(cavernStage.group);
 
-    const basaltFloorMat = new THREE.MeshStandardMaterial({
-      color: 0x16110e,
-      roughness: 0.88,
-      metalness: 0.08,
-    });
-    const timberFrameMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3415,
-      roughness: 0.65,
-      metalness: 0.12,
-    });
-
-    const cavernSlab = new THREE.Mesh(
-      new THREE.BoxGeometry(11.6, 0.36, 7.2),
-      basaltFloorMat
-    );
-    cavernSlab.position.y = -0.18;
-    cavernSlab.receiveShadow = true;
-    cavernGroup.add(cavernSlab);
-
-    // Timber Mine Support Beams framing top & bottom of the 9x5 grid
-    const topBeam = new THREE.Mesh(
-      new THREE.BoxGeometry(11.4, 0.24, 0.24),
-      timberFrameMat
-    );
-    topBeam.position.set(0, 0.12, -3.45);
-    cavernGroup.add(topBeam);
-
-    const bottomBeam = topBeam.clone();
-    bottomBeam.position.z = 3.45;
-    cavernGroup.add(bottomBeam);
-
-    // 2. Decorative 3D Dwarven Equipment Showcase stationed around the cavern rim!
-    // (Users can tap any of these 3D props on the board perimeter to inspect them in 360°!)
-    const rimPickaxe = createProcedural3DPickaxe(false, 0.95);
-    rimPickaxe.position.set(-5.15, 0.08, -2.65);
-    rimPickaxe.rotation.set(0.2, 0.5, -0.35);
-    rimPickaxe.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'pickaxe' };
-    });
-    cavernGroup.add(rimPickaxe);
-
-    const rimLantern = createProcedural3DMinerLantern(false, 0.95);
-    rimLantern.position.set(-5.15, 0.04, 2.55);
-    rimLantern.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'lantern' };
-    });
-    cavernGroup.add(rimLantern);
-
-    const rimCart = createProcedural3DMinecart(true, 0.95);
-    rimCart.position.set(5.1, 0.04, 2.55);
-    rimCart.rotation.y = -0.45;
-    rimCart.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'cart' };
-    });
-    cavernGroup.add(rimCart);
-
-    const rimJail = createProcedural3DJailCage(0.88);
-    rimJail.position.set(5.1, 0.04, -2.6);
-    rimJail.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'jail' };
-    });
-    cavernGroup.add(rimJail);
-
-    const rimCrystal = createProcedural3DCrystalCluster(1.1);
-    rimCrystal.position.set(-5.25, 0.04, 0);
-    rimCrystal.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'crystal' };
-    });
-    cavernGroup.add(rimCrystal);
-
-    const rimGoldVault = createProcedural3DGoldVault(0.95);
-    rimGoldVault.position.set(5.25, 0.04, 0);
-    rimGoldVault.rotation.y = -Math.PI / 2;
-    rimGoldVault.traverse((o) => {
-      o.userData = { interactiveShowcaseItem: 'gold_chest' };
-    });
-    cavernGroup.add(rimGoldVault);
-
-    scene.add(cavernGroup);
-
-    // Warm Cavern Torch Lights & Cyan Crystal Accent Light
+    // Warm Cavern Torch Lights, Crystal Accent & Temporary Focus Spotlight
     const startTorchLight = new THREE.PointLight(0xffa733, 2.4, 12, 1.5);
     startTorchLight.position.set(-4.2, 2.6, 0);
     scene.add(startTorchLight);
@@ -238,11 +232,13 @@ export const SaboteurIpad3DMineArena: React.FC<
     crystalFillLight.position.set(0, 3.2, -2.5);
     scene.add(crystalFillLight);
 
-    // 3. Dynamic 9x5 3D Mine Tunnel Tiles Container
+    const focusSpot = new THREE.PointLight(0xfbbf24, 0, 5.5, 1.6);
+    focusSpot.position.set(0, 2.0, 0);
+    scene.add(focusSpot);
+
     const tilesGroup = new THREE.Group();
     scene.add(tilesGroup);
 
-    // 4. Dynamic 3D Action FX Group (Animated Pickaxe Strike & Falling Rockfall Boulders on highlighted tile!)
     const actionFxGroup = new THREE.Group();
     const pickaxeFx = createProcedural3DPickaxe(false, 1.15);
     pickaxeFx.visible = false;
@@ -251,54 +247,16 @@ export const SaboteurIpad3DMineArena: React.FC<
     const rockfallFx = createProcedural3DRockfallPile(1.15);
     rockfallFx.visible = false;
     actionFxGroup.add(rockfallFx);
-
     scene.add(actionFxGroup);
 
     sceneCtxRef.current = {
-      scene,
+      camera,
+      renderer,
       tilesGroup,
-      actionFxGroup,
-      pickaxeFx,
-      rockfallFx,
+      interactiveProps: cavernStage.interactiveProps,
+      raycaster: new THREE.Raycaster(),
+      pointerNdc: new THREE.Vector2(),
     };
-
-    // Raycaster for tapping any 3D tunnel tile or 3D peripheral equipment model
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-
-    const handlePointerUp = (ev: PointerEvent) => {
-      if (dragRef.current.moved) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-
-      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(scene.children, true);
-      for (const hit of hits) {
-        let curr: THREE.Object3D | null = hit.object;
-        while (curr) {
-          if (curr.userData?.interactiveTile) {
-            callbacksRef.current.onInspectTileOrProp({
-              tile: curr.userData.interactiveTile as SabPlacedTile,
-              coordKey: String(curr.userData.coordKey || ''),
-            });
-            return;
-          }
-          if (curr.userData?.interactiveShowcaseItem) {
-            callbacksRef.current.onInspectTileOrProp({
-              showcaseItem: curr.userData
-                .interactiveShowcaseItem as Saboteur3DShowcaseItem,
-            });
-            return;
-          }
-          curr = curr.parent;
-        }
-      }
-    };
-
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -308,6 +266,11 @@ export const SaboteurIpad3DMineArena: React.FC<
 
     const detachResize = attachResizeObserver(camera, 320, 240);
 
+    // Pre-allocated vectors for zero-GC animation loop
+    const currentLookAt = new THREE.Vector3(0, 0, 0.15);
+    const targetLookAt = new THREE.Vector3(0, 0, 0.15);
+    const focusSpotTarget = new THREE.Vector3(0, 2.0, 0);
+
     const clock = new THREE.Clock();
     let elapsed = 0;
 
@@ -315,20 +278,17 @@ export const SaboteurIpad3DMineArena: React.FC<
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       const lv = liveRef.current;
+      const orb = orbitRef.current;
 
-      // Flicker cavern torches
       startTorchLight.intensity = 2.3 + Math.sin(elapsed * 8.2) * 0.25;
       goalVaultLight.intensity = 2.1 + Math.cos(elapsed * 6.4) * 0.22;
 
-      // Gentle float/rotation on perimeter 3D showcase props
-      rimPickaxe.rotation.y = 0.5 + Math.sin(elapsed * 1.5) * 0.2;
-      rimCrystal.rotation.y = elapsed * 0.5;
-      rimCart.position.z = 2.55 + Math.sin(elapsed * 1.8) * 0.12;
+      cavernStage.updateAnimation(elapsed);
 
-      // Animate 3D Action FX (Pickaxe excavation swing or Rockfall drop) on newly played tile
+      // Animate Pickaxe / Rockfall 3D Action FX on newly excavated/demolished tile
       if (lv.actionAnimTimer > 0) {
         lv.actionAnimTimer = Math.max(0, lv.actionAnimTimer - dt);
-        const progress = 1 - lv.actionAnimTimer / 1.8; // 0 -> 1 over 1.8s
+        const progress = 1 - lv.actionAnimTimer / 1.8;
         actionFxGroup.position.copy(lv.activeHighlightWorldPos);
 
         if (lv.activeEffectType === 'rockfall') {
@@ -341,7 +301,6 @@ export const SaboteurIpad3DMineArena: React.FC<
           rockfallFx.visible = false;
           pickaxeFx.visible = true;
           pickaxeFx.position.set(0, 0.32, 0);
-          // Swinging pickaxe strike motion
           pickaxeFx.rotation.z = Math.sin(progress * Math.PI * 4) * 0.65;
           pickaxeFx.rotation.y = elapsed * 1.4;
         }
@@ -350,25 +309,53 @@ export const SaboteurIpad3DMineArena: React.FC<
         rockfallFx.visible = false;
       }
 
-      // Smooth frame-rate-independent damped camera orbit around the 9x5 3D underground mine
-      const yaw = lv.orbitYaw + Math.sin(elapsed * 0.12) * 0.04;
-      const pitchOffset = lv.orbitPitch;
-      const radius = 6.25;
-      const camY = THREE.MathUtils.clamp(6.85 + pitchOffset * 2.4, 4.2, 9.2);
-      const camAlpha = dampAlpha(5.0, dt);
+      // Temporary smooth auto-focus onto newly updated tile, yielding cleanly to user control
+      const focusAlpha = dampAlpha(5.5, dt);
+      if (lv.tempFocusTimer > 0 && lv.hasHighlightPos) {
+        lv.tempFocusTimer = Math.max(0, lv.tempFocusTimer - dt);
+        targetLookAt.set(
+          lv.activeHighlightWorldPos.x * 0.65,
+          0.12,
+          lv.activeHighlightWorldPos.z * 0.65
+        );
+        focusSpotTarget.set(
+          lv.activeHighlightWorldPos.x,
+          1.95,
+          lv.activeHighlightWorldPos.z
+        );
+        focusSpot.position.lerp(focusSpotTarget, focusAlpha);
+        focusSpot.intensity = THREE.MathUtils.lerp(focusSpot.intensity, 2.4, focusAlpha);
+      } else {
+        targetLookAt.set(0, 0, 0.15);
+        focusSpot.intensity = THREE.MathUtils.lerp(focusSpot.intensity, 0, focusAlpha);
+      }
+      currentLookAt.lerp(targetLookAt, focusAlpha);
 
-      camera.position.x = THREE.MathUtils.lerp(
-        camera.position.x,
-        Math.sin(yaw) * radius,
+      // Full 360° spherical orbit + vertical pitch + smooth zoom damping
+      const camAlpha = dampAlpha(7.5, dt);
+      orb.currentYaw = THREE.MathUtils.lerp(orb.currentYaw, orb.targetYaw, camAlpha);
+      orb.currentPitch = THREE.MathUtils.lerp(
+        orb.currentPitch,
+        orb.targetPitch,
         camAlpha
       );
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, camY, camAlpha);
-      camera.position.z = THREE.MathUtils.lerp(
-        camera.position.z,
-        Math.cos(yaw) * radius,
+      orb.currentDistance = THREE.MathUtils.lerp(
+        orb.currentDistance,
+        orb.targetDistance,
         camAlpha
       );
-      camera.lookAt(0, 0, 0.15);
+
+      const idleSway = orb.userInteracted ? 0 : Math.sin(elapsed * 0.12) * 0.04;
+      const effectiveYaw = orb.currentYaw + idleSway;
+      const horizRadius = Math.cos(orb.currentPitch) * orb.currentDistance;
+      const verticalY = Math.max(0.8, Math.sin(orb.currentPitch) * orb.currentDistance);
+
+      camera.position.set(
+        currentLookAt.x + Math.sin(effectiveYaw) * horizRadius,
+        currentLookAt.y + verticalY,
+        currentLookAt.z + Math.cos(effectiveYaw) * horizRadius
+      );
+      camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
       scheduleNextFrame(animate);
@@ -379,7 +366,6 @@ export const SaboteurIpad3DMineArena: React.FC<
     return () => {
       detachResize();
       bundleRef.current = null;
-      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost
@@ -387,9 +373,9 @@ export const SaboteurIpad3DMineArena: React.FC<
       sceneCtxRef.current = null;
       dispose();
     };
-  }, []);
+  }, [orbitRef]);
 
-  // Rebuild the 9x5 3D Mine Tunnel Grid whenever a tile is placed, demolished, or a goal card flips
+  // Rebuild the 9x5 3D Mine Tunnel Grid whenever a tile is placed, demolished, or a goal flips
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
@@ -429,8 +415,10 @@ export const SaboteurIpad3DMineArena: React.FC<
     const highlightRingMat = new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 0.95,
     });
+
+    let foundHighlight = false;
 
     for (let gy = minY; gy <= maxY; gy++) {
       for (let gx = minX; gx <= maxX; gx++) {
@@ -441,9 +429,12 @@ export const SaboteurIpad3DMineArena: React.FC<
         const isHighlighted = latestHighlight === key;
 
         if (isHighlighted) {
+          foundHighlight = true;
+          liveRef.current.hasHighlightPos = true;
           liveRef.current.activeHighlightWorldPos.set(worldX, 0.15, worldZ);
           liveRef.current.activeEffectType = tile ? 'dig' : 'rockfall';
           liveRef.current.actionAnimTimer = 1.8;
+          liveRef.current.tempFocusTimer = TEMP_FOCUS_SECONDS;
         }
 
         if (tile) {
@@ -474,7 +465,6 @@ export const SaboteurIpad3DMineArena: React.FC<
             ctx.tilesGroup.add(ring);
           }
         } else {
-          // Unexcavated Cavern Grid Cell Socket
           const socket = new THREE.Mesh(
             new THREE.BoxGeometry(tileSize * 0.88, 0.04, tileSize * 0.88),
             emptyBedMat
@@ -483,7 +473,6 @@ export const SaboteurIpad3DMineArena: React.FC<
           socket.receiveShadow = true;
           ctx.tilesGroup.add(socket);
 
-          // If a Rockfall card just demolished this coordinate, leave 3D boulders on the socket!
           if (isHighlighted) {
             const rubble = createProcedural3DRockfallPile(0.72);
             rubble.position.set(worldX, 0.05, worldZ);
@@ -492,64 +481,58 @@ export const SaboteurIpad3DMineArena: React.FC<
         }
       }
     }
+
+    if (!foundHighlight) {
+      liveRef.current.hasHighlightPos = false;
+    }
   }, [boardSignature]);
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden rounded-3xl border border-amber-700/50 bg-[#0d0907] shadow-2xl select-none"
-      onPointerDown={(e) => {
-        dragRef.current.lastX = e.clientX;
-        dragRef.current.lastY = e.clientY;
-        dragRef.current.moved = false;
-      }}
-      onPointerMove={(e) => {
-        const dr = dragRef.current;
-        if (dr.lastX === null || dr.lastY === null) return;
-        const dx = e.clientX - dr.lastX;
-        const dy = e.clientY - dr.lastY;
-        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-          dr.moved = true;
-        }
-        dr.lastX = e.clientX;
-        dr.lastY = e.clientY;
-        liveRef.current.orbitYaw = THREE.MathUtils.clamp(
-          liveRef.current.orbitYaw + dx * 0.0045,
-          -0.95,
-          0.95
-        );
-        liveRef.current.orbitPitch = THREE.MathUtils.clamp(
-          liveRef.current.orbitPitch + dy * 0.0035,
-          -0.65,
-          0.65
-        );
-      }}
-      onPointerUp={() => {
-        dragRef.current.lastX = null;
-        dragRef.current.lastY = null;
-      }}
-      onPointerCancel={() => {
-        dragRef.current.lastX = null;
-        dragRef.current.lastY = null;
-      }}
+      className="relative w-full h-full overflow-hidden rounded-3xl border border-amber-700/50 bg-[#0d0907] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+      {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Quick 3D Camera Reset & Gesture Hint Overlay */}
-      <div className="pointer-events-none absolute bottom-2.5 inset-x-3 z-10 flex flex-wrap items-center justify-between gap-2">
-        <div className="rounded-xl bg-stone-950/85 border border-amber-500/40 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg">
-          ⛏️ ลากนิ้วหมุนมุมกล้องเหมือง 3D · แตะช่องอุโมงค์หรืออุปกรณ์ 3D รอบเหมืองเพื่อส่องซูม 360°
-        </div>
-
+      {/* Camera Orbit / Zoom / Reset Toolbar (Solid dark stone, no backdrop-blur over WebGL) */}
+      <div
+        className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
-          onClick={() => {
-            liveRef.current.orbitYaw = 0;
-            liveRef.current.orbitPitch = 0;
-          }}
-          className="pointer-events-auto rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-amber-400/50 px-3 py-1 text-[11px] font-black text-amber-300 cursor-pointer shadow-lg"
+          onClick={() => handleZoomBy(-1.1)}
+          aria-label="ซูมเข้าเหมือง 3D"
+          title="ซูมเข้าเหมือง 3D"
+          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
         >
-          รีเซ็ตมุมกล้อง 3D
+          <ZoomIn className="w-4 h-4" />
         </button>
+        <button
+          type="button"
+          onClick={() => handleZoomBy(1.1)}
+          aria-label="ซูมออกเหมือง 3D"
+          title="ซูมออกเหมือง 3D"
+          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleResetView}
+          aria-label="รีเซ็ตมุมกล้องเหมือง 3D"
+          title="รีเซ็ตมุมกล้อง"
+          className="h-10 sm:h-9 px-2.5 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-400/55 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">รีเซ็ตมุมกล้อง</span>
+        </button>
+      </div>
+
+      {/* Bottom Gesture Hint */}
+      <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 rounded-xl bg-stone-950/90 border border-amber-500/40 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg">
+        ⛏️ ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม · แตะอุโมงค์หรืออุปกรณ์รอบเหมืองเพื่อส่อง 360°
       </div>
     </div>
   );

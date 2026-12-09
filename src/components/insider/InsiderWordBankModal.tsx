@@ -7,7 +7,7 @@ import {
   X,
   BookOpen,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import {
   InsiderWordCategoryId,
   INSIDER_WORD_CATEGORIES,

@@ -1,38 +1,55 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Box, Loader2 } from 'lucide-react';
+import { prefetchOnIdle } from '../../../utils/prefetchOnIdle';
 import type { DiceRoll3DStageProps } from './DiceRoll3DStage';
 import type { NightWakeUp3DStageProps } from './NightWakeUp3DStage';
 import type { CheeseTheft3DCutsceneProps } from './CheeseTheft3DCutscene';
 import type { CheeseThiefIpad3DArenaProps } from './CheeseThiefIpad3DArena';
 import type { IpadGrand3DCutscenesProps } from './IpadGrand3DCutscenes';
 
+const loadDiceRollStage = () => import('./DiceRoll3DStage');
+const loadNightWakeUpStage = () => import('./NightWakeUp3DStage');
+const loadCheeseTheftCutscene = () => import('./CheeseTheft3DCutscene');
+const loadIpadArena = () => import('./CheeseThiefIpad3DArena');
+const loadIpadGrandCutscenes = () => import('./IpadGrand3DCutscenes');
+
 const LazyDiceRoll3DStageInner = lazy(() =>
-  import('./DiceRoll3DStage').then((m) => ({ default: m.DiceRoll3DStage }))
+  loadDiceRollStage().then((m) => ({ default: m.DiceRoll3DStage }))
 );
 
 const LazyNightWakeUp3DStageInner = lazy(() =>
-  import('./NightWakeUp3DStage').then((m) => ({
+  loadNightWakeUpStage().then((m) => ({
     default: m.NightWakeUp3DStage,
   }))
 );
 
 const LazyCheeseTheft3DCutsceneInner = lazy(() =>
-  import('./CheeseTheft3DCutscene').then((m) => ({
+  loadCheeseTheftCutscene().then((m) => ({
     default: m.CheeseTheft3DCutscene,
   }))
 );
 
 const LazyCheeseThiefIpad3DArenaInner = lazy(() =>
-  import('./CheeseThiefIpad3DArena').then((m) => ({
+  loadIpadArena().then((m) => ({
     default: m.CheeseThiefIpad3DArena,
   }))
 );
 
 const LazyIpadGrand3DCutscenesInner = lazy(() =>
-  import('./IpadGrand3DCutscenes').then((m) => ({
+  loadIpadGrandCutscenes().then((m) => ({
     default: m.IpadGrand3DCutscenes,
   }))
 );
+
+export function prefetchCheeseThief3DCutscenes(): void {
+  prefetchOnIdle('cheesethief-3d-cutscenes', [
+    loadCheeseTheftCutscene,
+    loadIpadGrandCutscenes,
+    () => import('./cutscenes/nightfallScene'),
+    () => import('./cutscenes/grandDawnHeistScene'),
+    () => import('./cutscenes/verdictSpotlightScene'),
+  ]);
+}
 
 const StageLoadingFallback: React.FC<{ label: string; heightClass?: string }> = ({
   label,
@@ -68,6 +85,10 @@ export const LazyNightWakeUp3DStage: React.FC<NightWakeUp3DStageProps> = (
 export const LazyCheeseTheft3DCutscene: React.FC<CheeseTheft3DCutsceneProps> = (
   props
 ) => {
+  useEffect(() => {
+    prefetchCheeseThief3DCutscenes();
+  }, []);
+
   if (!props.isOpen) return null;
   return (
     <Suspense
@@ -105,6 +126,10 @@ export const LazyCheeseThiefIpad3DArena: React.FC<CheeseThiefIpad3DArenaProps> =
 export const LazyIpadGrand3DCutscenes: React.FC<IpadGrand3DCutscenesProps> = (
   props
 ) => {
+  useEffect(() => {
+    prefetchCheeseThief3DCutscenes();
+  }, []);
+
   if (!props.mode) return null;
   return (
     <Suspense

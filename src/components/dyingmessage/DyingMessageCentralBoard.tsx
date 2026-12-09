@@ -1,44 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowRight,
   Box,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  FolderOpen,
-  Gavel,
   Maximize2,
   Minimize2,
   QrCode,
-  RotateCcw,
-  Skull,
   Smartphone,
-  Sparkles,
   Tablet,
   Volume2,
-  X,
-  ZoomIn,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
-import {
-  DYING_MESSAGE_ROLES,
-  getDyingMessageCardById,
-} from '../../data/dyingMessageCards';
+import { DYING_MESSAGE_ROLES } from '../../data/dyingMessageCards';
 import { tableAudio } from '../../utils/tableAudio';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
 import {
   DyingMessageCinematicCutscenes,
-  DyingMessageMedalAndPenaltyCard,
   DyingMessageSirenHeartbeatBar,
   getDyingMessageDetectiveFamilyTitle,
 } from './DyingMessageFamilyAndCutscenes';
 import { DyingMessageEvidenceInspectModal } from './DyingMessageFanDeckHand';
+import { DyingMessageEvidenceDeckPanel } from './DyingMessageEvidenceDeckPanel';
 import { DyingMessageIpad3DArena } from './three3d/DyingMessageIpad3DArena';
-import { resolveCard3DPropDescriptor } from './three3d/dyingMessage3DModels';
+import { ShowcasePropId } from './three3d/dyingMessageShowcaseProps';
 
 interface DyingMessageCentralBoardProps {
   room: FirestoreRoom;
@@ -103,7 +91,12 @@ export const DyingMessageCentralBoard: React.FC<
   const [is3DTableMode, setIs3DTableMode] = useState<boolean>(true);
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
   const [inspectedRoundNumber, setInspectedRoundNumber] = useState<number>(1);
-  const [activeEvidenceTab, setActiveEvidenceTab] = useState<'latest' | 'all' | number>('latest');
+  const [inspectedShowcaseId, setInspectedShowcaseId] =
+    useState<ShowcasePropId | null>(null);
+  const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
+  const [activeEvidenceTab, setActiveEvidenceTab] = useState<
+    'latest' | 'all' | number
+  >('latest');
   const [cardTags, setCardTags] = useState<
     Record<string, 'likely_real' | 'likely_fake' | null>
   >({});
@@ -119,6 +112,7 @@ export const DyingMessageCentralBoard: React.FC<
     if (evidenceRounds.length === 0) {
       setCardTags({});
       setInspectedCardId(null);
+      setFocusedCardId(null);
       setActiveEvidenceTab('latest');
     } else {
       setActiveEvidenceTab('latest');
@@ -481,10 +475,18 @@ export const DyingMessageCentralBoard: React.FC<
                 displayedEvidenceRounds={displayedEvidenceRounds}
                 cardTags={cardTags}
                 isGameOver={isGameOver}
-                isPaused={Boolean(inspectedCardId)}
+                isPaused={Boolean(inspectedCardId || inspectedShowcaseId)}
+                focusedCardId={focusedCardId}
                 onInspectCard={(cid, rNum) => {
+                  setInspectedShowcaseId(null);
+                  setFocusedCardId(cid);
                   setInspectedCardId(cid);
                   setInspectedRoundNumber(rNum);
+                  tableAudio.playCardFlip();
+                }}
+                onInspectShowcaseProp={(propId) => {
+                  setInspectedCardId(null);
+                  setInspectedShowcaseId(propId);
                   tableAudio.playCardFlip();
                 }}
                 onWebGLError={() => setIs3DTableMode(false)}
@@ -498,7 +500,7 @@ export const DyingMessageCentralBoard: React.FC<
                 โต๊ะสืบคดีเบาะแสมรณะ 3D #{room.roomCode} พร้อมแล้ว! (นักสืบ {players.length} คน)
               </h3>
               <p className="text-xs text-slate-300">
-                บนโต๊ะกลางแสดงโมเดล 3D ชแลง สร้อยคอ และเสื้อผ้า เมื่อเริ่มเกมการ์ดทุกใบจะมีโมเดล 3D ของจริงวางอยู่บนการ์ด!
+                ลากนิ้วหมุนโต๊ะ 360° ก้มเงย ซูม หรือแตะที่โมเดล 3D ชแลง สร้อยคอ เสื้อ และแว่นขยายบนโต๊ะเพื่อเปิดส่อง 360° ได้ทันที!
               </p>
               {onStartGameFromBoard && (
                 <button
@@ -551,227 +553,33 @@ export const DyingMessageCentralBoard: React.FC<
           {/* CENTRAL CASE FILE & 3D EVIDENCE CARDS BOARD */}
           {evidenceRounds.length > 0 &&
             (isDayDiscussion || isVoting || isRoundVerdict || isGameOver) && (
-              <div className="w-full space-y-2.5">
-                {/* Case File Control Ribbon */}
-                <div className="px-4 py-2 rounded-2xl bg-slate-900/95 border border-sky-500/40 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-400 text-slate-950 text-xs font-black">
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      แฟ้มหลักฐานมรณะ 3D
-                    </span>
-
-                    {/* 3D Night Replacement Switcher if multiple nights of clues exist */}
-                    {evidenceRounds.length > 1 && (
-                      <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => setActiveEvidenceTab('latest')}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                            activeEvidenceTab === 'latest'
-                              ? 'bg-purple-600 text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          คืนล่าสุด (#{evidenceRounds[evidenceRounds.length - 1].roundNumber})
-                        </button>
-                        {evidenceRounds.map((r) => (
-                          <button
-                            key={r.roundNumber}
-                            type="button"
-                            onClick={() => setActiveEvidenceTab(r.roundNumber)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                              activeEvidenceTab === r.roundNumber
-                                ? 'bg-purple-600 text-white'
-                                : 'text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            คืนที่ {r.roundNumber}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => setActiveEvidenceTab('all')}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer ${
-                            activeEvidenceTab === 'all'
-                              ? 'bg-purple-600 text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          เทียบทุกคืน
-                        </button>
-                      </div>
-                    )}
-
-                    <span className="text-xs font-bold text-slate-300">
-                      {isDayDiscussion
-                        ? 'แตะที่การ์ด 3D บนโต๊ะ หรือการ์ดด้านล่างเพื่อส่องหมุนดูโมเดลสิ่งของ 3D 360°!'
-                        : isVoting
-                        ? 'แตะปุ่ม "ชี้จับกุมคนนี้" ที่ชื่อผู้ต้องสงสัยรอบจอได้เลย!'
-                        : isRoundVerdict
-                        ? `จับผิดคน! (${room.dmLastEliminatedName} เป็นผู้บริสุทธิ์)`
-                        : room.winnerTeam === 'dm_civilians'
-                        ? `🎉 ปิดคดีสำเร็จ! จับฆาตกรตัวจริง (${room.dmKillerName}) ได้แล้ว!`
-                        : `🗡️ คดีพลิก! ฆาตกรตัวจริงคือ ${room.dmKillerName} ลอยนวล!`}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {isDayDiscussion && (
-                      <button type="button" disabled={isLoading} onClick={onStartVoting} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shadow">
-                        <Gavel className="w-3.5 h-3.5" /> เริ่มโหวตชี้ตัวคนร้าย
-                      </button>
-                    )}
-                    {isRoundVerdict && (
-                      <button type="button" disabled={isLoading} onClick={onContinueNextNight} className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-xs flex items-center gap-1.5 cursor-pointer shadow">
-                        <span>เข้าสู่คืนถัดไป (เบาะแสใหม่)</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {isGameOver && (
-                      <button type="button" disabled={isLoading} onClick={onPlayAgain} className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow">
-                        <RotateCcw className="w-3.5 h-3.5" /> เปิดคดีใหม่
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Evidence Cards Quick-Inspect & Real/Fake Deduction Deck */}
-                <div className="space-y-2.5">
-                  {displayedEvidenceRounds.map((evRound) => (
-                    <motion.div
-                      key={evRound.roundNumber}
-                      initial={{ rotateX: -25, opacity: 0, y: 14 }}
-                      animate={{ rotateX: 0, opacity: 1, y: 0 }}
-                      transition={{ type: 'spring', stiffness: 280, damping: 22 }}
-                      className="p-3.5 rounded-3xl bg-slate-900/90 border-2 border-purple-500/40 space-y-2.5 shadow-2xl"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="px-3 py-1 rounded-xl bg-purple-500/25 border border-purple-400/50 text-purple-200 text-xs font-black flex items-center gap-1.5">
-                            <Skull className="w-3.5 h-3.5 text-purple-300" />
-                            เบาะแสมรณะคืนที่ {evRound.roundNumber} จากวิญญาณ: {evRound.victimName}
-                          </span>
-                          <span className="text-[11px] font-bold text-amber-300/90">
-                            🩸 โทเคนนิ้วชี้วิญญาณประทับอยู่บน 1 ใน 3 ใบนี้!
-                          </span>
-                        </div>
-                        {evRound.eliminatedFakeCardId && (
-                          <span className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-xs font-black">
-                            🧪 หมอชันสูตรตัดหลักฐานเท็จออกให้แล้ว 1 ใบ!
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        {evRound.cardIds.map((cardId, idx) => {
-                          const card = getDyingMessageCardById(cardId);
-                          if (!card) return null;
-                          const propDescriptor = resolveCard3DPropDescriptor(card);
-                          const isEliminatedFake = evRound.eliminatedFakeCardId === cardId;
-                          const isRealTruthRevealed = isGameOver && evRound.realCardId === cardId;
-                          const currentTag = cardTags[cardId];
-
-                          return (
-                            <motion.div
-                              key={cardId}
-                              initial={{ rotateY: 180, opacity: 0, scale: 0.9 }}
-                              animate={{ rotateY: 0, opacity: 1, scale: 1 }}
-                              whileHover={{ scale: 1.02, y: -3 }}
-                              transition={{ type: 'spring', stiffness: 280, damping: 22, delay: idx * 0.08 }}
-                              onClick={() => {
-                                setInspectedCardId(cardId);
-                                setInspectedRoundNumber(evRound.roundNumber);
-                                tableAudio.playCardFlip();
-                              }}
-                              className={`relative rounded-3xl p-3.5 border-2 flex flex-col justify-between cursor-pointer select-none text-slate-900 ${
-                                isEliminatedFake
-                                  ? 'bg-slate-200 border-rose-400 opacity-65'
-                                  : isRealTruthRevealed
-                                  ? 'bg-amber-50 border-amber-400 ring-4 ring-amber-400/70 shadow-[0_0_30px_rgba(251,191,36,0.55)]'
-                                  : currentTag === 'likely_real'
-                                  ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-400 shadow-lg'
-                                  : currentTag === 'likely_fake'
-                                  ? 'bg-rose-50 border-rose-400 opacity-75'
-                                  : `${card.pastelBg} ${card.pastelBorder} shadow-lg`
-                              }`}
-                            >
-                              {!isEliminatedFake && (
-                                <motion.div
-                                  animate={{ y: [0, -3, 0], scale: [1, 1.06, 1] }}
-                                  transition={{ duration: 2.1, repeat: Infinity, delay: idx * 0.3 }}
-                                  className="absolute -top-3 right-3 px-2.5 py-0.5 rounded-full bg-purple-900 text-purple-100 border border-purple-300 text-[10px] font-black shadow-[0_0_14px_rgba(168,85,247,0.75)] flex items-center gap-1 pointer-events-none"
-                                >
-                                  <span>{isRealTruthRevealed ? '🩸👆 เบาะแสจริงวิญญาณ!' : '🩸 โทเคนต้องสงสัย'}</span>
-                                </motion.div>
-                              )}
-
-                              <div className="flex items-start justify-between gap-2 pt-0.5">
-                                <div className="flex items-center gap-2">
-                                  <span className={`text-3xl sm:text-4xl select-none ${isEliminatedFake ? 'grayscale opacity-60' : ''}`}>
-                                    {card.emoji}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-lg bg-slate-900 text-sky-300 text-[10px] font-black">
-                                    🧊 {propDescriptor.labelTh}
-                                  </span>
-                                </div>
-                                <span className="text-[11px] font-mono font-bold text-slate-500">
-                                  #{idx + 1} · {card.categoryLabel}
-                                </span>
-                              </div>
-
-                              <div className="space-y-0.5 my-1.5">
-                                <h4 className={`text-base sm:text-lg font-black ${isEliminatedFake || currentTag === 'likely_fake' ? 'text-slate-500 line-through' : card.pastelText}`}>
-                                  {card.titleTh}
-                                </h4>
-                                <p className="text-xs text-slate-700 font-semibold leading-snug">{card.subtitleTh}</p>
-                              </div>
-
-                              {isEliminatedFake && (
-                                <div className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[11px] font-black text-center">
-                                  ✗ หมอชันสูตรยืนยัน: ใบนี้ปลอม!
-                                </div>
-                              )}
-                              {isRealTruthRevealed && (
-                                <div className="px-2.5 py-1 rounded-xl bg-amber-400 text-slate-950 text-[11px] font-black text-center flex items-center justify-center gap-1">
-                                  <Sparkles className="w-3.5 h-3.5" /> เบาะแสจริงที่ผู้ตายชี้ไว้!
-                                </div>
-                              )}
-
-                              {!isEliminatedFake && !isGameOver && (
-                                <div className="flex items-center gap-1.5 pt-2 border-t border-slate-300/60">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleTagCard(cardId, 'likely_real', e)}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer flex items-center gap-1 ${
-                                      currentTag === 'likely_real' ? 'bg-emerald-600 text-white' : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900'
-                                    }`}
-                                  >
-                                    <Check className="w-3 h-3" /> จริง
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleTagCard(cardId, 'likely_fake', e)}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer flex items-center gap-1 ${
-                                      currentTag === 'likely_fake' ? 'bg-rose-600 text-white' : 'bg-rose-100 hover:bg-rose-200 text-rose-900'
-                                    }`}
-                                  >
-                                    <X className="w-3 h-3" /> ปลอม
-                                  </button>
-                                  <span className="ml-auto px-2 py-1 rounded-lg bg-sky-100 text-sky-900 text-[11px] font-bold flex items-center gap-1">
-                                    <ZoomIn className="w-3 h-3" /> ส่อง 3D
-                                  </span>
-                                </div>
-                              )}
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
-
-                {isGameOver && <DyingMessageMedalAndPenaltyCard room={room} players={players} />}
-              </div>
+              <DyingMessageEvidenceDeckPanel
+                room={room}
+                players={players}
+                evidenceRounds={evidenceRounds}
+                displayedEvidenceRounds={displayedEvidenceRounds}
+                activeEvidenceTab={activeEvidenceTab}
+                onChangeEvidenceTab={setActiveEvidenceTab}
+                cardTags={cardTags}
+                focusedCardId={focusedCardId}
+                isDayDiscussion={isDayDiscussion}
+                isVoting={isVoting}
+                isRoundVerdict={isRoundVerdict}
+                isGameOver={isGameOver}
+                isLoading={isLoading}
+                onFocusCard={setFocusedCardId}
+                onInspectCard={(cid, rNum) => {
+                  setInspectedShowcaseId(null);
+                  setFocusedCardId(cid);
+                  setInspectedCardId(cid);
+                  setInspectedRoundNumber(rNum);
+                  tableAudio.playCardFlip();
+                }}
+                onTagCard={handleTagCard}
+                onStartVoting={onStartVoting}
+                onContinueNextNight={onContinueNextNight}
+                onPlayAgain={onPlayAgain}
+              />
             )}
         </div>
 
@@ -786,11 +594,19 @@ export const DyingMessageCentralBoard: React.FC<
       <DyingMessageEvidenceInspectModal
         inspectedCardId={inspectedCardId}
         inspectedRoundNumber={inspectedRoundNumber}
+        inspectedShowcaseId={inspectedShowcaseId}
         evidenceRounds={evidenceRounds}
         cardTags={cardTags}
         isGameOver={isGameOver}
-        onClose={() => setInspectedCardId(null)}
-        onSelectCardId={(cid) => setInspectedCardId(cid)}
+        onClose={() => {
+          setInspectedCardId(null);
+          setInspectedShowcaseId(null);
+        }}
+        onSelectCardId={(cid) => {
+          setInspectedCardId(cid);
+          setFocusedCardId(cid);
+        }}
+        onSelectShowcaseId={(sid) => setInspectedShowcaseId(sid)}
         onTagCard={handleTagCard}
       />
 

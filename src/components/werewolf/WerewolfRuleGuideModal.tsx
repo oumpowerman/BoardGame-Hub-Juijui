@@ -1,5 +1,5 @@
 import React from 'react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import {
   WEREWOLF_ROLE_META,
   WEREWOLF_ROLE_ORDER,

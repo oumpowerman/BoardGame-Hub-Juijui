@@ -12,7 +12,7 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { SABOTEUR_ROLES, SabRoleId } from '../../data/saboteurCards';
 import {

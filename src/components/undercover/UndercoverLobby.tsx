@@ -130,7 +130,7 @@ export const UndercoverLobby: React.FC<UndercoverLobbyProps> = ({
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
-        maxPlayersReached={players.length >= 10}
+        maxPlayersReached={players.length >= Math.max(2, Number(currentRoom.maxPlayers) || 10)}
         onPullFriend={onInviteFriend}
         onOpenFriendModal={onOpenFriendModal}
         accent="violet"
@@ -296,14 +296,14 @@ export const UndercoverLobby: React.FC<UndercoverLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/10 คน · ขั้นต่ำ 4 คน)
+              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 10)} คน · ขั้นต่ำ 4 คน)
             </h3>
             <p className="text-[11px] text-slate-500">
               เมื่อเริ่มเกม ระบบจะสุ่มคำลับให้พลเมืองและสายลับพร้อมลำดับการพูดใบ้โดยอัตโนมัติ
             </p>
           </div>
 
-          {isHost && players.length < 10 && (
+          {isHost && players.length < Math.max(2, Number(currentRoom.maxPlayers) || 10) && (
             <button
               type="button"
               onClick={onAddBot}

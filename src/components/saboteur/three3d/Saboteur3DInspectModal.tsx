@@ -1,10 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { AnimatePresence, motion } from 'motion/react';
-import { Box, Search, X } from 'lucide-react';
+import {
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { getSabCardDef } from '../../../data/saboteurCards';
 import { SabPlacedTile } from '../../../utils/saboteurEngine';
-import { createBoardgameRenderer } from '../../cheesethief/three3d/cheeseThiefModels';
+import { createBoardgameRenderer } from '../../../utils/three3d/rendererCore';
+import { BaseModal } from '../../ui/BaseModal';
 import {
   create3DMineTileBlock,
   create3DShowcasePropById,
@@ -21,6 +29,16 @@ export interface Saboteur3DInspectModalProps {
   onClose: () => void;
 }
 
+type InspectTabId = 'tile' | Saboteur3DShowcaseItem;
+
+const DEFAULT_YAW = 0.28;
+const DEFAULT_PITCH = 0.24;
+const DEFAULT_DIST = 2.55;
+const MIN_DIST = 1.55;
+const MAX_DIST = 3.65;
+const MIN_PITCH = -0.45;
+const MAX_PITCH = 0.95;
+
 export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
   isOpen,
   inspectedTile,
@@ -28,30 +46,80 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
   initialShowcaseItem = 'pickaxe',
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'tile' | Saboteur3DShowcaseItem>(
+  const [activeTab, setActiveTab] = useState<InspectTabId>(
     inspectedTile ? 'tile' : initialShowcaseItem
   );
+  const [webglFailed, setWebglFailed] = useState<boolean>(false);
+
   const mountRef = useRef<HTMLDivElement | null>(null);
   const subjectHolderRef = useRef<THREE.Group | null>(null);
-  const dragRef = useRef<{
-    lastX: number | null;
-    lastY: number | null;
-    userYaw: number;
-    userPitch: number;
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchPrevDistRef = useRef<number | null>(null);
+
+  const orbitRef = useRef<{
+    targetYaw: number;
+    currentYaw: number;
+    targetPitch: number;
+    currentPitch: number;
+    targetDist: number;
+    currentDist: number;
+    isDragging: boolean;
+    resumeAutoAt: number;
   }>({
-    lastX: null,
-    lastY: null,
-    userYaw: 0,
-    userPitch: 0.22,
+    targetYaw: DEFAULT_YAW,
+    currentYaw: DEFAULT_YAW,
+    targetPitch: DEFAULT_PITCH,
+    currentPitch: DEFAULT_PITCH,
+    targetDist: DEFAULT_DIST,
+    currentDist: DEFAULT_DIST,
+    isDragging: false,
+    resumeAutoAt: 0,
   });
 
+  const resetOrbit = useCallback(() => {
+    const st = orbitRef.current;
+    st.targetYaw = DEFAULT_YAW;
+    st.targetPitch = DEFAULT_PITCH;
+    st.targetDist = DEFAULT_DIST;
+    st.resumeAutoAt = performance.now() + 900;
+  }, []);
+
+  const zoomBy = useCallback((delta: number) => {
+    const st = orbitRef.current;
+    st.targetDist = THREE.MathUtils.clamp(
+      st.targetDist + delta,
+      MIN_DIST,
+      MAX_DIST
+    );
+    st.resumeAutoAt = performance.now() + 1200;
+  }, []);
+
   useEffect(() => {
+    if (!isOpen) return;
+    setWebglFailed(false);
     if (inspectedTile) {
       setActiveTab('tile');
     } else if (initialShowcaseItem) {
       setActiveTab(initialShowcaseItem);
     }
-  }, [inspectedTile, initialShowcaseItem, isOpen]);
+    resetOrbit();
+  }, [inspectedTile, initialShowcaseItem, isOpen, resetOrbit]);
+
+  const tabOrder = useMemo<InspectTabId[]>(() => {
+    const showcaseIds = SABOTEUR_3D_SHOWCASE_ITEMS.map((item) => item.id);
+    return inspectedTile ? ['tile', ...showcaseIds] : showcaseIds;
+  }, [inspectedTile]);
+
+  const cycleTab = useCallback(
+    (step: -1 | 1) => {
+      const idx = tabOrder.indexOf(activeTab);
+      const nextIdx =
+        idx < 0 ? 0 : (idx + step + tabOrder.length) % tabOrder.length;
+      setActiveTab(tabOrder[nextIdx]);
+      resetOrbit();
+    },
+    [activeTab, tabOrder, resetOrbit]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -65,16 +133,17 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
         nightMood: true,
       });
     } catch {
+      setWebglFailed(true);
       return;
     }
 
     const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
       bundle;
-    const width = Math.max(container.clientWidth || 460, 260);
-    const height = Math.max(container.clientHeight || 240, 180);
+    const width = Math.max(container.clientWidth || 460, 240);
+    const height = Math.max(container.clientHeight || 260, 180);
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 30);
-    camera.position.set(0, 1.35, 2.45);
+    camera.position.set(0, 1.35, DEFAULT_DIST);
     camera.lookAt(0, 0.25, 0);
 
     // Stone Pedestal Base
@@ -110,6 +179,12 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     scene.add(subjectHolder);
     subjectHolderRef.current = subjectHolder;
 
+    const handleContextLost = (ev: Event) => {
+      ev.preventDefault();
+      setWebglFailed(true);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+
     const detachResize = attachResizeObserver(camera, 240, 160);
 
     const clock = new THREE.Clock();
@@ -118,11 +193,24 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
-      const st = dragRef.current;
+      const st = orbitRef.current;
 
-      subjectHolder.rotation.y = elapsed * 0.55 + st.userYaw;
-      subjectHolder.rotation.x = st.userPitch;
-      subjectHolder.position.y = 0.04 + Math.sin(elapsed * 2.1) * 0.03;
+      if (!st.isDragging && performance.now() >= st.resumeAutoAt) {
+        st.targetYaw += dt * 0.48;
+      }
+
+      const dampAlpha = 1 - Math.exp(-10 * dt);
+      st.currentYaw += (st.targetYaw - st.currentYaw) * dampAlpha;
+      st.currentPitch += (st.targetPitch - st.currentPitch) * dampAlpha;
+      st.currentDist += (st.targetDist - st.currentDist) * dampAlpha;
+
+      subjectHolder.rotation.y = st.currentYaw;
+      subjectHolder.rotation.x = st.currentPitch;
+      subjectHolder.position.y = 0.04 + Math.sin(elapsed * 2.1) * 0.028;
+
+      const camY = 0.5 + st.currentDist * 0.34;
+      camera.position.set(0, camY, st.currentDist);
+      camera.lookAt(0, 0.24, 0);
 
       renderer.render(scene, camera);
       scheduleNextFrame(animate);
@@ -132,7 +220,18 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
 
     return () => {
       detachResize();
-      subjectHolderRef.current = null;
+      renderer.domElement.removeEventListener(
+        'webglcontextlost',
+        handleContextLost
+      );
+      if (subjectHolderRef.current) {
+        while (subjectHolderRef.current.children.length > 0) {
+          const child = subjectHolderRef.current.children[0];
+          subjectHolderRef.current.remove(child);
+          disposeThreeObject(child);
+        }
+        subjectHolderRef.current = null;
+      }
       dispose();
     };
   }, [isOpen]);
@@ -164,7 +263,77 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     }
   }, [isOpen, activeTab, inspectedTile]);
 
-  if (!isOpen) return null;
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    orbitRef.current.isDragging = true;
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values()) as Array<{
+        x: number;
+        y: number;
+      }>;
+      pinchPrevDistRef.current = Math.hypot(
+        pts[0].x - pts[1].x,
+        pts[0].y - pts[1].y
+      );
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const prev = pointersRef.current.get(e.pointerId);
+    if (!prev) return;
+    const dx = e.clientX - prev.x;
+    const dy = e.clientY - prev.y;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const st = orbitRef.current;
+    if (pointersRef.current.size >= 2) {
+      const pts = Array.from(pointersRef.current.values()) as Array<{
+        x: number;
+        y: number;
+      }>;
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchPrevDistRef.current !== null) {
+        const delta = pinchPrevDistRef.current - dist;
+        st.targetDist = THREE.MathUtils.clamp(
+          st.targetDist + delta * 0.008,
+          MIN_DIST,
+          MAX_DIST
+        );
+      }
+      pinchPrevDistRef.current = dist;
+      return;
+    }
+
+    st.targetYaw += dx * 0.013;
+    st.targetPitch = THREE.MathUtils.clamp(
+      st.targetPitch + dy * 0.009,
+      MIN_PITCH,
+      MAX_PITCH
+    );
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchPrevDistRef.current = null;
+    }
+    if (pointersRef.current.size === 0) {
+      orbitRef.current.isDragging = false;
+      orbitRef.current.resumeAutoAt = performance.now() + 1200;
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const st = orbitRef.current;
+    st.targetDist = THREE.MathUtils.clamp(
+      st.targetDist + Math.sign(e.deltaY) * 0.22,
+      MIN_DIST,
+      MAX_DIST
+    );
+    st.resumeAutoAt = performance.now() + 1200;
+  };
 
   const tileCardDef = inspectedTile
     ? getSabCardDef(inspectedTile.cardId)
@@ -173,155 +342,194 @@ export const Saboteur3DInspectModal: React.FC<Saboteur3DInspectModalProps> = ({
     (it) => it.id === (activeTab === 'tile' ? 'pickaxe' : activeTab)
   );
 
-  return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-        className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-4 select-none"
-      >
-        <motion.div
-          initial={{ scale: 0.92, y: 16 }}
-          animate={{ scale: 1, y: 0 }}
-          exit={{ scale: 0.92, y: 16 }}
-          onClick={(e) => e.stopPropagation()}
-          className="max-w-2xl w-full rounded-3xl border-2 border-amber-500/60 bg-[#17120f] text-stone-100 p-5 sm:p-6 shadow-2xl space-y-4"
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between gap-3 border-b border-stone-800 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500 text-stone-950 flex items-center justify-center shadow">
-                <Box className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-xs font-mono font-bold text-amber-400">
-                  SABOTEUR 2 · แท่นส่องโมเดลอุโมงค์และอุปกรณ์คนแคระ 3D (360°)
-                </div>
-                <h3 className="text-base sm:text-lg font-black text-white">
-                  {activeTab === 'tile' && inspectedTile
-                    ? `ช่องอุโมงค์เหมือง (${inspectedCoordKey || `${inspectedTile.x},${inspectedTile.y}`})`
-                    : activeShowcaseMeta?.labelTh}
-                </h3>
-              </div>
-            </div>
+  const modalTitle =
+    activeTab === 'tile' && inspectedTile
+      ? `ช่องอุโมงค์เหมือง (${inspectedCoordKey || `${inspectedTile.x},${inspectedTile.y}`})`
+      : activeShowcaseMeta?.labelTh || 'ส่องโมเดลอุปกรณ์คนแคระ 3D';
 
+  return (
+    <BaseModal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="2xl"
+      title={modalTitle}
+      subtitle="SABOTEUR 2 · แท่นส่องโมเดล 3D รอบทิศทาง 360°"
+      headerLeading={
+        <div className="w-9 h-9 rounded-xl bg-amber-500 text-stone-950 flex items-center justify-center shadow shrink-0">
+          <Box className="w-5 h-5" />
+        </div>
+      }
+      footer={
+        <div className="flex items-center justify-between gap-2 w-full">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={onClose}
-              className="w-9 h-9 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-300 flex items-center justify-center cursor-pointer"
+              onClick={() => cycleTab(-1)}
+              className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-800 text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+              aria-label="โมเดลก่อนหน้า"
             >
-              <X className="w-5 h-5" />
+              <ChevronLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">ก่อนหน้า</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => cycleTab(1)}
+              className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-800 text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+              aria-label="โมเดลถัดไป"
+            >
+              <span className="hidden sm:inline">ถัดไป</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black cursor-pointer"
+          >
+            ปิดหน้าต่างส่อง 3D
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-3.5 select-none">
+        {/* 3D Prop / Tile Selector Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {inspectedTile && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tile');
+                resetOrbit();
+              }}
+              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1 ${
+                activeTab === 'tile'
+                  ? 'bg-amber-500 text-stone-950 shadow'
+                  : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              ช่องเหมือง ({inspectedCoordKey})
+            </button>
+          )}
+          {SABOTEUR_3D_SHOWCASE_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(item.id);
+                resetOrbit();
+              }}
+              className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1 ${
+                activeTab === item.id
+                  ? 'bg-amber-500 text-stone-950 font-black shadow'
+                  : 'bg-stone-100 hover:bg-stone-200 border border-stone-300 text-stone-700'
+              }`}
+            >
+              <span>{item.emoji}</span>
+              <span>{item.labelTh.split(' (')[0]}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* 360° Interactive WebGL Turntable Viewport */}
+        <div
+          className="relative w-full h-60 sm:h-72 rounded-2xl overflow-hidden border-2 border-amber-500/60 bg-[#120d0a] touch-none cursor-grab active:cursor-grabbing"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUpOrCancel}
+          onPointerCancel={handlePointerUpOrCancel}
+          onWheel={handleWheel}
+        >
+          {webglFailed ? (
+            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-amber-200 px-4 text-center">
+              ไม่สามารถเปิด WebGL 3D ได้บนอุปกรณ์นี้
+            </div>
+          ) : (
+            <div ref={mountRef} className="w-full h-full" />
+          )}
+
+          {/* Solid Top-Right Zoom & Reset Controls (no backdrop-blur over WebGL) */}
+          <div
+            className="absolute top-2.5 right-2.5 flex items-center gap-1"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => zoomBy(-0.32)}
+              className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/50 text-amber-300 flex items-center justify-center cursor-pointer"
+              aria-label="ซูมเข้าโมเดล 3D"
+              title="ซูมเข้า"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomBy(0.32)}
+              className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/50 text-amber-300 flex items-center justify-center cursor-pointer"
+              aria-label="ซูมออกโมเดล 3D"
+              title="ซูมออก"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={resetOrbit}
+              className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 border border-amber-500/50 text-amber-300 flex items-center justify-center cursor-pointer"
+              aria-label="รีเซ็ตมุมกล้อง 3D"
+              title="รีเซ็ตมุมมอง"
+            >
+              <RotateCcw className="w-4 h-4" />
             </button>
           </div>
 
-          {/* 3D Prop / Tile Selector Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {inspectedTile && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('tile')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1 ${
-                  activeTab === 'tile'
-                    ? 'bg-amber-400 text-stone-950 shadow'
-                    : 'bg-stone-800 hover:bg-stone-700 text-amber-200'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5" />
-                ช่องเหมือง ({inspectedCoordKey})
-              </button>
-            )}
-            {SABOTEUR_3D_SHOWCASE_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1 ${
-                  activeTab === item.id
-                    ? 'bg-amber-400 text-stone-950 font-black shadow'
-                    : 'bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-300'
-                }`}
-              >
-                <span>{item.emoji}</span>
-                <span>{item.labelTh.split(' (')[0]}</span>
-              </button>
-            ))}
+          <div className="pointer-events-none absolute bottom-2.5 right-3 rounded-lg bg-stone-950/90 border border-amber-500/45 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+            ลากหมุน 360° · ก้มเงย · ถ่าง 2 นิ้วซูม
           </div>
+        </div>
 
-          {/* 360° Interactive WebGL Turntable Viewport */}
-          <div
-            className="relative w-full h-60 sm:h-68 rounded-2xl overflow-hidden border-2 border-amber-500/45 bg-[#120d0a] cursor-grab active:cursor-grabbing"
-            onPointerDown={(e) => {
-              dragRef.current.lastX = e.clientX;
-              dragRef.current.lastY = e.clientY;
-            }}
-            onPointerMove={(e) => {
-              const st = dragRef.current;
-              if (st.lastX === null || st.lastY === null) return;
-              const dx = e.clientX - st.lastX;
-              const dy = e.clientY - st.lastY;
-              st.lastX = e.clientX;
-              st.lastY = e.clientY;
-              st.userYaw += dx * 0.012;
-              st.userPitch = THREE.MathUtils.clamp(
-                st.userPitch + dy * 0.008,
-                -0.35,
-                0.75
-              );
-            }}
-            onPointerUp={() => {
-              dragRef.current.lastX = null;
-              dragRef.current.lastY = null;
-            }}
-            onPointerCancel={() => {
-              dragRef.current.lastX = null;
-              dragRef.current.lastY = null;
-            }}
-          >
-            <div ref={mountRef} className="w-full h-full" />
-
-            <div className="pointer-events-none absolute bottom-2.5 right-3 rounded-lg bg-stone-950/85 border border-amber-500/40 px-2.5 py-1 text-[11px] font-bold text-amber-300">
-              ใช้นิ้วลากหมุนดูโมเดล 3D ได้รอบทิศทาง 360°
-            </div>
-          </div>
-
-          {/* Details Card */}
-          <div className="p-3.5 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-1">
-            {activeTab === 'tile' && inspectedTile ? (
-              <>
-                <div className="text-sm font-black text-amber-300">
-                  {inspectedTile.isGoal && !inspectedTile.revealed
-                    ? 'การ์ดเป้าหมายปลายเหมือง (ยังไม่ได้ขุดเปิด)'
-                    : tileCardDef?.nameTh || 'บล็อกอุโมงค์เหมือง 3D'}
-                </div>
-                <p className="text-xs text-stone-300 leading-relaxed">
-                  {inspectedTile.isGoal && !inspectedTile.revealed
-                    ? 'ขุดรางรถไฟให้เชื่อมจากบันไดจุดเริ่มต้นมาถึงช่องนี้เพื่อพลิกเปิดดูว่าเป็นหีบขุมทองคำ 3D หรือหินเปล่า!'
-                    : tileCardDef?.kind === 'path'
-                    ? `ทิศทางรางเปิด: ${tileCardDef.openDirs.join(', ')}${
-                        tileCardDef.hasCrystal ? ' · มีผลึกคริสตัลเรืองแสง (+1 ทองให้นักธรณีวิทยา)' : ''
-                      }${
-                        tileCardDef.doorTeam
-                          ? ` · กั้นด้วยประตูทีม${tileCardDef.doorTeam === 'blue' ? 'น้ำเงิน' : 'เขียว'}`
-                          : ''
-                      }${tileCardDef.hasLadder ? ' · มีบันไดทางลัดเชื่อมจุดเริ่มต้น' : ''}`
-                    : 'โมเดลอุโมงค์เหมือง 3D พร้อมรางรถไฟและหมอนไม้'}
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="text-sm font-black text-amber-300">
-                  {activeShowcaseMeta?.emoji} {activeShowcaseMeta?.labelTh}
-                </div>
-                <p className="text-xs text-stone-300 leading-relaxed">
-                  {activeShowcaseMeta?.descTh}
-                </p>
-              </>
-            )}
-          </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        {/* Details Card */}
+        <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-1">
+          {activeTab === 'tile' && inspectedTile ? (
+            <>
+              <div className="text-sm font-black text-amber-300">
+                {inspectedTile.isGoal && !inspectedTile.revealed
+                  ? 'การ์ดเป้าหมายปลายเหมือง (ยังไม่ได้ขุดเปิด)'
+                  : tileCardDef?.nameTh || 'บล็อกอุโมงค์เหมือง 3D'}
+              </div>
+              <p className="text-xs text-stone-300 leading-relaxed">
+                {inspectedTile.isGoal && !inspectedTile.revealed
+                  ? 'ขุดรางรถไฟให้เชื่อมจากบันไดจุดเริ่มต้นมาถึงช่องนี้เพื่อพลิกเปิดดูว่าเป็นหีบขุมทองคำ 3D หรือหินเปล่า!'
+                  : tileCardDef?.kind === 'path'
+                  ? `ทิศทางรางเปิด: ${tileCardDef.openDirs.join(', ')}${
+                      tileCardDef.hasCrystal
+                        ? ' · มีผลึกคริสตัลเรืองแสง (+1 ทองให้นักธรณีวิทยา)'
+                        : ''
+                    }${
+                      tileCardDef.doorTeam
+                        ? ` · กั้นด้วยประตูทีม${
+                            tileCardDef.doorTeam === 'blue' ? 'น้ำเงิน' : 'เขียว'
+                          }`
+                        : ''
+                    }${
+                      tileCardDef.hasLadder
+                        ? ' · มีบันไดทางลัดเชื่อมจุดเริ่มต้น'
+                        : ''
+                    }`
+                  : 'โมเดลอุโมงค์เหมือง 3D พร้อมรางรถไฟและหมอนไม้'}
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="text-sm font-black text-amber-300">
+                {activeShowcaseMeta?.emoji} {activeShowcaseMeta?.labelTh}
+              </div>
+              <p className="text-xs text-stone-300 leading-relaxed">
+                {activeShowcaseMeta?.descTh}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+    </BaseModal>
   );
 };

@@ -4,6 +4,7 @@ import {
   BookOpen,
   Box,
   Compass,
+  Crosshair,
   Crown,
   Dices,
   Eye,
@@ -83,6 +84,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
     useState<Ayutthaya3DCameraView>('tilted');
   const [inspectLandmark, setInspectLandmark] =
     useState<Ayutthaya3DShowcaseId | null>(null);
+  const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
 
   const { isBrowserFullscreen, toggleBrowserFullscreen } =
     useBrowserFullscreen();
@@ -554,6 +556,20 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               validEdgeIds={validEdges}
               fullscreenBoard
               cameraViewMode={cameraViewMode}
+              canRollDice={
+                gameState.subPhase === 'roll_phase' && Boolean(activeMerchant)
+              }
+              onRollDice={() => {
+                if (activePlayerId) {
+                  void submitAyutthayaRollDice(
+                    room.id,
+                    players,
+                    activePlayerId
+                  );
+                }
+              }}
+              focusRequestNonce={focusRequestNonce}
+              isPaused={Boolean(inspectLandmark)}
               onSelectVertex={handleSelectVertex}
               onSelectEdge={handleSelectEdge}
               onSelectHex={handleSelectHex}
@@ -575,15 +591,23 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
         })()}
       </div>
 
-      {/* 3. Subtle Bottom-Left Event Ticker Pill */}
+      {/* 3. Subtle Bottom-Left Event Ticker Pill (Tap in 3D mode to focus latest action) */}
       <div className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-xl">
-        <div
-          className={`truncate rounded-xl border border-[#D4AF37]/30 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 shadow-lg ${
-            is3DMode ? 'bg-[#071120]/94' : 'bg-[#071120]/80 backdrop-blur-md'
-          }`}
-        >
-          📢 {gameState.lastEventSummaryTh}
-        </div>
+        {is3DMode ? (
+          <button
+            type="button"
+            onClick={() => setFocusRequestNonce((n) => n + 1)}
+            className="pointer-events-auto flex max-w-full cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4AF37]/45 bg-[#071120]/95 px-3 py-1.5 text-[11px] font-semibold text-amber-100 shadow-lg hover:bg-slate-900"
+            title="แตะเพื่อแพนกล้อง 3D โฟกัสจุดเหตุการณ์ล่าสุด"
+          >
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="truncate">{gameState.lastEventSummaryTh}</span>
+          </button>
+        ) : (
+          <div className="truncate rounded-xl border border-[#D4AF37]/30 bg-[#071120]/80 px-3 py-1.5 text-[11px] font-semibold text-amber-100/90 shadow-lg backdrop-blur-md">
+            📢 {gameState.lastEventSummaryTh}
+          </div>
+        )}
       </div>
 
       {/* 4. 360° 3D Landmark Inspector Modal */}

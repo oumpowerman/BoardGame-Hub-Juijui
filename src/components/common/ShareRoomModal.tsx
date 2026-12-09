@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { Share2, Copy, Check, QrCode, Smartphone, Sparkles, Send } from 'lucide-react';
 
 interface ShareRoomModalProps {

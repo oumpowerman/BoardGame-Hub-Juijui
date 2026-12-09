@@ -451,11 +451,11 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-sky-600" />
               <h3 className="text-sm font-extrabold text-slate-900">
-                ผู้เล่นที่นั่งอยู่ในวง ({players.length}/12 คน)
+                ผู้เล่นที่นั่งอยู่ในวง ({players.length}/{Math.max(2, Number(room.maxPlayers) || 10)} คน)
               </h3>
             </div>
 
-            {isHost && players.length < 12 && (
+            {isHost && players.length < Math.max(2, Number(room.maxPlayers) || 10) && (
               <button
                 type="button"
                 onClick={onAddBot}
@@ -531,7 +531,7 @@ export const DyingMessageLobby: React.FC<DyingMessageLobbyProps> = ({
             <CompactLobbyFriendPullBar
               friends={friends}
               seatedPlayerIds={players.map((p) => p.id)}
-              maxPlayersReached={players.length >= 12}
+              maxPlayersReached={players.length >= Math.max(2, Number(room.maxPlayers) || 10)}
               onPullFriend={onPullFriendToSeat}
               onOpenFriendModal={onOpenFriendModal}
               accent="rose"

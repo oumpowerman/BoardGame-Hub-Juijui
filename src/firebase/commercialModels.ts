@@ -1,10 +1,16 @@
 import { UserProfile } from './userService';
 import { PLAYABLE_GAME_SLUGS } from '../config/gameSlugs';
 import {
+  CENTRAL_PACKAGE_TIER_MAX_SEATS,
+  CENTRAL_PACKAGE_TIER_NAMES,
+} from '../config/packageTierLimits';
+import {
   DEFAULT_HOW_TO_PLAY_CARDS,
   HowToPlayMediaCard,
   sanitizeHowToPlayCards,
 } from '../utils/howToPlayMedia';
+
+export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
 export const COMMERCIAL_CONFIG_DOC_ID = 'commercial_config';
@@ -192,69 +198,65 @@ const PRO_DEFAULT_GAME_LIST: string[] = [
 export const DEFAULT_PRICING_TIERS: PricingTierCard[] = [
   {
     id: 'plus',
-    name: 'Plus',
-    seatsLabel: 'สูงสุด 4 คนต่อห้อง',
-    maxSeats: 4,
+    name: CENTRAL_PACKAGE_TIER_NAMES.plus,
+    seatsLabel: `สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คนต่อห้อง`,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.plus,
     priceLabel: 'เริ่มต้น / ฟรี',
-    badgeText: '4 คน · เกมปาร์ตี้พื้นฐาน',
-    description:
-      'เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด 4 คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คน · เกมปาร์ตี้พื้นฐาน`,
+    description: `เหมาะกับกลุ่มเพื่อนขนาดเล็ก เล่นพร้อมกันได้สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คน พร้อมเกมปาร์ตี้ยอดนิยมและจอ iPad กลางโต๊ะ`,
     allowedGames: [...PLUS_DEFAULT_GAME_LIST],
     allowAllGames: false,
     features: [
-      'รองรับผู้เล่นสูงสุด 4 คนพร้อมกัน',
+      `รองรับผู้เล่นสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คนพร้อมกัน`,
       'ปลดล็อกเกมปาร์ตี้พื้นฐาน (ปรับแต่งได้จากหน้า Super Admin)',
       'รองรับจอ iPad กลางโต๊ะ + AI Bot ช่วยเติมวง',
     ],
   },
   {
     id: 'pro',
-    name: 'Pro',
-    seatsLabel: 'สูงสุด 6 คนต่อห้อง',
-    maxSeats: 6,
+    name: CENTRAL_PACKAGE_TIER_NAMES.pro,
+    seatsLabel: `สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คนต่อห้อง`,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.pro,
     priceLabel: '199 ฿ / เดือน',
-    badgeText: '6 คน · ปลดล็อกเกมเพิ่ม',
-    description:
-      'อัปเกรดวงเพื่อนสูงสุด 6 คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คน · ปลดล็อกเกมเพิ่ม`,
+    description: `อัปเกรดวงเพื่อนสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คน ปลดล็อกเกมบลัฟและเกมสืบสวนเพิ่มครบเครื่อง โฮสต์เปิดห้องให้เพื่อนร่วมวงเล่นได้ทันที`,
     allowedGames: [...PRO_DEFAULT_GAME_LIST],
     allowAllGames: false,
     highlight: true,
     features: [
-      'รองรับผู้เล่นสูงสุด 6 คนต่อห้อง',
+      `รองรับผู้เล่นสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro} คนต่อห้อง`,
       'ปลดล็อกเกมสืบสวนและบลัฟเพิ่ม (Detective Club, ซาโบทัว 2, Dead Last ฯลฯ)',
       'โฮสต์เปิดห้องให้เพื่อนในวงร่วมเล่นเกมที่ปลดล็อกได้ด้วยทันที',
     ],
   },
   {
     id: 'ultra',
-    name: 'Ultra',
-    seatsLabel: 'สูงสุด 10 คนต่อห้อง',
-    maxSeats: 10,
+    name: CENTRAL_PACKAGE_TIER_NAMES.ultra,
+    seatsLabel: `สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คนต่อห้อง`,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra,
     priceLabel: '399 ฿ / เดือน',
-    badgeText: '10 คน · ปลดล็อกครบทุกเกม',
-    description:
-      `จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด 10 คน ปลดล็อกครบทุก ${PLAYABLE_GAME_SLUGS.length} บอร์ดเกมในคลังครบทุกแนว`,
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คน · ปลดล็อกครบทุกเกม`,
+    description: `จัดเต็มสำหรับวงปาร์ตี้ใหญ่สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คน ปลดล็อกครบทุก ${PLAYABLE_GAME_SLUGS.length} บอร์ดเกมในคลังครบทุกแนว`,
     allowedGames: [...PLAYABLE_GAME_SLUGS],
     allowAllGames: true,
     features: [
-      'รองรับผู้เล่นสูงสุด 10 คนเต็มพิกัด',
+      `รองรับผู้เล่นสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.ultra} คนเต็มพิกัด`,
       `ปลดล็อกครบทุก ${PLAYABLE_GAME_SLUGS.length} บอร์ดเกมในคลังแบบไม่จำกัด`,
       'เหมาะกับวงปาร์ตี้ใหญ่ที่ต้องการครบทุกเกม',
     ],
   },
   {
     id: 'enterprise',
-    name: 'Enterprise',
-    seatsLabel: 'สูงสุด 20+ คนต่อห้อง',
-    maxSeats: 20,
+    name: CENTRAL_PACKAGE_TIER_NAMES.enterprise,
+    seatsLabel: `สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise}+ คนต่อห้อง`,
+    maxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise,
     priceLabel: '790 ฿ / เดือน',
-    badgeText: '20 คน · ร้านบอร์ดเกม & อีเวนต์',
-    description:
-      'รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด 20 คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ',
+    badgeText: `${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คน · ร้านบอร์ดเกม & อีเวนต์`,
+    description: `รองรับโต๊ะใหญ่ระดับร้านบอร์ดเกม คาเฟ่ ออฟฟิศ และงานอีเวนต์สูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คนขึ้นไป ปลดล็อกครบทุกเกมในระบบ`,
     allowedGames: [...PLAYABLE_GAME_SLUGS],
     allowAllGames: true,
     features: [
-      'รองรับผู้เล่นสูงสุด 20 คนขึ้นไป (ขยายได้ตามตกลง)',
+      `รองรับผู้เล่นสูงสุด ${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คนขึ้นไป (ขยายได้ตามตกลง)`,
       `ปลดล็อกครบทุก ${PLAYABLE_GAME_SLUGS.length} เกม + เกมใหม่อนาคต`,
       'เหมาะสำหรับร้านบอร์ดเกม คาเฟ่ และงานกิจกรรมองค์กร',
     ],
@@ -264,14 +266,13 @@ export const DEFAULT_PRICING_TIERS: PricingTierCard[] = [
 export function buildDefaultCommercialConfig(): CommercialConfigDoc {
   return {
     enforceGlobalQuota: true,
-    baseMaxSeats: 4,
+    baseMaxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.plus,
     excludeIpadFromQuota: true,
     activeSeatUids: [],
     activeSeatNames: {},
     adminEmails: [PRIMARY_SUPER_ADMIN_EMAIL],
     gateHeadline: 'โควตาแพ็กเกจเต็มแล้ว',
-    gateMessage:
-      'แพ็กเกจ Plus รองรับผู้เล่น 4 คน หากต้องการเพิ่มเป็น 6–20 คนและปลดล็อกเกมเพิ่ม กรุณากรอกรหัสคูปองแพ็กเกจ Pro / Ultra / Enterprise หรือติดต่อแอดมินได้เลยครับ',
+    gateMessage: `แพ็กเกจ ${CENTRAL_PACKAGE_TIER_NAMES.plus} รองรับผู้เล่น ${CENTRAL_PACKAGE_TIER_MAX_SEATS.plus} คน หากต้องการเพิ่มเป็น ${CENTRAL_PACKAGE_TIER_MAX_SEATS.pro}–${CENTRAL_PACKAGE_TIER_MAX_SEATS.enterprise} คนและปลดล็อกเกมเพิ่ม กรุณากรอกรหัสคูปองแพ็กเกจ ${CENTRAL_PACKAGE_TIER_NAMES.pro} / ${CENTRAL_PACKAGE_TIER_NAMES.ultra} / ${CENTRAL_PACKAGE_TIER_NAMES.enterprise} หรือติดต่อแอดมินได้เลยครับ`,
     contactLineId: '@tabletopnexus',
     contactUrl: 'https://line.me',
     paymentPromptPayId: '08X-XXX-XXXX (ติดต่อแอดมินเพื่อรับรหัสแพ็กเกจ)',
@@ -422,11 +423,16 @@ export function mapServerLicenseToDoc(raw: Record<string, unknown>): LicensePack
       ? 'custom'
       : 'plus';
 
+  const defaultTierSeats =
+    tier === 'enterprise' || tier === 'ultra' || tier === 'pro' || tier === 'plus'
+      ? CENTRAL_PACKAGE_TIER_MAX_SEATS[tier]
+      : CENTRAL_PACKAGE_TIER_MAX_SEATS.pro;
+
   return {
     licenseKey: String(raw.code || raw.licenseKey || ''),
     packageName: String(raw.label || raw.packageName || ''),
     tier,
-    maxSeats: Number(raw.maxSeats) || 6,
+    maxSeats: Number(raw.maxSeats) || defaultTierSeats,
     activeMemberUids: Array.isArray(raw.activeMemberUids)
       ? (raw.activeMemberUids as string[])
       : [],

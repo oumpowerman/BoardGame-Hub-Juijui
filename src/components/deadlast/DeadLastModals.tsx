@@ -7,7 +7,7 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
   DEAD_LAST_SHOWDOWN_CARDS,

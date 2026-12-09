@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, Dice5, Eye, Moon, Shield, Trophy, Users } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface CheeseThiefGuideModalProps {
   isOpen: boolean;

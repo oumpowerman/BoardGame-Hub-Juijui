@@ -3,6 +3,7 @@ import {
   BookOpen,
   Box,
   Compass,
+  Crosshair,
   Crown,
   Map as MapIcon,
   RotateCcw,
@@ -116,6 +117,7 @@ export const AyutthayaActivePlayView: React.FC<
     useState<Ayutthaya3DCameraView>('high');
   const [inspectLandmark, setInspectLandmark] =
     useState<Ayutthaya3DShowcaseId | null>(null);
+  const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
 
   useEffect(() => {
     if (room.ipadConnected) {
@@ -334,9 +336,21 @@ export const AyutthayaActivePlayView: React.FC<
               </span>
             )}
           </div>
-          <p className="mt-1 truncate text-[11px] text-amber-100/85">
-            📢 {gameState.lastEventSummaryTh}
-          </p>
+          {is3DMode && (!isHandOnlyMode || interactionMode !== 'none') ? (
+            <button
+              type="button"
+              onClick={() => setFocusRequestNonce((n) => n + 1)}
+              className="mt-1 inline-flex max-w-full cursor-pointer items-center gap-1 text-left text-[11px] font-semibold text-amber-200 hover:text-amber-100"
+              title="แตะเพื่อแพนกล้อง 3D โฟกัสจุดเหตุการณ์ล่าสุด"
+            >
+              <Crosshair className="h-3 w-3 shrink-0 text-amber-400" />
+              <span className="truncate">{gameState.lastEventSummaryTh}</span>
+            </button>
+          ) : (
+            <p className="mt-1 truncate text-[11px] text-amber-100/85">
+              📢 {gameState.lastEventSummaryTh}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -517,6 +531,15 @@ export const AyutthayaActivePlayView: React.FC<
               validVertexIds={validVertices}
               validEdgeIds={validEdges}
               cameraViewMode={cameraViewMode}
+              canRollDice={isMyTurn && gameState.subPhase === 'roll_phase'}
+              onRollDice={onRollDice}
+              focusRequestNonce={focusRequestNonce}
+              isPaused={Boolean(
+                inspectLandmark ||
+                  isTradeOpen ||
+                  isDecreeOpen ||
+                  myNeedsMonsoonDiscard
+              )}
               onSelectVertex={handleSelectVertex}
               onSelectEdge={handleSelectEdge}
               onSelectHex={(hexId) => {

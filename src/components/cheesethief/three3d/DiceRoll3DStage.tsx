@@ -11,6 +11,7 @@ import {
   getDieQuaternionForValue,
   smoothBounce,
 } from './cheeseThiefModels';
+import { createInteractiveHaloRing } from './cheeseThiefArenaHelpers';
 import { useShakeAndSwipe } from './useShakeAndSwipe';
 
 export interface DiceRoll3DStageProps {
@@ -20,9 +21,14 @@ export interface DiceRoll3DStageProps {
   confirmedHour: number;
   confirmedSecondaryHour: number;
   playerAccentColor: string;
+  selectedDieIndex?: number;
+  selectionPulse?: number;
+  onSelectDie?: (dieIndex: number) => void;
   onTriggerRoll: () => void;
   onWebGLError?: () => void;
 }
+
+const CLICK_DRAG_THRESHOLD_PX = 8;
 
 export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
   isFourPlayerDualDice,
@@ -31,6 +37,9 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
   confirmedHour,
   confirmedSecondaryHour,
   playerAccentColor,
+  selectedDieIndex = 0,
+  selectionPulse = 0,
+  onSelectDie,
   onTriggerRoll,
   onWebGLError,
 }) => {
@@ -38,8 +47,8 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
   const canRollNow =
     !rollingDice && rolledDicePair.length === 0 && confirmedHour <= 0;
 
-  const callbacksRef = useRef({ onWebGLError });
-  callbacksRef.current = { onWebGLError };
+  const callbacksRef = useRef({ onWebGLError, onSelectDie });
+  callbacksRef.current = { onWebGLError, onSelectDie };
 
   // Store reactive state in a ref so the Three.js loop never tears down on state changes
   const stateRef = useRef({
@@ -47,10 +56,13 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     rolledDicePair,
     confirmedHour,
     confirmedSecondaryHour,
+    selectedDieIndex,
+    selectionPulse,
     pendingRollStart: rollingDice,
     pendingRevealStart: rolledDicePair.length > 0 && confirmedHour <= 0,
     pendingConfirmStart: confirmedHour > 0,
     pendingIdleReset: false,
+    pendingSelectPulse: false,
     orbitYaw: 0,
   });
 
@@ -73,11 +85,26 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     ) {
       prev.pendingIdleReset = true;
     }
+    if (
+      selectedDieIndex !== prev.selectedDieIndex ||
+      selectionPulse !== prev.selectionPulse
+    ) {
+      prev.pendingSelectPulse = true;
+    }
     prev.rollingDice = rollingDice;
     prev.rolledDicePair = rolledDicePair;
     prev.confirmedHour = confirmedHour;
     prev.confirmedSecondaryHour = confirmedSecondaryHour;
-  }, [rollingDice, rolledDicePair, confirmedHour, confirmedSecondaryHour]);
+    prev.selectedDieIndex = selectedDieIndex;
+    prev.selectionPulse = selectionPulse;
+  }, [
+    rollingDice,
+    rolledDicePair,
+    confirmedHour,
+    confirmedSecondaryHour,
+    selectedDieIndex,
+    selectionPulse,
+  ]);
 
   const { needsMotionPermission, requestMotionPermission, bindSwipeHandlers } =
     useShakeAndSwipe({
@@ -85,31 +112,44 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
       onTrigger: onTriggerRoll,
     });
 
-  // Gentle horizontal camera inspection drag after dice reveal
-  const dragXRef = useRef<number | null>(null);
+  // Gentle horizontal camera inspection drag after dice reveal (distinguished from die tap via travel)
+  const pointerDownRef = useRef<{ x: number; y: number; lastX: number; moved: number } | null>(
+    null
+  );
   const handleInspectPointerDown = (e: React.PointerEvent) => {
     if (canRollNow) {
       bindSwipeHandlers.onPointerDown(e);
     } else {
-      dragXRef.current = e.clientX;
+      pointerDownRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        lastX: e.clientX,
+        moved: 0,
+      };
     }
   };
   const handleInspectPointerMove = (e: React.PointerEvent) => {
     if (canRollNow) {
       bindSwipeHandlers.onPointerMove(e);
-    } else if (dragXRef.current !== null) {
-      const dx = e.clientX - dragXRef.current;
-      dragXRef.current = e.clientX;
-      stateRef.current.orbitYaw = THREE.MathUtils.clamp(
-        stateRef.current.orbitYaw + dx * 0.008,
-        -0.75,
-        0.75
+    } else if (pointerDownRef.current !== null) {
+      const dx = e.clientX - pointerDownRef.current.lastX;
+      pointerDownRef.current.lastX = e.clientX;
+      pointerDownRef.current.moved = Math.hypot(
+        e.clientX - pointerDownRef.current.x,
+        e.clientY - pointerDownRef.current.y
       );
+      if (pointerDownRef.current.moved >= CLICK_DRAG_THRESHOLD_PX * 0.6) {
+        stateRef.current.orbitYaw = THREE.MathUtils.clamp(
+          stateRef.current.orbitYaw + dx * 0.008,
+          -0.75,
+          0.75
+        );
+      }
     }
   };
   const handleInspectPointerUp = () => {
     bindSwipeHandlers.onPointerUp();
-    dragXRef.current = null;
+    pointerDownRef.current = null;
   };
 
   useEffect(() => {
@@ -155,22 +195,82 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     cup.position.set(0, 0, 0.65);
     scene.add(cup);
 
-    // 1 or 2 rounded wooden dice
+    // 1 or 2 rounded wooden dice with invisible touch-friendly hitboxes
     const dieSize = isFourPlayerDualDice ? 0.56 : 0.66;
+    const hitboxGeo = new THREE.BoxGeometry(dieSize * 1.48, dieSize * 1.48, dieSize * 1.48);
+    const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
+
     const die1 = createWoodenDie(dieSize);
-    die1.position.set(isFourPlayerDualDice ? -0.36 : 0, dieSize * 0.5, 0.65);
+    die1.position.set(isFourPlayerDualDice ? -0.46 : 0, dieSize * 0.5, 0.78);
+    const die1Hit = new THREE.Mesh(hitboxGeo, hitboxMat);
+    die1Hit.userData = { dieIndex: 0 };
+    die1.add(die1Hit);
     scene.add(die1);
 
     const die2 = isFourPlayerDualDice ? createWoodenDie(dieSize) : null;
-    if (die2) {
-      die2.position.set(0.36, dieSize * 0.5, 0.65);
+    const die2Hit = die2 ? new THREE.Mesh(hitboxGeo, hitboxMat) : null;
+    if (die2 && die2Hit) {
+      die2.position.set(0.46, dieSize * 0.5, 0.78);
+      die2Hit.userData = { dieIndex: 1 };
+      die2.add(die2Hit);
       scene.add(die2);
     }
 
-    // Warm reveal spotlight above dice
-    const revealGlow = new THREE.PointLight(0xffd27d, 0.4, 7, 1.8);
+    const clickableHitboxes: THREE.Object3D[] = die2Hit ? [die1Hit, die2Hit] : [die1Hit];
+
+    // Golden selection halo ring resting beneath the highlighted die
+    const selectionHalo = createInteractiveHaloRing(
+      dieSize * 0.66,
+      dieSize * 0.92,
+      0xfbbf24
+    );
+    selectionHalo.mesh.position.set(0, 0.02, 0.78);
+    scene.add(selectionHalo.mesh);
+
+    // Warm reveal spotlight that tracks the selected die
+    const revealGlow = new THREE.PointLight(0xffd27d, 0.4, 7.5, 1.75);
     revealGlow.position.set(0, 2.2, 1.0);
     scene.add(revealGlow);
+
+    // Raycaster for direct 3D die tap selection (zero-GC preallocated)
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let canvasDownPos: { x: number; y: number } | null = null;
+
+    const handleCanvasPointerDown = (ev: PointerEvent) => {
+      canvasDownPos = { x: ev.clientX, y: ev.clientY };
+    };
+
+    const handleCanvasPointerUp = (ev: PointerEvent) => {
+      const st = stateRef.current;
+      const start = canvasDownPos;
+      canvasDownPos = null;
+      if (!start) return;
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= CLICK_DRAG_THRESHOLD_PX) {
+        return;
+      }
+
+      const isRevealed =
+        !st.rollingDice && st.confirmedHour <= 0 && st.rolledDicePair.length > 0;
+      if (!isRevealed) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(clickableHitboxes, false);
+      if (hits.length > 0) {
+        const hitIdx = hits[0].object.userData?.dieIndex as number | undefined;
+        if (typeof hitIdx === 'number' && hitIdx < st.rolledDicePair.length) {
+          callbacksRef.current.onSelectDie?.(hitIdx);
+        }
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', handleCanvasPointerDown);
+    renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -185,6 +285,7 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     let rollStartedElapsed = 0;
     let revealStartedElapsed = 0;
     let confirmStartedElapsed = 0;
+    let selectPulseElapsed = -10;
 
     const targetCamPos = new THREE.Vector3();
     const targetLookAt = new THREE.Vector3();
@@ -214,10 +315,15 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
       if (st.pendingRevealStart) {
         st.pendingRevealStart = false;
         revealStartedElapsed = elapsed;
+        selectPulseElapsed = elapsed;
       }
       if (st.pendingConfirmStart) {
         st.pendingConfirmStart = false;
         confirmStartedElapsed = elapsed;
+      }
+      if (st.pendingSelectPulse) {
+        st.pendingSelectPulse = false;
+        selectPulseElapsed = elapsed;
       }
 
       // Subtle golden cheese shimmer in background
@@ -226,6 +332,8 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
       const isConfirmed = st.confirmedHour > 0;
       const isRevealed = !isConfirmed && st.rolledDicePair.length > 0;
       const isRolling = st.rollingDice;
+      const hasDualDice = Boolean(die2 && st.rolledDicePair.length === 2);
+      const activeIdx = hasDualDice ? (st.selectedDieIndex === 1 ? 1 : 0) : 0;
 
       const glowAlpha = dampAlpha(6.0, dt);
 
@@ -241,6 +349,7 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
 
         // Dice tumble wildly inside cup
         die1.visible = true;
+        die1.scale.setScalar(1);
         die1.position.set(
           cup.position.x + (die2 ? -0.18 : 0),
           cup.position.y + 0.32,
@@ -252,6 +361,7 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
 
         if (die2) {
           die2.visible = true;
+          die2.scale.setScalar(1);
           die2.position.set(
             cup.position.x + 0.18,
             cup.position.y + 0.38,
@@ -262,6 +372,12 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
           die2.rotation.z -= dt * 10;
         }
 
+        selectionHalo.material.opacity = THREE.MathUtils.lerp(
+          selectionHalo.material.opacity,
+          0,
+          dampAlpha(10, dt)
+        );
+        revealGlow.position.x = THREE.MathUtils.lerp(revealGlow.position.x, 0, glowAlpha);
         revealGlow.intensity = THREE.MathUtils.lerp(
           revealGlow.intensity,
           1.3,
@@ -274,60 +390,156 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
         const bounce =
           smoothBounce(t * Math.PI * 1.1) * Math.pow(1 - t, 1.8) * 0.72;
 
-        const cupAlpha = dampAlpha(7.5, dt);
-        scratchCupPos.set(0, 1.25, -0.32);
-        cup.position.lerp(scratchCupPos, cupAlpha);
-        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, -0.68, cupAlpha);
-        cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, -0.1, cupAlpha);
+        // Tactile spring pulse when user clicks a button or taps a 3D die
+        const pulseAge = Math.max(0, elapsed - selectPulseElapsed);
+        const pulseWave =
+          pulseAge < 0.42
+            ? Math.sin((pulseAge / 0.42) * Math.PI) * Math.pow(1 - pulseAge / 0.42, 0.7)
+            : 0;
 
-        const diePosAlpha = dampAlpha(14.0, dt);
-        const dieSlerpAlpha = dampAlpha(t < 0.35 ? 7.5 : 16.0, dt);
+        const die1Selected = activeIdx === 0;
+        const die2Selected = hasDualDice && activeIdx === 1;
+        const selectedX = hasDualDice ? (die1Selected ? -0.5 : 0.5) : 0;
+
+        // Wooden cup smoothly aligns directly above the currently highlighted die
+        const cupAlpha = dampAlpha(8.2, dt);
+        scratchCupPos.set(selectedX * 0.82, 1.32 + pulseWave * 0.06, -0.22);
+        cup.position.lerp(scratchCupPos, cupAlpha);
+        cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, -0.62, cupAlpha);
+        cup.rotation.z = THREE.MathUtils.lerp(
+          cup.rotation.z,
+          hasDualDice ? (die1Selected ? 0.1 : -0.1) : -0.08,
+          cupAlpha
+        );
+
+        const diePosAlpha = dampAlpha(13.5, dt);
+        const dieSlerpAlpha = dampAlpha(t < 0.35 ? 7.5 : 15.0, dt);
 
         const v1 = st.rolledDicePair[0] || 1;
-        qTemp1.copy(getDieQuaternionForValue(v1, 0.22));
+        const die1Lift = die1Selected
+          ? 0.16 + Math.sin(elapsed * 3.4) * 0.025 + pulseWave * 0.12
+          : 0;
+        const die1ScaleTarget = die1Selected ? 1.08 + pulseWave * 0.08 : 0.92;
+        qTemp1.copy(
+          getDieQuaternionForValue(
+            v1,
+            die1Selected ? 0.12 + Math.sin(elapsed * 1.6) * 0.08 : 0.3
+          )
+        );
         die1.visible = true;
-        scratchDie1Pos.set(die2 ? -0.44 : 0, dieSize * 0.5 + bounce, 0.78);
+        scratchDie1Pos.set(
+          hasDualDice ? (die1Selected ? -0.5 : -0.56) : 0,
+          dieSize * 0.5 + bounce + die1Lift,
+          die1Selected ? 0.84 : 0.68
+        );
         die1.position.lerp(scratchDie1Pos, diePosAlpha);
         die1.quaternion.slerp(qTemp1, dieSlerpAlpha);
+        const s1 = THREE.MathUtils.lerp(die1.scale.x, die1ScaleTarget, dampAlpha(12, dt));
+        die1.scale.setScalar(s1);
 
         if (die2) {
           const v2 = st.rolledDicePair[1] || 2;
-          qTemp2.copy(getDieQuaternionForValue(v2, -0.28));
+          const die2Lift = die2Selected
+            ? 0.16 + Math.sin(elapsed * 3.4) * 0.025 + pulseWave * 0.12
+            : 0;
+          const die2ScaleTarget = die2Selected ? 1.08 + pulseWave * 0.08 : 0.92;
+          qTemp2.copy(
+            getDieQuaternionForValue(
+              v2,
+              die2Selected ? -0.12 - Math.sin(elapsed * 1.6) * 0.08 : -0.32
+            )
+          );
           die2.visible = true;
-          scratchDie2Pos.set(0.44, dieSize * 0.5 + bounce * 0.85, 0.72);
+          scratchDie2Pos.set(
+            die2Selected ? 0.5 : 0.56,
+            dieSize * 0.5 + bounce * 0.85 + die2Lift,
+            die2Selected ? 0.84 : 0.68
+          );
           die2.position.lerp(scratchDie2Pos, diePosAlpha);
           die2.quaternion.slerp(qTemp2, dieSlerpAlpha);
+          const s2 = THREE.MathUtils.lerp(die2.scale.x, die2ScaleTarget, dampAlpha(12, dt));
+          die2.scale.setScalar(s2);
         }
 
+        // Golden selection halo ring tracks selected die smoothly
+        selectionHalo.mesh.position.x = THREE.MathUtils.lerp(
+          selectionHalo.mesh.position.x,
+          selectedX,
+          dampAlpha(14, dt)
+        );
+        selectionHalo.mesh.position.z = THREE.MathUtils.lerp(
+          selectionHalo.mesh.position.z,
+          0.84,
+          dampAlpha(14, dt)
+        );
+        const ringScale = 1 + Math.sin(elapsed * 4.5) * 0.06 + pulseWave * 0.16;
+        selectionHalo.mesh.scale.setScalar(ringScale);
+        selectionHalo.material.opacity = THREE.MathUtils.lerp(
+          selectionHalo.material.opacity,
+          0.78 + Math.sin(elapsed * 4.5) * 0.14,
+          dampAlpha(10, dt)
+        );
+
+        revealGlow.position.x = THREE.MathUtils.lerp(
+          revealGlow.position.x,
+          selectedX,
+          dampAlpha(10, dt)
+        );
         revealGlow.intensity = THREE.MathUtils.lerp(
           revealGlow.intensity,
-          1.8,
+          2.05 + pulseWave * 0.45,
           glowAlpha
         );
-        const radius = 3.25;
+
+        const radius = 3.28;
+        const focusBiasX = hasDualDice ? selectedX * 0.34 : 0;
         targetCamPos.set(
-          Math.sin(st.orbitYaw) * radius,
-          2.65,
-          0.75 + Math.cos(st.orbitYaw) * radius
+          Math.sin(st.orbitYaw) * radius + focusBiasX,
+          2.68,
+          0.76 + Math.cos(st.orbitYaw) * radius
         );
-        targetLookAt.set(0, 0.35, 0.72);
+        targetLookAt.set(focusBiasX * 0.55, 0.38, 0.74);
       } else if (isConfirmed) {
-        const ct = Math.min(1, Math.max(0, (elapsed - confirmStartedElapsed) / 0.85));
-        const targetZ = ct < 0.35 ? 0.65 : -0.78;
-        const cupAlpha = dampAlpha(9.0, dt);
-        scratchCupPos.set(0, 0.0, targetZ);
+        const ct = Math.min(1, Math.max(0, (elapsed - confirmStartedElapsed) / 0.92));
+        const chosenDie =
+          hasDualDice && st.selectedDieIndex === 1 && die2 ? die2 : die1;
+        const otherDie = chosenDie === die1 ? die2 : die1;
+        const coverStartX = hasDualDice ? (chosenDie === die1 ? -0.5 : 0.5) : 0;
+
+        // Phase 1 (ct < 0.36): cup drops directly onto chosen die; Phase 2: slides toward center cheese plate
+        const targetCupX = ct < 0.36 ? coverStartX : 0;
+        const targetCupZ = ct < 0.36 ? 0.8 : -0.78;
+        const cupAlpha = dampAlpha(9.5, dt);
+        scratchCupPos.set(targetCupX, 0.0, targetCupZ);
         cup.position.lerp(scratchCupPos, cupAlpha);
         cup.rotation.x = THREE.MathUtils.lerp(cup.rotation.x, 0, cupAlpha);
         cup.rotation.z = THREE.MathUtils.lerp(cup.rotation.z, 0, cupAlpha);
 
-        scratchDie1Pos.set(0, dieSize * 0.5, cup.position.z);
-        die1.position.lerp(scratchDie1Pos, dampAlpha(15.0, dt));
-        die1.visible = ct < 0.3;
-        if (die2) die2.visible = false;
+        scratchDie1Pos.set(cup.position.x, dieSize * 0.5, cup.position.z);
+        chosenDie.position.lerp(scratchDie1Pos, dampAlpha(15.0, dt));
+        chosenDie.scale.setScalar(
+          THREE.MathUtils.lerp(chosenDie.scale.x, 1, dampAlpha(12, dt))
+        );
+        chosenDie.visible = ct < 0.32;
 
+        if (otherDie) {
+          const awayX = otherDie === die1 ? -1.45 : 1.45;
+          scratchDie2Pos.set(awayX, dieSize * 0.45, 0.55);
+          otherDie.position.lerp(scratchDie2Pos, dampAlpha(10, dt));
+          const shrink = THREE.MathUtils.lerp(otherDie.scale.x, 0.01, dampAlpha(9, dt));
+          otherDie.scale.setScalar(shrink);
+          otherDie.visible = shrink > 0.08;
+        }
+
+        selectionHalo.material.opacity = THREE.MathUtils.lerp(
+          selectionHalo.material.opacity,
+          0,
+          dampAlpha(10, dt)
+        );
+        revealGlow.position.x = THREE.MathUtils.lerp(revealGlow.position.x, 0, glowAlpha);
         revealGlow.intensity = THREE.MathUtils.lerp(
           revealGlow.intensity,
-          0.6,
+          0.65,
           glowAlpha
         );
         targetCamPos.set(Math.sin(elapsed * 0.35) * 0.65, 3.15, 3.55);
@@ -348,7 +560,13 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
         );
         die1.visible = false;
         if (die2) die2.visible = false;
+        selectionHalo.material.opacity = THREE.MathUtils.lerp(
+          selectionHalo.material.opacity,
+          0,
+          dampAlpha(10, dt)
+        );
 
+        revealGlow.position.x = THREE.MathUtils.lerp(revealGlow.position.x, 0, glowAlpha);
         revealGlow.intensity = THREE.MathUtils.lerp(
           revealGlow.intensity,
           0.45,
@@ -371,6 +589,8 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
 
     return () => {
       detachResize();
+      renderer.domElement.removeEventListener('pointerdown', handleCanvasPointerDown);
+      renderer.domElement.removeEventListener('pointerup', handleCanvasPointerUp);
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost
@@ -378,6 +598,9 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
       dispose();
     };
   }, [isFourPlayerDualDice, playerAccentColor]);
+
+  const isRevealedUnconfirmed =
+    !rollingDice && confirmedHour <= 0 && rolledDicePair.length > 0;
 
   return (
     <div
@@ -391,15 +614,19 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
 
       {/* Top unobtrusive status strip (no backdrop-blur over WebGL) */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-10">
-        <div className="inline-flex items-center gap-1.5 rounded-xl bg-stone-950/80 border border-amber-300/30 px-2.5 py-1 text-[11px] font-bold text-amber-100">
+        <div className="inline-flex items-center gap-1.5 rounded-xl bg-stone-950/82 border border-amber-300/35 px-2.5 py-1 text-[11px] font-bold text-amber-100">
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span>
             {rollingDice
               ? 'กำลังเขย่าถ้วยเต๋า...'
               : confirmedHour > 0
-              ? `เลื่อนถ้วยเข้าหาจานชีสแล้ว (ตี ${confirmedHour}:00)`
-              : rolledDicePair.length > 0
-              ? 'ลากนิ้วซ้าย-ขวาเพื่อหมุนดูลูกเต๋า 3D'
+              ? `ครอบถ้วยและเลื่อนเข้าหาจานชีสแล้ว (ตี ${confirmedHour}:00)`
+              : isRevealedUnconfirmed
+              ? isFourPlayerDualDice && rolledDicePair.length === 2
+                ? `กำลังเลือกเต๋าลูกที่ ${selectedDieIndex + 1} (ตี ${
+                    rolledDicePair[selectedDieIndex] || rolledDicePair[0]
+                  }:00) · แตะเต๋าหรือลากหมุนได้`
+                : `เต๋าออก ตี ${rolledDicePair[0]}:00 · แตะเต๋า 3D หรือลากหมุนดูได้`
               : 'โต๊ะไม้ 3D · เขย่าถ้วยเต๋าของคุณ'}
           </span>
         </div>
@@ -429,3 +656,4 @@ export const DiceRoll3DStage: React.FC<DiceRoll3DStageProps> = ({
     </div>
   );
 };
+

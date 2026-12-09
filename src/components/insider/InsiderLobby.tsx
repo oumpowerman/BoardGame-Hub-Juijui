@@ -119,7 +119,7 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
-        maxPlayersReached={players.length >= 8}
+        maxPlayersReached={players.length >= Math.max(2, Number(activeRoom.maxPlayers) || 8)}
         onPullFriend={onInviteFriendToRoom}
         onOpenFriendModal={onOpenFriendModal}
         accent="rose"
@@ -201,14 +201,14 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/8 คน · ขั้นต่ำ 4 คน)
+              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/{Math.max(2, Number(activeRoom.maxPlayers) || 8)} คน · ขั้นต่ำ 4 คน)
             </h3>
             <p className="text-[11px] text-slate-500">
               ระบบจะสุ่มการ์ด Master 1 ใบ, Insider 1 ใบ และพลเมืองทั่วไปให้ผู้เล่นทุกคนเมื่อกดเริ่มเกม
             </p>
           </div>
 
-          {players.length < 8 && (
+          {players.length < Math.max(2, Number(activeRoom.maxPlayers) || 8) && (
             <button
               type="button"
               onClick={onAddPracticeBot}

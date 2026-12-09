@@ -197,11 +197,24 @@ src/firebase/table/
 
 ---
 
-## 8. Checklist ก่อนส่งมอบงานของ Agent (Pre-flight Checklist)
+## 8. มาตรฐานการสร้างบอร์ดเกมและฉาก 3D (3D Boardgame & WebGL Constitution)
 
-- [ ] **ทุกไฟล์ในโปรเจกต์** (Components, Hooks, Services, Engines, Config, Server) มีจำนวนบรรทัดต่ำกว่า **800 บรรทัด** โดยไม่ได้เกิดจากการย่อหรือบีบอัดโค้ด
+เมื่อสร้างบอร์ดเกม 3D ใหม่ หรือปรับปรุงฉาก Three.js / WebGL เดิมบน iPad และมือถือ (เช่น Cheese Thief, Dying Message, Saboteur 2, บุกเบิกอโยธยา) **ต้องอ่านและปฏิบัติตามกฎในไฟล์ [`/3d-guidelines.md`](./3d-guidelines.md) อย่างเคร่งครัดทุกข้อ** โดยสรุปหัวใจสำคัญดังนี้:
+
+1. **กล้อง 360° Orbit + Pitch + 2-Finger Pinch Zoom + โหมดมุมสูงวางง่าย**: ห้ามล็อกมุมหมุนแค่ 180° ต้องหมุนได้รอบทิศ 360° ก้มเงยได้ ถ่าง 2 นิ้วซูมได้ พร้อมปุ่ม `+` / `−` / `รีเซ็ต` ที่กัน Event ทะลุ (`stopPropagation`) และมีระบบแพนโฟกัสจุดล่าสุดชั่วคราว (~2.6s) ที่ยกเลิกทันทีเมื่อผู้เล่นแตะลาก
+2. **Zero-Draw Raycaster Hitboxes (ห้ามใช้ `visible: false`)**: Hitbox สำหรับแตะเลือกช่อง เป้าวาง ลูกเต๋า และอุปกรณ์รอบโต๊ะทุกชิ้นต้องใช้ `MeshBasicMaterial({ colorWrite: false, depthWrite: false })` คู่กับตัวกันลาก `< 10px` เสมอ
+3. **Bidirectional 2D ↔ 3D Sync & Clean Spatial Layout**: ปุ่ม 2D กับโมเดล 3D ต้องซิงก์โต้ตอบกันสองทิศทาง (เช่น กดปุ่มแล้วไฮไลต์/หันกล้องหา 3D หรือแตะถาดลูกเต๋า 3D เพื่อทอยได้โดยตรง) และจัดวางตัวละคร/อุปกรณ์ไว้รอบขอบโต๊ะไม่ให้ซ้อนทับบนจานหรือกระดานหลัก
+4. **Standardized `BaseModal` 360° Turntable & Single-Active WebGL (`isPaused`)**: หน้าต่างส่องโมเดล 3D ทุกเกมต้องครอบด้วย `BaseModal` หยุดหมุนอัตโนมัติขณะผู้เล่นลากนิ้ว (รอ 1.2s หลังปล่อยค่อยหมุนต่อ) และต้องส่ง `isPaused={true}` เพื่อหยุดลูป WebGL ของกระดานหลักทุกครั้งที่เปิด Popup ซ้อนทับ รวมถึงห้ามใช้ `backdrop-blur` ทับแคนวาส 3D
+
+> 📌 ดูรายละเอียดสถาปัตยกรรมไฟล์ `three3d/`, โค้ดตัวอย่าง และ **10-Point 3D Pre-Flight Audit** ทั้งหมดได้ที่ **[`/3d-guidelines.md`](./3d-guidelines.md)**
+
+---
+
+## 9. Checklist ก่อนส่งมอบงานของ Agent (Pre-flight Checklist)
+
+- [ ] **ทุกไฟล์ในโปรเจกต์** (Components, Hooks, Services, Engines, Config, Server, `three3d/*`) มีจำนวนบรรทัดต่ำกว่า **800 บรรทัด** โดยไม่ได้เกิดจากการย่อหรือบีบอัดโค้ด
 - [ ] มีการแยก Sub-components / Sub-modules ตามหน้าที่และมี Barrel Re-export ครบถ้วนพร้อมใช้งานต่อทันที
-- [ ] Modal ทุกตัวใช้ Portal และแอนิเมชันของ Framer Motion ไม่ถูก z-index หน้าหลักบัง
+- [ ] Modal ทุกตัวใช้ Portal (`BaseModal`) และแอนิเมชันของ Framer Motion ไม่ถูก z-index หน้าหลักบัง
 - [ ] มีระบบป้องกันโฮสต์เผลอกดออกจนห้องค้าง (`DisbandRoomConfirmModal`)
 - [ ] **ผ่านมาตรฐาน UI ทั้ง 6 ประการ (หมวด 2)**:
   - [ ] ไม่มีข้อความ ตัวเลข หรือปุ่มนำทางที่ซ้ำกับ Global Navbar ในหัวหน้าจอย่อย และไม่โชว์ชื่อบัญชีซ้ำใน Navbar
@@ -213,6 +226,8 @@ src/firebase/table/
 - [ ] **ผ่านมาตรฐาน Motion & Micro-Transitions (หมวด 3)**:
   - [ ] แท็บ/ปุ่มสลับโหมดใช้ `layoutId` สไลด์ตาม และสลับเนื้อหาด้วย `AnimatePresence` + ปรับความสูงนุ่มนวล
   - [ ] กล่องพับเก็บ (Accordion), Alert และ Popover มีแอนิเมชันเปิด–ปิดชัดเจน และทุกแอนิเมชันรองรับ `useReducedMotion()`
+- [ ] **ผ่านมาตรฐานบอร์ดเกม 3D ทั้ง 10 ข้อใน [`/3d-guidelines.md`](./3d-guidelines.md) (หมวด 8)** *(สำหรับงานที่เกี่ยวข้องกับฉาก 3D / WebGL)*:
+  - [ ] กล้อง 360° Orbit + Pitch + Pinch Zoom + Auto-Focus ชั่วคราว, ใช้ Zero-Draw Hitbox (`colorWrite: false, depthWrite: false`), ซิงก์ 2D↔3D ครบ, ใช้ `BaseModal` ที่ไม่หมุนฝืนนิ้ว และหยุดเรนเดอร์ฉากหลัง (`isPaused`) เมื่อเปิด Popup
 - [ ] รันการตรวจสอบแบบคู่ขนาน:
   ```bash
   npm run build  # หรือ compile_applet
@@ -220,3 +235,4 @@ src/firebase/table/
   ```
   โดยต้องผ่าน 100% ไม่มีข้อผิดพลาด (Zero Errors / Zero Warnings)
 - [ ] โทนสีและสไตล์ของเกมเป็น Light Pastel สว่างตา และ Scrollbar เป็นแบบ Slim `3px` โทนน้ำตาลคาเฟ่ไม่เกะกะ
+

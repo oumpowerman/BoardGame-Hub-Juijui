@@ -8,14 +8,11 @@ import {
   Gavel,
   RotateCcw,
   Skull,
-  Sparkles,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
-import {
-  DYING_MESSAGE_ROLES,
-  getDyingMessageCardById,
-} from '../../data/dyingMessageCards';
+import { DYING_MESSAGE_ROLES } from '../../data/dyingMessageCards';
 import { DyingMessageMinimalPhonePad } from './DyingMessageMinimalPhonePad';
+import { DyingMessageMobileEvidenceSection } from './DyingMessageMobileEvidenceSection';
 import { tableAudio } from '../../utils/tableAudio';
 import {
   CompactVerdictHeader,
@@ -550,7 +547,7 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
   }
 
   // =========================================================================
-  // STANDALONE PHONE FALLBACK (When player toggles to see full evidence on phone)
+  // STANDALONE PHONE FALLBACK (When player views full evidence file on phone)
   // =========================================================================
   const evidenceRounds = room.dmEvidenceRounds || [];
   const isGameOver = room.status === 'dm_game_over';
@@ -576,7 +573,8 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
           <div className="px-3 py-1.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-950 font-mono text-sm font-black tabular-nums flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-rose-600" />
             <span>
-              {Math.floor(debateSecondsLeft / 60)}:{debateSecondsLeft % 60 < 10 ? '0' : ''}
+              {Math.floor(debateSecondsLeft / 60)}:
+              {debateSecondsLeft % 60 < 10 ? '0' : ''}
               {debateSecondsLeft % 60}
             </span>
           </div>
@@ -594,26 +592,50 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setCardOnlyMode(true)} className="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setCardOnlyMode(true)}
+            className="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer"
+          >
             🃏 โหมดเฉพาะไพ่คู่จอ iPad
           </button>
           {canUseDoctorSkill && (
-            <button type="button" disabled={isLoading} onClick={onUseDoctorSkill} className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={onUseDoctorSkill}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
               <FlaskConical className="w-3.5 h-3.5" /> ตัดการ์ดปลอม 1 ใบ
             </button>
           )}
           {myPlayer?.isHost && isDayDiscussion && (
-            <button type="button" disabled={isLoading} onClick={onStartVoting} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={onStartVoting}
+              className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
               <Gavel className="w-3.5 h-3.5" /> เริ่มโหวต
             </button>
           )}
           {myPlayer?.isHost && isRoundVerdict && (
-            <button type="button" disabled={isLoading} onClick={onContinueNextNight} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={onContinueNextNight}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
               <span>คืนถัดไป</span> <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
           {myPlayer?.isHost && isGameOver && (
-            <button type="button" disabled={isLoading} onClick={onPlayAgain} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={onPlayAgain}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
               <RotateCcw className="w-3.5 h-3.5" /> เล่นอีกครั้ง
             </button>
           )}
@@ -624,9 +646,13 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
       {isGameOver &&
         (() => {
           const civWon = room.winnerTeam === 'dm_civilians';
-          const isMyKillerSide = myPlayer?.role === 'dm_killer' || myPlayer?.role === 'dm_accomplice';
+          const isMyKillerSide =
+            myPlayer?.role === 'dm_killer' ||
+            myPlayer?.role === 'dm_accomplice';
           const myWon = civWon ? !isMyKillerSide : isMyKillerSide;
-          const accomplicePlayer = players.find((p) => p.role === 'dm_accomplice');
+          const accomplicePlayer = players.find(
+            (p) => p.role === 'dm_accomplice'
+          );
 
           return (
             <div className="space-y-3">
@@ -634,29 +660,51 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                 theme={civWon ? 'emerald' : 'rose'}
                 kicker="สรุปผลเบาะแสมรณะ"
                 emoji={civWon ? '🎉' : '🗡️'}
-                title={civWon ? 'ฝ่ายผู้บริสุทธิ์จับฆาตกรสำเร็จ!' : 'ฆาตกรลอยนวลชนะทั้งโต๊ะ!'}
+                title={
+                  civWon
+                    ? 'ฝ่ายผู้บริสุทธิ์จับฆาตกรสำเร็จ!'
+                    : 'ฆาตกรลอยนวลชนะทั้งโต๊ะ!'
+                }
                 personalResult={
                   myPlayer
                     ? {
                         won: myWon,
-                        label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${myRoleInfo.emoji} ${myRoleInfo.nameTh}`,
+                        label: `${myWon ? '🎉 คุณชนะ' : '😅 คุณแพ้'} · ${
+                          myRoleInfo.emoji
+                        } ${myRoleInfo.nameTh}`,
                         pointsText: myWon ? 'ฝ่ายชนะ' : 'ฝ่ายแพ้',
                       }
                     : undefined
                 }
                 facts={[
-                  { label: '🗡️ ฆาตกรตัวจริง', value: room.dmKillerName || killerPlayer?.name || '-' },
-                  { label: '🤝 ผู้สมรู้ร่วมคิด', value: accomplicePlayer?.name || 'ไม่มี' },
+                  {
+                    label: '🗡️ ฆาตกรตัวจริง',
+                    value: room.dmKillerName || killerPlayer?.name || '-',
+                  },
+                  {
+                    label: '🤝 ผู้สมรู้ร่วมคิด',
+                    value: accomplicePlayer?.name || 'ไม่มี',
+                  },
                 ]}
               />
 
-              <DyingMessageMedalAndPenaltyCard room={room} players={players} lightTheme />
+              <DyingMessageMedalAndPenaltyCard
+                room={room}
+                players={players}
+                lightTheme
+              />
 
-              <CompactVerdictRoster title={`เฉลยบทบาททุกคน (${players.length} คน)`}>
+              <CompactVerdictRoster
+                title={`เฉลยบทบาททุกคน (${players.length} คน)`}
+              >
                 {players.map((p) => {
-                  const pRoleKey = (p.role || 'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
-                  const pRole = DYING_MESSAGE_ROLES[pRoleKey] || DYING_MESSAGE_ROLES.dm_civilian;
-                  const pIsEvil = p.role === 'dm_killer' || p.role === 'dm_accomplice';
+                  const pRoleKey = (p.role ||
+                    'dm_civilian') as keyof typeof DYING_MESSAGE_ROLES;
+                  const pRole =
+                    DYING_MESSAGE_ROLES[pRoleKey] ||
+                    DYING_MESSAGE_ROLES.dm_civilian;
+                  const pIsEvil =
+                    p.role === 'dm_killer' || p.role === 'dm_accomplice';
                   const pWon = civWon ? !pIsEvil : pIsEvil;
                   const isAlive = p.dmIsAlive !== false;
 
@@ -664,7 +712,11 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                     <ExpandableVerdictRow
                       key={p.id}
                       isExpanded={expandedPlayerId === p.id}
-                      onToggle={() => setExpandedPlayerId((prev) => (prev === p.id ? null : p.id))}
+                      onToggle={() =>
+                        setExpandedPlayerId((prev) =>
+                          prev === p.id ? null : p.id
+                        )
+                      }
                       name={p.name}
                       isMe={p.id === currentUid}
                       avatarUrl={p.avatarUrl}
@@ -676,7 +728,10 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                       highlightTone={pIsEvil ? 'accused' : pWon ? 'win' : 'none'}
                       details={[
                         { label: 'บทบาท', value: pRole.nameTh },
-                        { label: 'สถานะ', value: isAlive ? 'ยังมีชีวิต' : 'เสียชีวิต' },
+                        {
+                          label: 'สถานะ',
+                          value: isAlive ? 'ยังมีชีวิต' : 'เสียชีวิต',
+                        },
                       ]}
                     />
                   );
@@ -708,9 +763,13 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
           </button>
 
           {isPeekingRole && (
-            <div className={`p-3.5 rounded-2xl border ${myRoleInfo.badgeBg} ${myRoleInfo.badgeBorder} space-y-2 text-center`}>
+            <div
+              className={`p-3.5 rounded-2xl border ${myRoleInfo.badgeBg} ${myRoleInfo.badgeBorder} space-y-2 text-center`}
+            >
               <div className="text-xl">{myRoleInfo.emoji}</div>
-              <div className={`text-xs sm:text-sm font-black ${myRoleInfo.badgeText}`}>
+              <div
+                className={`text-xs sm:text-sm font-black ${myRoleInfo.badgeText}`}
+              >
                 บทบาทของคุณ: {myRoleInfo.nameTh}
               </div>
               <p className="text-xs text-slate-700">{myRoleInfo.shortAbility}</p>
@@ -719,11 +778,21 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
                   🗡️ ฆาตกรตัวจริงคือ: {room.dmKillerName}
                 </div>
               )}
-              {myPlayer?.role === 'dm_detective' && myPlayer.dmInspectedTargetName && (
-                <div className={`p-2 rounded-xl border text-xs font-extrabold ${myPlayer.dmInspectedIsKiller ? 'bg-rose-100 border-rose-300 text-rose-950' : 'bg-emerald-100 border-emerald-300 text-emerald-950'}`}>
-                  🕵️ ผลส่อง {myPlayer.dmInspectedTargetName}: {myPlayer.dmInspectedIsKiller ? 'ใช่ฆาตกรตัวจริง!' : 'ไม่ใช่ฆาตกรลงมือ'}
-                </div>
-              )}
+              {myPlayer?.role === 'dm_detective' &&
+                myPlayer.dmInspectedTargetName && (
+                  <div
+                    className={`p-2 rounded-xl border text-xs font-extrabold ${
+                      myPlayer.dmInspectedIsKiller
+                        ? 'bg-rose-100 border-rose-300 text-rose-950'
+                        : 'bg-emerald-100 border-emerald-300 text-emerald-950'
+                    }`}
+                  >
+                    🕵️ ผลส่อง {myPlayer.dmInspectedTargetName}:{' '}
+                    {myPlayer.dmInspectedIsKiller
+                      ? 'ใช่ฆาตกรตัวจริง!'
+                      : 'ไม่ใช่ฆาตกรลงมือ'}
+                  </div>
+                )}
             </div>
           )}
         </div>
@@ -742,48 +811,12 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
         </div>
       )}
 
-      {/* Evidence Cards */}
-      {evidenceRounds.map((evRound) => (
-        <div key={evRound.roundNumber} className="p-4 rounded-3xl bg-white border border-amber-200 space-y-3 shadow-xs">
-          <div className="text-xs font-extrabold text-purple-900">
-            👻 เบาะแสมรณะคืนที่ {evRound.roundNumber} จากผู้ตาย: {evRound.victimName}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {evRound.cardIds.map((cardId) => {
-              const card = getDyingMessageCardById(cardId);
-              if (!card) return null;
-              const isEliminated = evRound.eliminatedFakeCardId === cardId;
-              const isRealRevealed = isGameOver && evRound.realCardId === cardId;
-              return (
-                <div
-                  key={cardId}
-                  className={`p-4 rounded-2xl border-2 ${
-                    isEliminated
-                      ? 'bg-slate-100 border-slate-300 opacity-55'
-                      : isRealRevealed
-                      ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-300'
-                      : `${card.pastelBg} ${card.pastelBorder}`
-                  }`}
-                >
-                  <div className="text-3xl mb-1">{card.emoji}</div>
-                  <div className={`text-sm font-black ${isEliminated ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
-                    {card.titleTh}
-                  </div>
-                  <div className="text-xs text-slate-600">{card.subtitleTh}</div>
-                  {isEliminated && (
-                    <div className="mt-2 text-[11px] font-extrabold text-rose-700">✗ หมอชันสูตรตัดหลักฐานเท็จใบนี้แล้ว</div>
-                  )}
-                  {isRealRevealed && (
-                    <div className="mt-2 text-[11px] font-extrabold text-amber-800 flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5" /> เบาะแสจริงของผู้ตาย!
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ))}
+      {/* Interactive 3D Evidence Cards Section on Mobile */}
+      <DyingMessageMobileEvidenceSection
+        room={room}
+        evidenceRounds={evidenceRounds}
+        isGameOver={isGameOver}
+      />
 
       {!isGameOver && <DyingMessageDetectiveActingBox compact lightTheme />}
 

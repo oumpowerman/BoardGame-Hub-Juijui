@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   DyingMessageEvidenceRound,
   FirestorePlayer,
@@ -10,15 +11,18 @@ import {
   createBoardgameRenderer,
   dampAlpha,
   disposeObjectTree,
-} from '../../cheesethief/three3d/cheeseThiefModels';
+} from '../../../utils/three3d/rendererCore';
 import {
   EvidenceCard3DHandle,
   create3DEvidenceCardAssembly,
   createDetectiveNoirTableStage,
-  createProcedural3DCrowbar,
-  createProcedural3DNecklace,
-  createProcedural3DShirt,
 } from './dyingMessage3DModels';
+import { ShowcasePropId } from './dyingMessageShowcaseProps';
+import {
+  attachShowcaseInteractive,
+  createLobbyShowcaseCenterpiece,
+} from './models/dyingMessageShowcaseStage';
+import { useDyingMessageOrbitGestures } from './useDyingMessageOrbitGestures';
 
 export interface DyingMessageIpad3DArenaProps {
   room: FirestoreRoom;
@@ -27,8 +31,14 @@ export interface DyingMessageIpad3DArenaProps {
   cardTags: Record<string, 'likely_real' | 'likely_fake' | null>;
   isGameOver: boolean;
   isPaused?: boolean;
+  focusedCardId?: string | null;
   onInspectCard: (cardId: string, roundNumber: number) => void;
+  onInspectShowcaseProp?: (showcaseId: ShowcasePropId) => void;
   onWebGLError?: () => void;
+}
+
+interface CardHandleWithBaseScale extends EvidenceCard3DHandle {
+  baseScale: number;
 }
 
 export const DyingMessageIpad3DArena: React.FC<
@@ -40,16 +50,24 @@ export const DyingMessageIpad3DArena: React.FC<
   cardTags,
   isGameOver,
   isPaused = false,
+  focusedCardId = null,
   onInspectCard,
+  onInspectShowcaseProp,
   onWebGLError,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bundleRef = useRef<ReturnType<typeof createBoardgameRenderer> | null>(null);
-  const dragXRef = useRef<number | null>(null);
-  const dragMovedRef = useRef<boolean>(false);
 
-  const callbacksRef = useRef({ onInspectCard, onWebGLError });
-  callbacksRef.current = { onInspectCard, onWebGLError };
+  const callbacksRef = useRef({
+    onInspectCard,
+    onInspectShowcaseProp,
+    onWebGLError,
+  });
+  callbacksRef.current = {
+    onInspectCard,
+    onInspectShowcaseProp,
+    onWebGLError,
+  };
 
   const liveDataRef = useRef({
     players,
@@ -68,14 +86,15 @@ export const DyingMessageIpad3DArena: React.FC<
 
   const liveRef = useRef({
     status: room.status,
-    orbitDragYaw: 0,
     isGameOver,
+    focusedCardId: focusedCardId ?? null,
   });
 
   useEffect(() => {
     liveRef.current.status = room.status;
     liveRef.current.isGameOver = isGameOver;
-  }, [room.status, isGameOver]);
+    liveRef.current.focusedCardId = focusedCardId ?? null;
+  }, [room.status, isGameOver, focusedCardId]);
 
   useEffect(() => {
     bundleRef.current?.setPaused(isPaused);
@@ -89,7 +108,6 @@ export const DyingMessageIpad3DArena: React.FC<
     [players]
   );
 
-  // Serialize displayed cards + tags so we rebuild the 3D cards on the table whenever round/tags change
   const cardsRenderKey = useMemo(() => {
     const roundPart = displayedEvidenceRounds
       .map(
@@ -106,15 +124,78 @@ export const DyingMessageIpad3DArena: React.FC<
     return `${roundPart}__${tagsPart}__${room.status}__${isGameOver ? 1 : 0}`;
   }, [displayedEvidenceRounds, cardTags, isGameOver, room.status]);
 
-  // Keep references to the scene and active 3D card handles so we can update cards without tearing down the WebGL context
   const sceneContextRef = useRef<{
     scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
     cardsGroup: THREE.Group;
     centerpieceGroup: THREE.Group;
+    deskShowcaseTargets: THREE.Object3D[];
     suspectRingGroup: THREE.Group;
-    activeCardHandles: EvidenceCard3DHandle[];
+    activeCardHandles: CardHandleWithBaseScale[];
+    raycaster: THREE.Raycaster;
+    pointerNdc: THREE.Vector2;
   } | null>(null);
+
+  const performTapRaycast = useCallback((clientX: number, clientY: number) => {
+    const ctx = sceneContextRef.current;
+    if (!ctx) return;
+
+    const rect = ctx.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    ctx.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ctx.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    ctx.raycaster.setFromCamera(ctx.pointerNdc, ctx.camera);
+
+    // 1. Check 3D Evidence Cards first during active deduction phases
+    if (ctx.activeCardHandles.length > 0) {
+      const cardHits = ctx.raycaster.intersectObjects(ctx.cardsGroup.children, true);
+      for (const hit of cardHits) {
+        let curr: THREE.Object3D | null = hit.object;
+        while (curr) {
+          if (
+            curr.userData &&
+            curr.userData.interactiveType === 'dm_evidence_card' &&
+            curr.userData.cardId
+          ) {
+            callbacksRef.current.onInspectCard(
+              String(curr.userData.cardId),
+              Number(curr.userData.roundNumber || 1)
+            );
+            return;
+          }
+          curr = curr.parent;
+        }
+      }
+    }
+
+    // 2. Check Showcase Props (Lobby/Night centerpiece + perimeter desk Crowbar & Magnifier)
+    const showcaseTargets: THREE.Object3D[] = ctx.centerpieceGroup.visible
+      ? [ctx.centerpieceGroup, ...ctx.deskShowcaseTargets]
+      : ctx.deskShowcaseTargets;
+
+    const propHits = ctx.raycaster.intersectObjects(showcaseTargets, true);
+    for (const hit of propHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        if (
+          curr.userData &&
+          curr.userData.interactiveType === 'dm_showcase_prop' &&
+          curr.userData.showcaseId
+        ) {
+          callbacksRef.current.onInspectShowcaseProp?.(
+            curr.userData.showcaseId as ShowcasePropId
+          );
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+  }, []);
+
+  const { orbitRef, handleZoomBy, handleResetCamera, bindGestures } =
+    useDyingMessageOrbitGestures(performTapRaycast);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -139,87 +220,42 @@ export const DyingMessageIpad3DArena: React.FC<
 
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 60);
     camera.position.set(0, 5.15, 5.45);
-    camera.lookAt(0, 0.15, 0.1);
+    camera.lookAt(0, 0.12, 0.08);
 
-    // 1. 3D Detective Noir Table Stage (Walnut Desk, Brass Lamp, Red Strings, 3D Crowbar, 3D Magnifier)
     const tableStage = createDetectiveNoirTableStage();
+    attachShowcaseInteractive(tableStage.tableCrowbar, 'crowbar', [1.45, 0.72, 0.85], 0.2);
+    attachShowcaseInteractive(tableStage.tableMagnifier, 'magnifier', [1.1, 0.7, 1.1], 0.2);
     scene.add(tableStage.group);
 
-    // 2. Atmospheric Forensic Rim Lights (Amethyst Ghost Light + Police Siren Rim)
     const ghostLight = new THREE.PointLight(0xa855f7, 1.35, 11, 1.6);
     ghostLight.position.set(2.8, 3.2, -1.9);
     scene.add(ghostLight);
 
+    const focusSpot = new THREE.PointLight(0xfbbf24, 0, 5.8, 1.7);
+    focusSpot.position.set(0, 1.85, 0);
+    scene.add(focusSpot);
+
     const cardsGroup = new THREE.Group();
     scene.add(cardsGroup);
 
-    // 3. Crime Scene 3D Showcase Centerpiece (Shown during Lobby / Night Kill / Clue Phase before cards are dealt)
-    const centerpieceGroup = new THREE.Group();
-    const heroCrowbar = createProcedural3DCrowbar(1.45);
-    heroCrowbar.position.set(-1.35, 0.24, 0.15);
-    heroCrowbar.rotation.set(0.25, 0.35, -0.15);
-    centerpieceGroup.add(heroCrowbar);
+    const centerpiece = createLobbyShowcaseCenterpiece();
+    scene.add(centerpiece.group);
 
-    const heroNecklace = createProcedural3DNecklace(0xfbbf24, 0x38bdf8, 1.35);
-    heroNecklace.position.set(0, 0.22, -0.1);
-    centerpieceGroup.add(heroNecklace);
-
-    const heroShirt = createProcedural3DShirt(0x0284c7, 0xf8fafc, 1.25);
-    heroShirt.position.set(1.42, 0.42, 0.1);
-    heroShirt.rotation.y = -0.35;
-    centerpieceGroup.add(heroShirt);
-
-    scene.add(centerpieceGroup);
-
-    // 4. Suspect Perimeter 3D Tokens around the table edge (updated dynamically without WebGL teardown)
     const suspectRingGroup = new THREE.Group();
     scene.add(suspectRingGroup);
 
     sceneContextRef.current = {
       scene,
+      camera,
       renderer,
       cardsGroup,
-      centerpieceGroup,
+      centerpieceGroup: centerpiece.group,
+      deskShowcaseTargets: [tableStage.tableCrowbar, tableStage.tableMagnifier],
       suspectRingGroup,
       activeCardHandles: [],
+      raycaster: new THREE.Raycaster(),
+      pointerNdc: new THREE.Vector2(),
     };
-
-    // Raycaster for tapping on any 3D Evidence Card or its floating 3D Prop (Crowbar, Necklace, Shirt, etc.)
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-
-    const handleCanvasPointerUp = (ev: PointerEvent) => {
-      if (dragMovedRef.current) return;
-      const ctx = sceneContextRef.current;
-      if (!ctx || ctx.activeCardHandles.length === 0) return;
-
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(ctx.cardsGroup.children, true);
-      for (const hit of hits) {
-        let curr: THREE.Object3D | null = hit.object;
-        while (curr) {
-          if (
-            curr.userData &&
-            curr.userData.interactiveType === 'dm_evidence_card' &&
-            curr.userData.cardId
-          ) {
-            callbacksRef.current.onInspectCard(
-              String(curr.userData.cardId),
-              Number(curr.userData.roundNumber || 1)
-            );
-            return;
-          }
-          curr = curr.parent;
-        }
-      }
-    };
-
-    renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -229,6 +265,10 @@ export const DyingMessageIpad3DArena: React.FC<
 
     const detachResize = attachResizeObserver(camera, 320, 240);
 
+    const currentLookAt = new THREE.Vector3(0, 0.12, 0.08);
+    const targetLookAt = new THREE.Vector3(0, 0.12, 0.08);
+    const focusTargetPos = new THREE.Vector3(0, 1.85, 0);
+
     const clock = new THREE.Clock();
     let elapsed = 0;
 
@@ -236,6 +276,7 @@ export const DyingMessageIpad3DArena: React.FC<
       const dt = Math.min(clock.getDelta(), 0.05);
       elapsed += dt;
       const lv = liveRef.current;
+      const orb = orbitRef.current;
       const ctx = sceneContextRef.current;
 
       const isNight =
@@ -243,34 +284,50 @@ export const DyingMessageIpad3DArena: React.FC<
         lv.status === 'dm_victim_clue' ||
         lv.status === 'dm_special_roles';
 
-      // Desk lamp warm flicker & night dimming
       const flicker = Math.sin(elapsed * 8.5) * 0.08;
       tableStage.lampLight.intensity = (isNight ? 1.15 : 2.65) + flicker;
       ghostLight.intensity = isNight
         ? 2.2 + Math.sin(elapsed * 3.5) * 0.45
         : 1.25;
 
-      // Subtle floating & rotation of the 3D crime scene props when in lobby/night
       if (ctx && ctx.centerpieceGroup.visible) {
-        heroCrowbar.rotation.y = 0.35 + Math.sin(elapsed * 1.3) * 0.25;
-        heroCrowbar.position.y = 0.24 + Math.sin(elapsed * 2.1) * 0.05;
-
-        heroNecklace.rotation.y = elapsed * 0.65;
-        heroNecklace.position.y = 0.22 + Math.cos(elapsed * 2.3) * 0.05;
-
-        heroShirt.rotation.y = -0.35 + Math.sin(elapsed * 1.5) * 0.28;
-        heroShirt.position.y = 0.42 + Math.sin(elapsed * 2.0 + 1) * 0.05;
+        centerpiece.updateAnimation(elapsed);
       }
 
-      // Animate every 3D Evidence Card & its floating 3D Prop (Necklace, Crowbar, Shirt, Glasses, etc.)
+      let focusedHandle: CardHandleWithBaseScale | null = null;
+      const cardAnimAlpha = dampAlpha(9.0, dt);
+
       if (ctx) {
         ctx.activeCardHandles.forEach((h, idx) => {
-          // Rotate the 3D object standing on top of the card so everyone around the iPad sees all angles!
-          h.propHolder.rotation.y = elapsed * 0.72 + idx * 0.9;
-          h.propHolder.position.y =
-            0.16 + Math.sin(elapsed * 2.4 + idx * 1.1) * 0.045;
+          const isFocused = Boolean(lv.focusedCardId && h.cardId === lv.focusedCardId);
+          if (isFocused) focusedHandle = h;
 
-          // Bob the ghostly blood finger token above the card corner
+          h.propHolder.rotation.y = elapsed * (isFocused ? 1.15 : 0.72) + idx * 0.9;
+          h.propHolder.position.y =
+            (isFocused ? 0.22 : 0.16) + Math.sin(elapsed * 2.4 + idx * 1.1) * 0.045;
+
+          h.root.position.y = THREE.MathUtils.lerp(
+            h.root.position.y,
+            isFocused ? 0.2 : 0.03,
+            cardAnimAlpha
+          );
+
+          const nextScale = THREE.MathUtils.lerp(
+            h.root.scale.x,
+            h.baseScale * (isFocused ? 1.05 : 1.0),
+            cardAnimAlpha
+          );
+          h.root.scale.setScalar(nextScale);
+
+          const desiredGlow = isFocused
+            ? 1.5 + Math.sin(elapsed * 5.2) * 0.3
+            : 0.75;
+          h.glowRingMat.emissiveIntensity = THREE.MathUtils.lerp(
+            h.glowRingMat.emissiveIntensity,
+            desiredGlow,
+            cardAnimAlpha
+          );
+
           if (h.bloodTokenGroup.visible) {
             h.bloodTokenGroup.position.y =
               0.22 + Math.sin(elapsed * 3.2 + idx) * 0.055;
@@ -279,27 +336,39 @@ export const DyingMessageIpad3DArena: React.FC<
         });
       }
 
-      // Smooth frame-rate-independent orbit camera around the 3D Detective Evidence Table
-      const camYaw = lv.orbitDragYaw + Math.sin(elapsed * 0.16) * 0.08;
-      const camRadius = 5.35;
-      const camHeight = 4.95;
-      const camAlpha = dampAlpha(5.0, dt);
-      camera.position.x = THREE.MathUtils.lerp(
-        camera.position.x,
-        Math.sin(camYaw) * camRadius,
+      const focusAlpha = dampAlpha(6.0, dt);
+      if (focusedHandle) {
+        const fh = focusedHandle as CardHandleWithBaseScale;
+        targetLookAt.set(fh.root.position.x * 0.72, 0.22, fh.root.position.z * 0.72);
+        focusTargetPos.set(fh.root.position.x, 1.85, fh.root.position.z);
+        focusSpot.position.lerp(focusTargetPos, focusAlpha);
+        focusSpot.intensity = THREE.MathUtils.lerp(focusSpot.intensity, 2.2, focusAlpha);
+      } else {
+        targetLookAt.set(0, 0.12, 0.08);
+        focusSpot.intensity = THREE.MathUtils.lerp(focusSpot.intensity, 0, focusAlpha);
+      }
+      currentLookAt.lerp(targetLookAt, focusAlpha);
+
+      const camAlpha = dampAlpha(7.5, dt);
+      orb.currentYaw = THREE.MathUtils.lerp(orb.currentYaw, orb.targetYaw, camAlpha);
+      orb.currentPitch = THREE.MathUtils.lerp(orb.currentPitch, orb.targetPitch, camAlpha);
+      orb.currentDistance = THREE.MathUtils.lerp(
+        orb.currentDistance,
+        orb.targetDistance,
         camAlpha
       );
-      camera.position.y = THREE.MathUtils.lerp(
-        camera.position.y,
-        camHeight,
-        camAlpha
+
+      const idleSway = orb.userInteracted ? 0 : Math.sin(elapsed * 0.16) * 0.07;
+      const effectiveYaw = orb.currentYaw + idleSway;
+      const horizRadius = Math.cos(orb.currentPitch) * orb.currentDistance;
+      const verticalY = Math.max(0.65, Math.sin(orb.currentPitch) * orb.currentDistance);
+
+      camera.position.set(
+        currentLookAt.x + Math.sin(effectiveYaw) * horizRadius,
+        currentLookAt.y + verticalY,
+        currentLookAt.z + Math.cos(effectiveYaw) * horizRadius
       );
-      camera.position.z = THREE.MathUtils.lerp(
-        camera.position.z,
-        Math.cos(camYaw) * camRadius,
-        camAlpha
-      );
-      camera.lookAt(0, 0.12, 0.08);
+      camera.lookAt(currentLookAt);
 
       renderer.render(scene, camera);
       scheduleNextFrame(animate);
@@ -310,25 +379,16 @@ export const DyingMessageIpad3DArena: React.FC<
     return () => {
       detachResize();
       bundleRef.current = null;
-      renderer.domElement.removeEventListener(
-        'pointerup',
-        handleCanvasPointerUp
-      );
-      renderer.domElement.removeEventListener(
-        'webglcontextlost',
-        handleContextLost
-      );
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       if (sceneContextRef.current) {
-        sceneContextRef.current.activeCardHandles.forEach((h) =>
-          h.disposeCard()
-        );
+        sceneContextRef.current.activeCardHandles.forEach((h) => h.disposeCard());
         sceneContextRef.current = null;
       }
       dispose();
     };
-  }, []);
+  }, [orbitRef]);
 
-  // Synchronize Suspect Perimeter 3D Tokens whenever players join/leave or ghost status changes
+  // Synchronize Suspect Perimeter 3D Tokens
   useEffect(() => {
     const ctx = sceneContextRef.current;
     if (!ctx) return;
@@ -362,7 +422,7 @@ export const DyingMessageIpad3DArena: React.FC<
     });
   }, [playersSuspectKey]);
 
-  // Synchronize the 3D Evidence Cards & 3D Object Models on the table whenever evidence rounds or tags change
+  // Synchronize 3D Evidence Cards on the table
   useEffect(() => {
     const ctx = sceneContextRef.current;
     if (!ctx) return;
@@ -374,7 +434,6 @@ export const DyingMessageIpad3DArena: React.FC<
       status: latestStatus,
     } = liveDataRef.current;
 
-    // Dispose previous 3D card handles
     ctx.activeCardHandles.forEach((h) => {
       ctx.cardsGroup.remove(h.root);
       h.disposeCard();
@@ -389,7 +448,6 @@ export const DyingMessageIpad3DArena: React.FC<
         latestStatus === 'dm_game_over');
 
     ctx.centerpieceGroup.visible = !hasEvidenceToDisplay;
-
     if (!hasEvidenceToDisplay) return;
 
     const maxAnisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
@@ -397,75 +455,79 @@ export const DyingMessageIpad3DArena: React.FC<
 
     latestRounds.forEach((evRound, rowIdx) => {
       const zOffset =
-        totalRows === 1
-          ? 0.12
-          : (rowIdx - (totalRows - 1) / 2) * 1.85;
+        totalRows === 1 ? 0.12 : (rowIdx - (totalRows - 1) / 2) * 1.85;
       const cardScale = totalRows > 1 ? 0.78 : 1.0;
 
       evRound.cardIds.forEach((cardId, colIdx) => {
         const card = getDyingMessageCardById(cardId);
         if (!card) return;
 
-        const isEliminatedFake = evRound.eliminatedFakeCardId === cardId;
-        const isRealTruthRevealed =
-          latestGameOver && evRound.realCardId === cardId;
-        const tag = latestTags[cardId] || null;
-
         const handle = create3DEvidenceCardAssembly(card, {
           indexNumber: colIdx + 1,
           roundNumber: evRound.roundNumber,
-          isEliminatedFake,
-          isRealTruthRevealed,
-          tag,
+          isEliminatedFake: evRound.eliminatedFakeCardId === cardId,
+          isRealTruthRevealed: latestGameOver && evRound.realCardId === cardId,
+          tag: latestTags[cardId] || null,
           maxAnisotropy,
         });
 
         const xSpread = totalRows > 1 ? 1.65 : 1.98;
-        const xPos = (colIdx - 1) * xSpread;
-
-        handle.root.position.set(xPos, 0.03, zOffset);
+        handle.root.position.set((colIdx - 1) * xSpread, 0.03, zOffset);
         handle.root.scale.setScalar(cardScale);
-        // Subtle fan tilt so outer cards face the center camera cleanly
         handle.root.rotation.y = (1 - colIdx) * 0.09;
 
         ctx.cardsGroup.add(handle.root);
-        ctx.activeCardHandles.push(handle);
+        ctx.activeCardHandles.push({ ...handle, baseScale: cardScale });
       });
     });
   }, [cardsRenderKey]);
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden rounded-3xl border-2 border-sky-500/35 bg-[#0b0f19] shadow-2xl select-none"
-      onPointerDown={(e) => {
-        dragXRef.current = e.clientX;
-        dragMovedRef.current = false;
-      }}
-      onPointerMove={(e) => {
-        if (dragXRef.current === null) return;
-        const dx = e.clientX - dragXRef.current;
-        if (Math.abs(dx) > 6) {
-          dragMovedRef.current = true;
-        }
-        dragXRef.current = e.clientX;
-        liveRef.current.orbitDragYaw = THREE.MathUtils.clamp(
-          liveRef.current.orbitDragYaw + dx * 0.0045,
-          -0.95,
-          0.95
-        );
-      }}
-      onPointerUp={() => {
-        dragXRef.current = null;
-      }}
-      onPointerCancel={() => {
-        dragXRef.current = null;
-      }}
+      className="relative w-full h-full overflow-hidden rounded-3xl border-2 border-sky-500/35 bg-[#0b0f19] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+      {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* Subtle Corner Helper Pill for 3D Table Gestures */}
-      <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 rounded-xl bg-slate-950/85 border border-sky-400/35 px-3 py-1 text-[11px] font-bold text-sky-200 shadow-lg">
-        🧊 ลากนิ้วหมุนโต๊ะ 3D · แตะที่การ์ดหรือโมเดล 3D บนโต๊ะเพื่อส่องซูม 360°
+      {/* Camera Orbit / Zoom / Reset Toolbar (Solid surface, no backdrop-blur over WebGL) */}
+      <div
+        className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5"
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => handleZoomBy(-0.95)}
+          aria-label="ซูมเข้าโต๊ะ 3D"
+          title="ซูมเข้าโต๊ะ 3D"
+          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleZoomBy(0.95)}
+          aria-label="ซูมออกโต๊ะ 3D"
+          title="ซูมออกโต๊ะ 3D"
+          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleResetCamera}
+          aria-label="รีเซ็ตมุมกล้องโต๊ะ 3D"
+          title="รีเซ็ตมุมกล้อง"
+          className="h-10 sm:h-9 px-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">รีเซ็ตมุมกล้อง</span>
+        </button>
+      </div>
+
+      {/* Subtle Corner Helper for 3D Table Gestures */}
+      <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 rounded-xl bg-slate-950/90 border border-sky-400/35 px-3 py-1 text-[11px] font-bold text-sky-200 shadow-lg">
+        🧊 ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม · แตะโมเดลหรือการ์ด 3D เพื่อเปิดส่อง 360°
       </div>
     </div>
   );

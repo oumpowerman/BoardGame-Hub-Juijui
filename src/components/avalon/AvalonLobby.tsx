@@ -478,7 +478,7 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
         <CompactLobbyFriendPullBar
           friends={friends}
           seatedPlayerIds={players.map((p) => p.id)}
-          maxPlayersReached={players.length >= 10}
+          maxPlayersReached={players.length >= Math.max(2, Number(currentRoom.maxPlayers) || 10)}
           onPullFriend={onPullFriend}
           onOpenFriendModal={onOpenInviteModal}
           accent="emerald"
@@ -499,11 +499,11 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-emerald-600 shrink-0" />
             <h3 className="text-sm font-black text-slate-900 tabular-nums">
-              ผู้เล่นที่โต๊ะ ({players.length}/10)
+              ผู้เล่นที่โต๊ะ ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 10)})
             </h3>
           </div>
 
-          {isHost && onAddBot && players.length < 10 && (
+          {isHost && onAddBot && players.length < Math.max(2, Number(currentRoom.maxPlayers) || 10) && (
             <motion.button
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.95 }}

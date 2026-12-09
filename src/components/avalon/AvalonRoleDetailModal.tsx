@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Eye, Info, Check, X } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import { AVALON_ROLES_META } from '../../data/avalonRules';
 import { AvalonRoleIcon } from './AvalonRoleIcon';
 

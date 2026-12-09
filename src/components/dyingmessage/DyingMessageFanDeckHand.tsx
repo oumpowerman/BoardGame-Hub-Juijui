@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Check,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Search,
   Sparkles,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   DyingMessageEvidenceRound,
@@ -17,7 +18,14 @@ import {
 } from '../../firebase/tableService';
 import { getDyingMessageCardById } from '../../data/dyingMessageCards';
 import { tableAudio } from '../../utils/tableAudio';
+import { BaseModal } from '../ui/BaseModal';
 import { Evidence3DPropTurntable } from './three3d/Evidence3DPropTurntable';
+import { resolveCard3DPropDescriptor } from './three3d/dyingMessage3DModels';
+import {
+  SHOWCASE_PROP_LIST,
+  ShowcasePropId,
+  getShowcasePropById,
+} from './three3d/dyingMessageShowcaseProps';
 
 interface DyingMessageEvidenceFanDeckProps {
   candidateCardIds: string[];
@@ -30,16 +38,54 @@ export const DyingMessageEvidenceFanDeck: React.FC<
   DyingMessageEvidenceFanDeckProps
 > = ({ candidateCardIds, selectedIds, mode, onToggleCard }) => {
   const [layoutMode, setLayoutMode] = useState<'fan' | 'grid'>('fan');
+  const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
+
   const midIndex = (candidateCardIds.length - 1) / 2;
   const isVictimMode = mode === 'victim_real';
 
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handlePointerDownCard = (cardId: string) => {
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = true;
+      tableAudio.playCardFlip();
+      setInspectedCardId(cardId);
+    }, 430);
+  };
+
+  const handleCardTap = (cardId: string) => {
+    clearLongPress();
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
+    tableAudio.playCardFlip();
+    onToggleCard(cardId);
+  };
+
+  const openInspectModal = (cardId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    clearLongPress();
+    tableAudio.playCardFlip();
+    setInspectedCardId(cardId);
+  };
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-black text-slate-800 flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-1.5">
           <span>
             {isVictimMode
-              ? '🩸 พัดไพ่หลักฐาน 6 ใบ (เลือกวางโทเคนนิ้วชี้วิญญาณ 1 ใบ)'
+              ? '🩸 พัดไพ่หลักฐาน 6 ใบ (แตะเลือก 1 ใบ · กดแว่นขยาย/ค้างเพื่อส่อง 3D)'
               : `🎭 พัดไพ่หลักฐานเท็จ 6 ใบ (เลือกสับขาหลอก ${selectedIds.length}/2 ใบ)`}
           </span>
         </div>
@@ -52,7 +98,7 @@ export const DyingMessageEvidenceFanDeck: React.FC<
           className="h-8 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
-          {layoutMode === 'fan' ? 'พัดไพ่' : 'ตาราง'}
+          {layoutMode === 'fan' ? 'สลับมุมมองตารางอ่านเต็ม' : 'สลับมุมมองพัดไพ่'}
         </button>
       </div>
 
@@ -73,14 +119,23 @@ export const DyingMessageEvidenceFanDeck: React.FC<
               const offset = idx - midIndex;
               const fanAngle = offset * 5.2;
               const fanArcY = Math.abs(offset) * 5;
+              const propDesc = resolveCard3DPropDescriptor(card);
 
               return (
-                <motion.button
+                <motion.div
                   key={cId}
-                  type="button"
-                  onClick={() => {
-                    tableAudio.playCardFlip();
-                    onToggleCard(cId);
+                  role="button"
+                  tabIndex={0}
+                  onPointerDown={() => handlePointerDownCard(cId)}
+                  onPointerUp={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onClick={() => handleCardTap(cId)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleCardTap(cId);
+                    }
                   }}
                   initial={{ opacity: 0, y: 24, scale: 0.85 }}
                   animate={{
@@ -101,9 +156,9 @@ export const DyingMessageEvidenceFanDeck: React.FC<
                   }}
                   style={{
                     zIndex: isSelected ? 30 : idx + 1,
-                    marginLeft: idx === 0 ? 0 : '-14px',
+                    marginLeft: idx === 0 ? 0 : '-12px',
                   }}
-                  className={`relative w-28 sm:w-32 aspect-[3/4] rounded-2xl p-2.5 border-2 text-left flex flex-col justify-between select-none cursor-pointer shadow-xl ${
+                  className={`relative w-30 sm:w-34 aspect-[3/4.2] rounded-2xl p-2.5 border-2 text-left flex flex-col justify-between select-none cursor-pointer shadow-xl ${
                     isSelected
                       ? isVictimMode
                         ? 'bg-purple-50 border-purple-400 ring-4 ring-purple-400/50 shadow-[0_0_25px_rgba(168,85,247,0.65)]'
@@ -112,13 +167,26 @@ export const DyingMessageEvidenceFanDeck: React.FC<
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1">
-                    <span className="text-3xl">{card.emoji}</span>
-                    <span className="text-[9px] font-mono font-bold text-slate-500">
-                      {card.categoryLabel}
+                    <span className="text-2xl sm:text-3xl leading-none">
+                      {card.emoji}
                     </span>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => openInspectModal(cId, e)}
+                      aria-label={`ส่องโมเดล 3D ${card.titleTh}`}
+                      title="เปิดส่องโมเดล 3D 360° และอ่านคำใบ้เต็ม"
+                      className="px-1.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-sky-200 text-[9px] font-black inline-flex items-center gap-0.5 shadow cursor-pointer shrink-0"
+                    >
+                      <ZoomIn className="w-2.5 h-2.5 text-sky-300" />
+                      <span>3D</span>
+                    </button>
                   </div>
 
-                  <div className="space-y-0.5">
+                  <div className="space-y-0.5 my-1">
+                    <span className="inline-block px-1.5 py-0.2 rounded bg-black/10 text-slate-700 text-[9px] font-bold truncate max-w-full">
+                      🧊 {propDesc.labelTh}
+                    </span>
                     <div className="text-xs font-black text-slate-900 leading-tight line-clamp-2">
                       {card.titleTh}
                     </div>
@@ -127,23 +195,35 @@ export const DyingMessageEvidenceFanDeck: React.FC<
                     </div>
                   </div>
 
+                  <div className="text-[9px] font-bold text-slate-500 flex items-center justify-between pt-0.5 border-t border-black/10">
+                    <span className="truncate">{card.categoryLabel}</span>
+                    <span className="text-sky-700 font-black shrink-0">
+                      แตะเลือก
+                    </span>
+                  </div>
+
                   {/* Floating Glowing Ghost Pointer / Blood Token or Fake Stamp */}
                   {isSelected && (
                     <motion.div
                       initial={{ scale: 1.6, y: -16, opacity: 0 }}
                       animate={{ scale: 1, y: 0, opacity: 1 }}
-                      className={`absolute -top-3.5 -right-2.5 px-2 py-0.5 rounded-full text-[10px] font-black shadow-lg flex items-center gap-1 ${
+                      className={`absolute -top-3.5 -right-2 px-2 py-0.5 rounded-full text-[10px] font-black shadow-lg flex items-center gap-1 ${
                         isVictimMode
                           ? 'bg-purple-600 text-white border border-purple-200'
                           : 'bg-rose-600 text-white border border-rose-200'
                       }`}
                     >
-                      <span>{isVictimMode ? '🩸👆 ชี้ใบนี้' : `🎭 ปลอม #${pickOrder}`}</span>
+                      <span>
+                        {isVictimMode ? '🩸👆 ชี้ใบนี้' : `🎭 ปลอม #${pickOrder}`}
+                      </span>
                     </motion.div>
                   )}
-                </motion.button>
+                </motion.div>
               );
             })}
+          </div>
+          <div className="mt-2 text-center text-[11px] font-bold text-slate-300">
+            💡 แตะไพ่เพื่อเลือก · แตะปุ่ม <span className="text-sky-300">🔍 3D</span> มุมขวาบนของไพ่ (หรือกดค้าง) เพื่อหมุนดูโมเดล 3D และอ่านคำใบ้เต็ม
           </div>
         </div>
       ) : (
@@ -152,15 +232,20 @@ export const DyingMessageEvidenceFanDeck: React.FC<
             const card = getDyingMessageCardById(cId);
             if (!card) return null;
             const isSelected = selectedIds.includes(cId);
+            const propDesc = resolveCard3DPropDescriptor(card);
             return (
-              <button
+              <div
                 key={cId}
-                type="button"
-                onClick={() => {
-                  tableAudio.playCardFlip();
-                  onToggleCard(cId);
+                role="button"
+                tabIndex={0}
+                onClick={() => handleCardTap(cId)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleCardTap(cId);
+                  }
                 }}
-                className={`p-3.5 rounded-2xl border-2 text-left flex items-start gap-3 cursor-pointer ${
+                className={`p-3.5 rounded-2xl border-2 text-left flex flex-col justify-between gap-2 cursor-pointer transition-all ${
                   isSelected
                     ? isVictimMode
                       ? 'bg-purple-100 border-purple-500 ring-2 ring-purple-300'
@@ -168,25 +253,143 @@ export const DyingMessageEvidenceFanDeck: React.FC<
                     : `${card.pastelBg} ${card.pastelBorder}`
                 }`}
               >
-                <span className="text-2xl shrink-0">{card.emoji}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-black text-slate-900">
-                    {card.titleTh}
+                <div className="flex items-start gap-2.5">
+                  <span className="text-2xl shrink-0">{card.emoji}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-black text-slate-900">
+                        {card.titleTh}
+                      </span>
+                      <span className="px-1.5 py-0.2 rounded bg-slate-900 text-sky-300 text-[9px] font-black">
+                        🧊 {propDesc.labelTh}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-700 font-semibold leading-snug mt-0.5">
+                      {card.subtitleTh}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 leading-snug">
-                    {card.subtitleTh}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => openInspectModal(cId, e)}
+                    className="px-2 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-sky-200 text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <ZoomIn className="w-3 h-3 text-sky-300" />
+                    <span>ส่อง 3D</span>
+                  </button>
                 </div>
-                {isSelected && (
-                  <span className="text-base shrink-0">
-                    {isVictimMode ? '🩸👆' : '🎭'}
-                  </span>
-                )}
-              </button>
+
+                <div className="p-2 rounded-xl bg-white/75 border border-black/5 text-[11px] text-slate-700 leading-relaxed flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-black text-slate-900 mr-1">
+                      คำใบ้เต็ม:
+                    </span>
+                    <span>{card.hintPrompt}</span>
+                  </div>
+                  {isSelected && (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-black shrink-0">
+                      {isVictimMode ? '🩸👆 เลือกแล้ว' : '🎭 เลือกแล้ว'}
+                    </span>
+                  )}
+                </div>
+              </div>
             );
           })}
         </div>
       )}
+
+      {/* Selected Cards Full Detail & 3D Quick-Preview Strip */}
+      {selectedIds.length > 0 && (
+        <div
+          className={`p-3 rounded-2xl border-2 space-y-2 ${
+            isVictimMode
+              ? 'bg-purple-50/90 border-purple-300'
+              : 'bg-rose-50/90 border-rose-300'
+          }`}
+        >
+          <div className="text-[11px] font-black text-slate-800 flex items-center justify-between">
+            <span>
+              {isVictimMode
+                ? '🩸 การ์ดที่คุณกำลังชี้เป็นเบาะแสจริง:'
+                : `🎭 การ์ดหลักฐานเท็จที่คุณเลือก (${selectedIds.length}/2 ใบ):`}
+            </span>
+            <span className="text-[10px] font-bold text-slate-500">
+              ตรวจสอบคำใบ้เต็มก่อนกดยืนยัน
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2">
+            {selectedIds.map((cId, i) => {
+              const card = getDyingMessageCardById(cId);
+              if (!card) return null;
+              const propDesc = resolveCard3DPropDescriptor(card);
+              return (
+                <div
+                  key={cId}
+                  className="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2.5 shadow-2xs"
+                >
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span className="text-2xl shrink-0">{card.emoji}</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-black text-slate-900">
+                          {!isVictimMode && `#${i + 1} `}
+                          {card.titleTh}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded bg-slate-900 text-sky-300 text-[9px] font-black">
+                          🧊 {propDesc.labelTh}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 font-semibold leading-snug">
+                        {card.subtitleTh}
+                      </p>
+                      <p className="text-[10px] text-slate-500 leading-snug mt-0.5">
+                        💡 {card.hintPrompt}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => openInspectModal(cId, e)}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span>ส่อง 3D</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 360° 3D Inspect Modal for Night Fan-Deck Candidate Cards */}
+      <DyingMessageEvidenceInspectModal
+        inspectedCardId={inspectedCardId}
+        inspectedRoundNumber={1}
+        evidenceRounds={[]}
+        customCardIds={candidateCardIds}
+        customContextSubtitle={
+          isVictimMode
+            ? 'พัดไพ่เบาะแสมรณะของผู้ตาย (เลือกได้ 1 ใบ)'
+            : 'พัดไพ่เบาะแสเท็จของฆาตกร (เลือกได้ 2 ใบ)'
+        }
+        selectedCardIds={selectedIds}
+        selectionActionLabel={
+          isVictimMode
+            ? '🩸👆 เลือกวางโทเคนนิ้วชี้บนใบนี้'
+            : '🎭 เลือกใช้เป็นหลักฐานเท็จ'
+        }
+        onToggleSelectCard={(cid) => {
+          tableAudio.playCardFlip();
+          onToggleCard(cid);
+        }}
+        cardTags={{}}
+        isGameOver={false}
+        onClose={() => setInspectedCardId(null)}
+        onSelectCardId={(cid) => setInspectedCardId(cid)}
+        onTagCard={() => {}}
+      />
     </div>
   );
 };
@@ -292,16 +495,23 @@ export const DyingMessageSuspectVoteFanDeck: React.FC<{
 };
 
 /**
- * Magnifying-Glass Evidence Spotlight Modal (Pop-up on iPad Central Board)
+ * Magnifying-Glass Evidence & 3D Showcase Spotlight Modal (Standardized BaseModal on iPad & Mobile)
  */
 export const DyingMessageEvidenceInspectModal: React.FC<{
   inspectedCardId: string | null;
   inspectedRoundNumber: number;
+  inspectedShowcaseId?: ShowcasePropId | null;
   evidenceRounds: DyingMessageEvidenceRound[];
+  customCardIds?: string[];
+  customContextSubtitle?: string;
+  selectedCardIds?: string[];
+  selectionActionLabel?: string;
+  onToggleSelectCard?: (cardId: string) => void;
   cardTags: Record<string, 'likely_real' | 'likely_fake' | null>;
   isGameOver: boolean;
   onClose: () => void;
   onSelectCardId: (cardId: string) => void;
+  onSelectShowcaseId?: (showcaseId: ShowcasePropId) => void;
   onTagCard: (
     cardId: string,
     tag: 'likely_real' | 'likely_fake' | null,
@@ -310,81 +520,241 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
 }> = ({
   inspectedCardId,
   inspectedRoundNumber,
+  inspectedShowcaseId = null,
   evidenceRounds,
+  customCardIds,
+  customContextSubtitle,
+  selectedCardIds,
+  selectionActionLabel,
+  onToggleSelectCard,
   cardTags,
   isGameOver,
   onClose,
   onSelectCardId,
+  onSelectShowcaseId,
   onTagCard,
 }) => {
-  if (!inspectedCardId) return null;
-  const inspectedCard = getDyingMessageCardById(inspectedCardId);
-  if (!inspectedCard) return null;
+  const inspectedCard = inspectedCardId
+    ? getDyingMessageCardById(inspectedCardId)
+    : null;
+  const showcaseEntry = !inspectedCard
+    ? getShowcasePropById(inspectedShowcaseId)
+    : null;
+
+  const isOpen = Boolean(inspectedCard || showcaseEntry);
 
   const currentRoundEvidence = evidenceRounds.find(
     (r) => r.roundNumber === inspectedRoundNumber
   );
-  const currentRoundCardIds = currentRoundEvidence?.cardIds || [];
-  const currentCardIndex = currentRoundCardIds.indexOf(inspectedCardId);
-  const currentTag = cardTags[inspectedCardId];
-  const isInspectedEliminatedFake =
-    currentRoundEvidence?.eliminatedFakeCardId === inspectedCardId;
+  const currentRoundCardIds =
+    customCardIds && customCardIds.length > 0
+      ? customCardIds
+      : currentRoundEvidence?.cardIds || [];
+  const currentCardIndex = inspectedCardId
+    ? currentRoundCardIds.indexOf(inspectedCardId)
+    : -1;
+  const currentTag = inspectedCardId ? cardTags[inspectedCardId] : null;
+  const isInspectedEliminatedFake = Boolean(
+    inspectedCardId &&
+      currentRoundEvidence?.eliminatedFakeCardId === inspectedCardId
+  );
+  const isRealTruthRevealed = Boolean(
+    isGameOver &&
+      inspectedCardId &&
+      currentRoundEvidence?.realCardId === inspectedCardId
+  );
+  const isCardSelectedInDeck = Boolean(
+    inspectedCardId && selectedCardIds?.includes(inspectedCardId)
+  );
 
-  return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={onClose}
-        className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4 sm:p-6 select-none"
-      >
-        <motion.div
-          initial={{ scale: 0.9, y: 20 }}
-          animate={{ scale: 1, y: 0 }}
-          exit={{ scale: 0.9, y: 20 }}
-          onClick={(e) => e.stopPropagation()}
-          className={`max-w-xl w-full rounded-3xl p-6 sm:p-7 border-4 shadow-2xl relative flex flex-col justify-between gap-4 bg-white text-slate-900 ${
-            isInspectedEliminatedFake
-              ? 'border-rose-400'
-              : inspectedCard.pastelBorder
+  const showcaseIndex = showcaseEntry
+    ? SHOWCASE_PROP_LIST.findIndex((item) => item.id === showcaseEntry.id)
+    : -1;
+
+  const modalTitle = inspectedCard
+    ? `${inspectedCard.emoji} ${inspectedCard.titleTh} (${inspectedCard.categoryLabel})`
+    : showcaseEntry
+    ? showcaseEntry.titleTh
+    : '';
+
+  const modalSubtitle = inspectedCard
+    ? customContextSubtitle
+      ? `${customContextSubtitle} · ใบที่ ${currentCardIndex + 1}/${Math.max(
+          currentRoundCardIds.length,
+          1
+        )}`
+      : `แว่นขยายส่องหลักฐาน 3D · คืนที่ ${inspectedRoundNumber} (ชิ้นที่ ${
+          currentCardIndex + 1
+        }/${Math.max(currentRoundCardIds.length, 1)})`
+    : showcaseEntry
+    ? `วัตถุพยานบนโต๊ะ 3D · ชิ้นที่ ${showcaseIndex + 1}/${
+        SHOWCASE_PROP_LIST.length
+      } · ${showcaseEntry.categoryLabel}`
+    : '';
+
+  const modalFooter = inspectedCard ? (
+    <div className="w-full flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={currentCardIndex <= 0}
+          onClick={() => {
+            if (currentCardIndex > 0) {
+              onSelectCardId(currentRoundCardIds[currentCardIndex - 1]);
+              tableAudio.playCardFlip();
+            }
+          }}
+          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          ใบก่อน
+        </button>
+        <button
+          type="button"
+          disabled={currentCardIndex >= currentRoundCardIds.length - 1}
+          onClick={() => {
+            if (currentCardIndex < currentRoundCardIds.length - 1) {
+              onSelectCardId(currentRoundCardIds[currentCardIndex + 1]);
+              tableAudio.playCardFlip();
+            }
+          }}
+          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+        >
+          ใบถัดไป
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {onToggleSelectCard ? (
+        <button
+          type="button"
+          onClick={() => onToggleSelectCard(inspectedCard.id)}
+          className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+            isCardSelectedInDeck
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              : 'bg-purple-600 hover:bg-purple-700 text-white'
           }`}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2.5">
-              <div
-                className={`w-10 h-10 rounded-2xl text-white flex items-center justify-center shadow-xs ${
-                  isInspectedEliminatedFake ? 'bg-rose-600' : 'bg-sky-500'
-                }`}
-              >
-                <Search className="w-5 h-5" />
-              </div>
-              <div>
-                <span
-                  className={`text-xs font-mono font-bold uppercase ${
-                    isInspectedEliminatedFake ? 'text-rose-700' : 'text-sky-700'
-                  }`}
-                >
-                  แว่นขยายส่องหลักฐาน · คืนที่ {inspectedRoundNumber} (ชิ้นที่{' '}
-                  {currentCardIndex + 1}/{currentRoundCardIds.length})
-                </span>
-                <h3 className="text-base sm:text-lg font-black text-slate-900">
-                  หมวดหมู่: {inspectedCard.categoryLabel}
-                </h3>
-              </div>
-            </div>
-
+          <Check className="w-3.5 h-3.5" />
+          <span>
+            {isCardSelectedInDeck
+              ? 'เลือกใบนี้แล้ว (แตะเพื่อยกเลิก)'
+              : selectionActionLabel || 'เลือกการ์ดใบนี้'}
+          </span>
+        </button>
+      ) : (
+        !isInspectedEliminatedFake &&
+        !isGameOver &&
+        evidenceRounds.length > 0 && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+              onClick={(e) => onTagCard(inspectedCard.id, 'likely_real', e)}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-1.5 ${
+                currentTag === 'likely_real'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900'
+              }`}
             >
-              <X className="w-5 h-5" />
+              <Check className="w-3.5 h-3.5" />
+              น่าจะจริง!
+            </button>
+            <button
+              type="button"
+              onClick={(e) => onTagCard(inspectedCard.id, 'likely_fake', e)}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-1.5 ${
+                currentTag === 'likely_fake'
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-rose-100 hover:bg-rose-200 text-rose-900'
+              }`}
+            >
+              <X className="w-3.5 h-3.5" />
+              น่าจะปลอม!
             </button>
           </div>
+        )
+      )}
+    </div>
+  ) : showcaseEntry ? (
+    <div className="w-full flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={showcaseIndex <= 0}
+          onClick={() => {
+            if (showcaseIndex > 0 && onSelectShowcaseId) {
+              onSelectShowcaseId(SHOWCASE_PROP_LIST[showcaseIndex - 1].id);
+              tableAudio.playCardFlip();
+            }
+          }}
+          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          ชิ้นก่อนหน้า
+        </button>
+        <button
+          type="button"
+          disabled={showcaseIndex >= SHOWCASE_PROP_LIST.length - 1}
+          onClick={() => {
+            if (
+              showcaseIndex < SHOWCASE_PROP_LIST.length - 1 &&
+              onSelectShowcaseId
+            ) {
+              onSelectShowcaseId(SHOWCASE_PROP_LIST[showcaseIndex + 1].id);
+              tableAudio.playCardFlip();
+            }
+          }}
+          className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+        >
+          ชิ้นถัดไป
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
 
+      <button
+        type="button"
+        onClick={onClose}
+        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black cursor-pointer"
+      >
+        กลับไปโต๊ะ 3D
+      </button>
+    </div>
+  ) : undefined;
+
+  return (
+    <BaseModal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidth="xl"
+      title={modalTitle}
+      subtitle={modalSubtitle}
+      accentBarClass={
+        isInspectedEliminatedFake
+          ? 'bg-gradient-to-r from-rose-500 via-red-500 to-amber-500'
+          : 'bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-500'
+      }
+      panelBorderClass={
+        isInspectedEliminatedFake
+          ? 'border-rose-400'
+          : inspectedCard?.pastelBorder ||
+            showcaseEntry?.pastelBorder ||
+            'border-sky-300'
+      }
+      headerLeading={
+        <div
+          className={`w-9 h-9 rounded-xl text-white flex items-center justify-center shadow-xs ${
+            isInspectedEliminatedFake ? 'bg-rose-600' : 'bg-sky-500'
+          }`}
+        >
+          <Search className="w-4 h-4" />
+        </div>
+      }
+      footer={modalFooter}
+    >
+      {inspectedCard && (
+        <div className="space-y-3 select-none">
           <div
-            className={`p-4 sm:p-5 rounded-3xl border-2 text-center space-y-3 shadow-inner relative overflow-hidden ${
+            className={`p-3.5 sm:p-4 rounded-2xl border-2 text-center space-y-3 shadow-inner relative overflow-hidden ${
               isInspectedEliminatedFake
                 ? 'bg-slate-100 border-rose-300'
                 : `${inspectedCard.pastelBg} ${inspectedCard.pastelBorder}`
@@ -392,11 +762,11 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
           >
             <Evidence3DPropTurntable card={inspectedCard} showCrimeCrowbarPair />
 
-            <div className="space-y-1 relative z-10 pt-1">
+            <div className="space-y-1.5 relative z-10 pt-0.5">
               <div className="inline-flex items-center gap-2 text-xl font-black text-slate-800">
                 <span>{inspectedCard.emoji}</span>
                 <h4
-                  className={`text-xl sm:text-2xl font-black ${
+                  className={`text-lg sm:text-xl font-black ${
                     isInspectedEliminatedFake || currentTag === 'likely_fake'
                       ? 'text-slate-400 line-through'
                       : inspectedCard.pastelText
@@ -405,18 +775,33 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
                   {inspectedCard.titleTh}
                 </h4>
               </div>
-              <p className="text-sm text-slate-700 font-semibold max-w-md mx-auto leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-800 font-bold max-w-md mx-auto leading-relaxed">
                 {inspectedCard.subtitleTh}
               </p>
+              <div className="mt-1.5 px-3 py-2 rounded-xl bg-white/80 border border-black/10 text-xs text-slate-700 font-semibold max-w-md mx-auto leading-relaxed">
+                <span className="font-black text-slate-900 mr-1">
+                  คำใบ้สืบสวน:
+                </span>
+                <span>{inspectedCard.hintPrompt}</span>
+              </div>
             </div>
           </div>
 
+          {isRealTruthRevealed && (
+            <div className="p-3 rounded-2xl bg-amber-100 border-2 border-amber-400 text-xs text-amber-950 font-black flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                🩸👆 เฉลย: การ์ดใบนี้คือเบาะแสจริงที่วิญญาณผู้ตายชี้ไว้!
+              </span>
+            </div>
+          )}
+
           {isInspectedEliminatedFake ? (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs text-rose-950 font-bold">
+            <div className="p-3 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs text-rose-950 font-bold">
               ✗ หมอชันสูตรยืนยันแล้ว: การ์ดใบนี้คือหลักฐานปลอมที่ฆาตกรใส่ตบตา!
             </div>
           ) : (
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2">
               <Sparkles className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
                 สังเกตว่าใครในวงมีลักษณะตรงกับ &ldquo;{inspectedCard.titleTh}&rdquo;
@@ -424,70 +809,38 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
               </span>
             </div>
           )}
+        </div>
+      )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={currentCardIndex <= 0}
-                onClick={() => {
-                  if (currentCardIndex > 0) {
-                    onSelectCardId(currentRoundCardIds[currentCardIndex - 1]);
-                    tableAudio.playCardFlip();
-                  }
-                }}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                ใบก่อน
-              </button>
-              <button
-                type="button"
-                disabled={currentCardIndex >= currentRoundCardIds.length - 1}
-                onClick={() => {
-                  if (currentCardIndex < currentRoundCardIds.length - 1) {
-                    onSelectCardId(currentRoundCardIds[currentCardIndex + 1]);
-                    tableAudio.playCardFlip();
-                  }
-                }}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30 hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                ใบถัดไป
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+      {showcaseEntry && (
+        <div className="space-y-3 select-none">
+          <div
+            className={`p-3.5 sm:p-4 rounded-2xl border-2 text-center space-y-3 shadow-inner relative overflow-hidden ${showcaseEntry.pastelBg} ${showcaseEntry.pastelBorder}`}
+          >
+            <Evidence3DPropTurntable
+              card={showcaseEntry.virtualCard}
+              showcasePropId={showcaseEntry.id}
+            />
 
-            {!isInspectedEliminatedFake && !isGameOver && (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => onTagCard(inspectedCard.id, 'likely_real', e)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-1.5 ${
-                    currentTag === 'likely_real'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900'
-                  }`}
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  น่าจะจริง!
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => onTagCard(inspectedCard.id, 'likely_fake', e)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer flex items-center gap-1.5 ${
-                    currentTag === 'likely_fake'
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-rose-100 hover:bg-rose-200 text-rose-900'
-                  }`}
-                >
-                  <X className="w-3.5 h-3.5" />
-                  น่าจะปลอม!
-                </button>
+            <div className="space-y-1 relative z-10 pt-0.5">
+              <div className="inline-flex items-center gap-2 text-xl font-black text-slate-800">
+                <span>{showcaseEntry.emoji}</span>
+                <h4 className={`text-lg sm:text-xl font-black ${showcaseEntry.pastelText}`}>
+                  {showcaseEntry.titleTh}
+                </h4>
               </div>
-            )}
+              <p className="text-xs sm:text-sm text-slate-700 font-semibold max-w-md mx-auto leading-relaxed">
+                {showcaseEntry.subtitleTh}
+              </p>
+            </div>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+
+          <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex items-start gap-2 leading-relaxed">
+            <Sparkles className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+            <span>{showcaseEntry.detailTh}</span>
+          </div>
+        </div>
+      )}
+    </BaseModal>
   );
 };

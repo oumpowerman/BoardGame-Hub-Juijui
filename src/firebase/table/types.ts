@@ -540,6 +540,10 @@ export interface FirestoreRoom {
   gameState?: Record<string, unknown>;
   playerCount?: number;
   maxPlayers?: number;
+  gameRuleMaxPlayers?: number;
+  hostTierId?: string;
+  hostTierName?: string;
+  hostTierMaxSeats?: number;
   createdAt: string;
   updatedAt: string;
   expiresAt?: string;

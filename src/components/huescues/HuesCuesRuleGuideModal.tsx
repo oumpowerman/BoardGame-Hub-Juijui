@@ -1,6 +1,6 @@
 import React from 'react';
 import { Palette, Sparkles, Tablet, Target } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 
 export interface HuesCuesRuleGuideModalProps {
   isOpen: boolean;

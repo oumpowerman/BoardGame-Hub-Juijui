@@ -8,7 +8,7 @@ import {
   Loader2,
   Smile,
 } from 'lucide-react';
-import { BaseModal } from '../BaseModal';
+import { BaseModal } from '../ui/BaseModal';
 import {
   AVATAR_PRESETS,
   AvatarPreset,

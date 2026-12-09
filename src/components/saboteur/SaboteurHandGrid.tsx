@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { LayoutGrid, RotateCw, Sparkles, Trash2 } from 'lucide-react';
 import { getSabCardDef } from '../../data/saboteurCards';
@@ -20,6 +20,7 @@ interface SaboteurHandGridProps {
   onToggleRotate?: () => void;
   onToggleDiscardMode: () => void;
   is3DMode?: boolean;
+  onInspectingChange?: (isInspecting: boolean) => void;
 }
 
 export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
@@ -36,6 +37,7 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
   onToggleRotate,
   onToggleDiscardMode,
   is3DMode = true,
+  onInspectingChange,
 }) => {
   const [viewLayout, setViewLayout] = useState<'fan' | 'grid'>('fan');
 
@@ -44,6 +46,10 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
     getCardHoldHandlers,
     consumeLongPressSuppression,
   } = useLongPressInspect();
+
+  useEffect(() => {
+    onInspectingChange?.(Boolean(inspectedCardId));
+  }, [inspectedCardId, onInspectingChange]);
 
   const inspectedIsSelectedPath =
     Boolean(inspectedCardId) &&

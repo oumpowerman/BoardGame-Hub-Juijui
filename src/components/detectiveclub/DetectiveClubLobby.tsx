@@ -114,7 +114,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
       <CompactLobbyFriendPullBar
         friends={friends}
         seatedPlayerIds={players.map((p) => p.id)}
-        maxPlayersReached={players.length >= 8}
+        maxPlayersReached={players.length >= Math.max(2, Number(currentRoom.maxPlayers) || 8)}
         onPullFriend={onInviteFriend}
         onOpenFriendModal={onOpenFriendModal}
         accent="amber"
@@ -229,7 +229,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/8 คน · ขั้นต่ำ 4 คน)
+              ผู้เล่นที่นั่งอยู่ในโต๊ะ ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน · ขั้นต่ำ 4 คน)
             </h3>
             <p className="text-[11px] text-slate-500">
               ทุกคนจะผลัดกันเป็นผู้ตั้งโจทย์ (Active Player)
@@ -237,7 +237,7 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
             </p>
           </div>
 
-          {isHost && players.length < 8 && (
+          {isHost && players.length < Math.max(2, Number(currentRoom.maxPlayers) || 8) && (
             <button
               type="button"
               onClick={onAddBot}
