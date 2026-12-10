@@ -9,6 +9,7 @@ interface RoomQrShareModalProps {
   roomCode: string;
   roomId: string;
   roomName?: string;
+  gameSlug?: string;
 }
 
 export const RoomQrShareModal: React.FC<RoomQrShareModalProps> = ({
@@ -17,6 +18,7 @@ export const RoomQrShareModal: React.FC<RoomQrShareModalProps> = ({
   roomCode,
   roomId,
   roomName,
+  gameSlug,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
@@ -25,7 +27,8 @@ export const RoomQrShareModal: React.FC<RoomQrShareModalProps> = ({
   // Generate join URL using current origin + query params
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-  const joinUrl = `${origin}${pathname}?room=${roomId}&code=${roomCode}`;
+  const gameQuery = gameSlug ? `game=${encodeURIComponent(gameSlug)}&` : '';
+  const joinUrl = `${origin}${pathname}?${gameQuery}room=${encodeURIComponent(roomId)}&code=${encodeURIComponent(roomCode)}`;
 
   useEffect(() => {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -69,8 +72,8 @@ export const RoomQrShareModal: React.FC<RoomQrShareModalProps> = ({
     if (!navigator.share) return;
     try {
       await navigator.share({
-        title: roomName || `เข้าเล่นชีสหนูอยู่ไหน รหัส #${roomCode}`,
-        text: `มาร่วมเล่นเกมชีสหนูอยู่ไหน (Cheese Thief) ด้วยกัน! รหัสห้อง #${roomCode}`,
+        title: roomName || `ชวนเล่นบอร์ดเกม รหัส #${roomCode}`,
+        text: `มาร่วมเล่นบอร์ดเกมที่โต๊ะ [${roomName || roomCode}] ด้วยกัน! รหัสห้อง #${roomCode}`,
         url: joinUrl,
       });
     } catch {

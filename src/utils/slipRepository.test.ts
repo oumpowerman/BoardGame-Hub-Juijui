@@ -1,19 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DuplicateSlipError,
+  checkSlipVerifyRateLimit,
+  claimVerifiedSlipAtomic,
+  doesSlipReceiverMatchShop,
   generateAutoCouponCode,
   getPublicSlipOkAdminView,
   isTransRefAlreadyUsed,
   listVerifiedSlipsPaginated,
   parseSlipDataUrl,
   recordVerifiedSlip,
+  releaseClaimedSlipAtomic,
+  resetSlipRateLimitForTests,
   resetSlipStoreForTests,
   updatePromptPayServerSettings,
   updateSlipOkServerSettings,
   verifySlipImageWithSlipOk,
 } from '../../server/enterprise/slipRepository.ts';
 
-test('SlipRepository masks API keys, persists PromptPay target, and blocks duplicate transRef slips', async () => {
+test('SlipRepository masks API keys, persists PromptPay target, verifies receiver, and blocks duplicate transRef slips', async () => {
   resetSlipStoreForTests();
 
   const pp = await updatePromptPayServerSettings({
@@ -70,6 +76,48 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );
 
+  // Wrong receiver slip must be rejected with code 1014
+  const wrongReceiverFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        success: true,
+        data: {
+          success: true,
+          transRef: 'TXN_WRONG_RECEIVER_99',
+          amount: 399,
+          sendingBank: '004',
+          receivingBank: '014',
+          sender: { displayName: 'คุณ โอม' },
+          receiver: {
+            displayName: 'นาย สมชาย ขายข้าว',
+            proxy: { value: 'xxx-xxx-9999' },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  const wrongReceiverRes = await verifySlipImageWithSlipOk({
+    imageBuffer: parsed.buffer,
+    mimeType: parsed.mimeType,
+    extension: parsed.extension,
+    expectedAmount: 399,
+    fetcher: wrongReceiverFetch,
+  });
+  assert.equal(wrongReceiverRes.ok, false);
+  assert.equal(wrongReceiverRes.errorCode, '1014');
+
+  // Masked PromptPay target last-4 match succeeds even when receiver name differs
+  assert.equal(
+    doesSlipReceiverMatchShop({
+      shopTarget: '0812345678',
+      shopAccountName: 'TabletopNexus Studio',
+      receiverDisplayName: 'MR. T.',
+      receiverProxyValue: 'xxx-xxx-5678',
+    }),
+    true
+  );
+
   const verifyOk = await verifySlipImageWithSlipOk({
     imageBuffer: parsed.buffer,
     mimeType: parsed.mimeType,
@@ -98,6 +146,45 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
 
   assert.equal(await isTransRefAlreadyUsed('txn_2026_0001'), true);
 
+  // Duplicate atomic claim throws DuplicateSlipError
+  await assert.rejects(
+    () =>
+      claimVerifiedSlipAtomic({
+        transRef: 'TXN_2026_0001',
+        tierId: 'ultra',
+        tierName: 'Ultra',
+        expectedAmount: 399,
+        verifiedAmount: 399,
+        sendingBank: '004',
+        receivingBank: '014',
+        senderName: 'คุณ โอม',
+        receiverName: 'TabletopNexus Studio',
+        transDate: '',
+        transTime: '',
+        issuedLicenseCode: 'ULTRA-DUP',
+      }),
+    DuplicateSlipError
+  );
+
+  // Claim + rollback frees transRef for retry
+  const tempClaim = await claimVerifiedSlipAtomic({
+    transRef: 'TXN_ROLLBACK_01',
+    tierId: 'pro',
+    tierName: 'Pro',
+    expectedAmount: 199,
+    verifiedAmount: 199,
+    sendingBank: '004',
+    receivingBank: '014',
+    senderName: 'คุณ เอ',
+    receiverName: 'TabletopNexus Studio',
+    transDate: '',
+    transTime: '',
+    issuedLicenseCode: 'PRO-TEMP',
+  });
+  assert.equal(await isTransRefAlreadyUsed('TXN_ROLLBACK_01'), true);
+  await releaseClaimedSlipAtomic(tempClaim.id);
+  assert.equal(await isTransRefAlreadyUsed('TXN_ROLLBACK_01'), false);
+
   // Replay attempt must fail cleanly
   const replay = await verifySlipImageWithSlipOk({
     imageBuffer: parsed.buffer,
@@ -112,4 +199,25 @@ test('SlipRepository masks API keys, persists PromptPay target, and blocks dupli
   const page1 = await listVerifiedSlipsPaginated({ page: 1, pageSize: 10 });
   assert.equal(page1.totalCount, 1);
   assert.equal(page1.items[0].issuedLicenseCode, code);
+});
+
+test('Slip verify rate limiter enforces 5 attempts per 60s window', () => {
+  resetSlipRateLimitForTests();
+  const baseTime = 1_700_000_000_000;
+  for (let i = 0; i < 5; i++) {
+    const res = checkSlipVerifyRateLimit('ip:203.0.113.10', baseTime + i * 1000);
+    assert.equal(res.allowed, true);
+    assert.equal(res.remaining, 4 - i);
+  }
+  const blocked = checkSlipVerifyRateLimit('ip:203.0.113.10', baseTime + 10_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds >= 49);
+
+  // Different user/IP is unaffected
+  const otherUser = checkSlipVerifyRateLimit('uid:user_42', baseTime + 10_000);
+  assert.equal(otherUser.allowed, true);
+
+  // Window resets after 60s
+  const afterWindow = checkSlipVerifyRateLimit('ip:203.0.113.10', baseTime + 61_000);
+  assert.equal(afterWindow.allowed, true);
 });

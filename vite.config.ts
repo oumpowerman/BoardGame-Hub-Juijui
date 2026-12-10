@@ -94,8 +94,54 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           navigateFallbackDenylist: [/^\/api\//, /^\/version\.json$/],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Precache ONLY the lightweight App Shell + core vendors (icons & manifest
+          // are added automatically via includeAssets / VitePWA manifest injection).
+          // Individual game chunks, Three.js 3D stages, admin screens, and game covers
+          // are cached on-demand via runtimeCaching when the user visits/plays them.
+          globPatterns: [
+            'index.html',
+            'assets/index-*.{js,css}',
+            'assets/rolldown-runtime-*.js',
+            'assets/preload-helper-*.js',
+            'assets/react-vendor-*.js',
+            'assets/motion-vendor-*.js',
+            'assets/icons-vendor-*.js',
+            'assets/supabase-vendor-*.js',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: ({ url }) =>
+                url.pathname.startsWith('/assets/') &&
+                /\.(?:js|css)$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tabletop-game-chunks-v1',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ url }) =>
+                (url.pathname.startsWith('/images/') ||
+                  url.pathname.startsWith('/assets/')) &&
+                /\.(?:webp|png|jpe?g|svg)$/i.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'tabletop-media-webp-v1',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -125,7 +171,7 @@ export default defineConfig(() => {
               },
             },
           ],
-          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024, // 8 MiB to precache bundled applet assets
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         },
         devOptions: {
           enabled: true,
@@ -133,6 +179,33 @@ export default defineConfig(() => {
         },
       }),
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/three/')) return 'three-vendor';
+            if (id.includes('/@supabase/')) return 'supabase-vendor';
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              return 'firebase-legacy-vendor';
+            }
+            if (id.includes('/motion/') || id.includes('/framer-motion/')) {
+              return 'motion-vendor';
+            }
+            if (id.includes('/lucide-react/')) return 'icons-vendor';
+            if (id.includes('/qrcode/')) return 'qrcode-vendor';
+            if (
+              id.includes('/react-dom/') ||
+              id.includes('/react/') ||
+              id.includes('/scheduler/')
+            ) {
+              return 'react-vendor';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve('.'),

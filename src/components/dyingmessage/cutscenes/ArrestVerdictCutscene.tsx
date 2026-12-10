@@ -27,24 +27,24 @@ export const ArrestVerdictCutscene: React.FC<ArrestVerdictCutsceneProps> = ({
       animate={{ scale: 1, opacity: 1 }}
       exit={{ scale: 0.9, opacity: 0 }}
       onClick={(e) => e.stopPropagation()}
-      className="relative w-full max-w-md rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-slate-900 via-[#121826] to-slate-950 p-6 text-center shadow-[0_0_60px_rgba(251,191,36,0.45)] space-y-4"
+      className="relative w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-slate-900 via-[#121826] to-slate-950 p-4 sm:p-6 text-center shadow-[0_0_60px_rgba(251,191,36,0.45)] space-y-2.5 sm:space-y-4"
     >
       <button
         type="button"
         onClick={onDismiss}
-        className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center cursor-pointer"
+        className="absolute top-3 right-3 w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
         aria-label="ปิดคัตซีน"
       >
         <X className="w-4 h-4" />
       </button>
 
-      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black">
-        <Crosshair className="w-3.5 h-3.5" />
-        นักสืบยื่นหมายจับกุมตัว: {arrestedName}
+      <div className="inline-flex max-w-[calc(100%-2.75rem)] items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-black">
+        <Crosshair className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">นักสืบยื่นหมายจับกุมตัว: {arrestedName}</span>
       </div>
 
       {!fileOpened ? (
-        <div className="space-y-3 py-2">
+        <div className="space-y-2 sm:space-y-3 py-1 sm:py-2">
           <div className="text-xs font-bold text-slate-300">
             💓 เคาะโต๊ะจังหวะหัวใจเต้นลุ้นเปิดแฟ้มความจริงพร้อมกัน!
           </div>
@@ -52,7 +52,7 @@ export const ArrestVerdictCutscene: React.FC<ArrestVerdictCutsceneProps> = ({
             key={countdown}
             initial={{ scale: 1.6, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="text-6xl font-black text-amber-400 font-mono tabular-nums drop-shadow-[0_0_24px_rgba(251,191,36,0.75)]"
+            className="text-5xl sm:text-6xl font-black text-amber-400 font-mono tabular-nums drop-shadow-[0_0_24px_rgba(251,191,36,0.75)]"
           >
             {countdown}
           </motion.div>
@@ -65,19 +65,19 @@ export const ArrestVerdictCutscene: React.FC<ArrestVerdictCutsceneProps> = ({
           initial={{ rotateY: 90, opacity: 0 }}
           animate={{ rotateY: 0, opacity: 1 }}
           transition={{ duration: 0.45 }}
-          className={`p-5 rounded-2xl border-2 space-y-2 ${
+          className={`p-3.5 sm:p-5 rounded-2xl border-2 space-y-1.5 sm:space-y-2 ${
             isCivVictory
               ? 'bg-emerald-950/80 border-emerald-400 text-emerald-100'
               : 'bg-rose-950/80 border-rose-400 text-rose-100'
           }`}
         >
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-white/10 flex items-center justify-center">
-            <FolderOpen className="w-7 h-7 text-amber-300" />
+          <div className="w-10 h-10 sm:w-12 sm:h-12 mx-auto rounded-2xl bg-white/10 flex items-center justify-center">
+            <FolderOpen className="w-6 h-6 sm:w-7 sm:h-7 text-amber-300" />
           </div>
-          <div className="text-xs font-mono font-black uppercase tracking-wider text-amber-300">
+          <div className="text-[11px] sm:text-xs font-mono font-black uppercase tracking-wider text-amber-300">
             TOP SECRET CASE FILE · แฟ้มความจริง
           </div>
-          <h3 className="text-xl sm:text-2xl font-black text-white">
+          <h3 className="text-lg sm:text-2xl font-black text-white leading-snug">
             {room.status === 'dm_round_verdict'
               ? `❌ จับผิดคน! ${arrestedName} เป็นผู้บริสุทธิ์!`
               : isCivVictory

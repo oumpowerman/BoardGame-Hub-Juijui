@@ -56,6 +56,7 @@ export interface RoomInviteDoc {
   roomId: string;
   roomCode: string;
   roomName: string;
+  gameId?: string;
   fromUid: string;
   fromName: string;
   toUid: string;
@@ -559,7 +560,7 @@ export async function getFriendsProfiles(
 }
 
 export async function sendRoomInviteToFriend(
-  room: { id: string; roomCode: string; roomName?: string },
+  room: { id: string; roomCode: string; roomName?: string; gameId?: string },
   fromProfile: UserProfile,
   toUid: string
 ): Promise<void> {
@@ -569,7 +570,10 @@ export async function sendRoomInviteToFriend(
     body: JSON.stringify({
       roomId: room.id,
       roomCode: room.roomCode,
-      roomName: room.roomName || `โต๊ะหนูขโมยชีส #${room.roomCode}`,
+      roomName:
+        room.roomName ||
+        `โต๊ะเกมของ ${fromProfile.accountName} #${room.roomCode}`,
+      gameId: room.gameId || undefined,
       fromName: fromProfile.accountName,
       toUid,
     }),

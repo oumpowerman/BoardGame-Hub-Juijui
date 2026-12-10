@@ -1,7 +1,19 @@
 import { getActiveSupabaseSession } from './supabaseBrowserClient';
 
-// Held strictly in JS memory (never localStorage/sessionStorage)
-let inMemoryEnterpriseToken: string | null = null;
+const SESSION_TOKEN_KEY = 'tabletop_enterprise_session_token';
+
+function readInitialSessionToken(): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
+let inMemoryEnterpriseToken: string | null = readInitialSessionToken();
 
 export interface EnterpriseServerStatus {
   databaseMode: 'supabase-postgres' | 'hybrid-local';
@@ -25,6 +37,17 @@ export interface EnterpriseServerStatus {
 
 export function setInMemoryEnterpriseToken(token: string | null): void {
   inMemoryEnterpriseToken = token;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      if (token) {
+        window.sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      } else {
+        window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
 }
 
 export function hasInMemoryEnterpriseToken(): boolean {
@@ -32,7 +55,7 @@ export function hasInMemoryEnterpriseToken(): boolean {
 }
 
 export function clearInMemoryEnterpriseToken(): void {
-  inMemoryEnterpriseToken = null;
+  setInMemoryEnterpriseToken(null);
 }
 
 export async function getEnterpriseAuthHeaders(): Promise<Record<string, string>> {

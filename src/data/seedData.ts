@@ -57,7 +57,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_cheese_thief_1794065328864.jpg',
+    coverImage: '/images/game_cheese_thief_1794065328864.webp',
     shortSummary:
       'ทุกคนได้บทลับเป็น หนูขี้เซา หรือ จอมโจรชีส กลางคืนหลับตาแล้วตื่นเฉพาะชั่วโมงที่เต๋าทอยได้ (1–6 น.) จอมโจรแอบคว้าชีส หนูขี้เซาแอบส่องถ้วยเต๋า พอสว่างมาโหวตหาตัวโจร — เล่น 4–8 คน จบใน 10 นาที ไม่มีใครตกรอบ!',
     rulesOverview: [
@@ -105,7 +105,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_insider_mystery_1794127649826.jpg',
+    coverImage: '/images/game_insider_mystery_1794127649826.webp',
     shortSummary:
       'บอร์ดเกมทายคำศัพท์ผสมจับคนร้ายระดับตำนาน! ช่วยกันถามคำถาม ใช่/ไม่ใช่ กับ Master เพื่อหาคำลับให้ทันเวลา แต่ระวัง... มี "จอมบงการ (Insider)" ที่แอบรู้คำตอบอยู่แล้วกำลังเนียนชี้นำทุกคนอยู่!',
     rulesOverview: [
@@ -148,7 +148,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_undercover_noir_1794146778197.jpg',
+    coverImage: '/images/game_undercover_noir_1794146778197.webp',
     shortSummary:
       'สุดยอดปาร์ตี้เกมบลัฟคำศัพท์! พลเมืองได้คำลับหลัก, สายลับได้คำคู่เหมือนที่ใกล้เคียงกันมาก, และ Mr. White ไม่รู้คำอะไรเลย ผลัดกันบอกคำใบ้รอบโต๊ะ โหวตจับคนน่าสงสัย และชิงไหวชิงพริบเพื่อเอาชีวิตรอด!',
     rulesOverview: [
@@ -191,7 +191,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_detective_club.jpg',
+    coverImage: '/images/game_detective_club.webp',
     shortSummary:
       'ปาร์ตี้บอร์ดเกมสืบสวนภาพวาดเหนือจริงยอดนิยม! ผู้ตั้งโจทย์พิมพ์คำลับลงในสมุดลับดิจิทัล ทุกคนได้คำลับยกเว้น Conspirator ที่ได้สมุดว่างเปล่า วางการ์ดจริง 2 ใบ ถกเถียงหาเหตุผล และชี้ตัวสายลับที่เนียนตาม!',
     rulesOverview: [
@@ -235,7 +235,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_avalon.jpg',
+    coverImage: '/images/game_avalon.webp',
     shortSummary:
       'ดิจิทัล Companion บอร์ดเกมสงครามจิตวิทยาแห่งคาเมล็อต! ช่วยแจกบทบาทลับ (Merlin, Percival, Morgana, Mordred), โหวตจัดทีมทำภารกิจ, โหวตภารกิจลับ, และเฟสสังหาร Merlin โดยไร้ข้อผิดพลาด!',
     rulesOverview: [
@@ -284,7 +284,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_werewolf_village_1794065330493.jpg',
+    coverImage: '/images/game_werewolf_village_1794065330493.webp',
     shortSummary:
       'บอร์ดเกมคืนเดียวจบสุดเร้าใจ ไม่มีการคัดคนออกกลางคัน บทบาทของทุกคนอาจถูกสลับสับเปลี่ยนในตอนกลางคืนโดยที่คุณไม่รู้ตัว!',
     rulesOverview: [
@@ -326,7 +326,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 2,
     onlinePlayersCount: 8,
     forumThreadsCount: 5,
-    coverImage: '/images/game_catan_islands_1794065330615.jpg',
+    coverImage: '/images/game_catan_islands_1794065330615.webp',
     shortSummary:
       'บอร์ดเกมบริหารทรัพยากรและขบวนสำเภาการค้ายุคกรุงศรีอยุธยาบนแผนที่หกเหลี่ยมลุ่มน้ำเจ้าพระยา 19 ช่อง! เก็บเกี่ยวข้าว ไม้สัก ผ้าไหม อิฐมอญ และเครื่องเทศ ขุดคลอง สร้างเรือนแพ อัปเกรดเมืองท่า และใช้การ์ดสารตรา 25 ใบเพื่อพิชิต 10 คะแนนบารมี!',
     rulesOverview: [
@@ -363,7 +363,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_hues_cues_1794295237258.jpg',
+    coverImage: '/images/game_hues_cues_1794295237258.webp',
     shortSummary:
       'วาง iPad เป็นแผ่นกระดานสีกลาง 480 ช่องบนโต๊ะ ผู้ให้คำใบ้บอกคำใบ้สั้น ๆ เพื่อน ๆ ทายสีโดยลากวางตัวหมากชื่อตัวเองลงบนกระดาน ยิ่งใกล้เป้าหมายยิ่งได้คะแนนสูง!',
     rulesOverview: [
@@ -401,7 +401,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_dying_message.jpg',
+    coverImage: '/images/game_dying_message.webp',
     shortSummary:
       'บอร์ดเกมปาร์ตี้สืบสวนและละลายพฤติกรรม! ผู้ตายทิ้งการ์ดเบาะแสจริง 1 ใบที่เชื่อมโยงกับตัวจริงของฆาตกรในวง (เสื้อผ้า ท่าทาง ของใกล้ตัว หรืออวตาร) ส่วนฆาตกรแอบใส่การ์ดปลอม 2 ใบ รองรับโหมดจอ iPad กระดานกลางที่ซ่อนข้อมูลซ้ำบนมือถือเพื่อให้ทุกคนเงยหน้าคุยกันสดๆ!',
     rulesOverview: [
@@ -454,7 +454,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_saboteur_mine_1796388745656.jpg',
+    coverImage: '/images/game_saboteur_mine_1796388745656.webp',
     shortSummary:
       'บอร์ดเกมขุดเหมืองหักเหลี่ยมภาคเสริม Saboteur 2 ครบชุด! แบ่งฝ่ายคนแคระทีมน้ำเงิน vs ทีมเขียว พร้อมบทพิเศษ หัวหน้า (Boss), นักฉวยโอกาส (Profiteer), นักธรณีวิทยาเก็บคริสตัล และผู้ก่อวินาศกรรม รองรับการวาง iPad เป็นแผนที่เหมืองใหญ่กลางโต๊ะ มือถือถือไพ่และกดวางได้ทันที พร้อมโหมดไว 1 รอบ หรือ 3 รอบสะสมทอง!',
     rulesOverview: [
@@ -507,7 +507,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_dead_last_heist_1796404593878.jpg',
+    coverImage: '/images/game_dead_last_heist_1796404593878.webp',
     shortSummary:
       'ปาร์ตี้เกมสมคบคิดหักเหลี่ยมสุดปั่น! ส่งสายตา ขยิบตา ชี้หน้าตกลงกันลับๆ เพื่อโหวตกำจัดเพื่อนทีละคน ใครโหวตเสียงข้างน้อยตกรอบด้วย! ระวังการ์ด AMBUSH สวนกลับ และศึกวัดใจ 2 คนสุดท้าย (Share / Steal / Grab) ชิงแท่งทองคำครบ 25 แต้ม รองรับจอกลาง iPad และบอทซ้อมมือ!',
     rulesOverview: [
@@ -550,7 +550,7 @@ export const BOARD_GAMES: BoardGame[] = [
     activeRoomsCount: 0,
     onlinePlayersCount: 0,
     forumThreadsCount: 0,
-    coverImage: '/images/game_doraemon_party.jpg',
+    coverImage: '/images/game_doraemon_party.webp',
     shortSummary:
       'เกมปาร์ตี้ไพ่โดเรม่อนยอดนิยมของไทย! ใช้เครื่องเดียวเล่นเวียนรอบวง ใส่ชื่อผู้เล่น ปรับลำดับคิว และตั้งคำสั่งของ King แล้วผลัดกันจั่วไพ่ 52 ใบ ลุ้นความหมายของไพ่ A ถึง K พร้อมปักหมุด J, Q, K บนจอแบบเรียลไทม์!',
     rulesOverview: [

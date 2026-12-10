@@ -3,6 +3,7 @@ import {
   getSupabaseBrowserClient,
   loadBrowserSupabaseConfig,
 } from './supabaseBrowserClient';
+import { RoomVersionGuard } from './roomVersionGuard';
 
 export interface EnterpriseWsEvent {
   type: string;
@@ -10,6 +11,13 @@ export interface EnterpriseWsEvent {
   roomId?: string;
   code?: string;
   payload?: unknown;
+}
+
+export interface LocalRoomSnapshotPayload {
+  id: string;
+  version?: number;
+  room: Record<string, unknown>;
+  players: Record<string, Record<string, unknown>>;
 }
 
 type ChannelListener = (event: EnterpriseWsEvent) => void;
@@ -20,10 +28,11 @@ type ChannelListener = (event: EnterpriseWsEvent) => void;
  *   2) Fallback: Local Node WebSocket server (when running locally without Supabase keys).
  *   3) Graceful idle: Quietly stops if neither transport is available (zero console spam).
  */
-class EnterpriseWsClient {
+export class EnterpriseWsClient {
   private ws: WebSocket | null = null;
   private listeners = new Map<string, Set<ChannelListener>>();
   private lastEventByChannel = new Map<string, EnterpriseWsEvent>();
+  private roomVersionGuard = new RoomVersionGuard();
   private supabaseChannels = new Map<string, RealtimeChannel>();
   private supabaseClient: SupabaseClient | null = null;
 
@@ -41,24 +50,53 @@ class EnterpriseWsClient {
     return `${protocol}//${window.location.host}`;
   }
 
+  private extractRoomId(channel: string, event: EnterpriseWsEvent): string | null {
+    if (typeof event.roomId === 'string' && event.roomId.trim()) {
+      return event.roomId.trim();
+    }
+    if (channel.startsWith('room:')) {
+      const id = channel.slice('room:'.length).trim();
+      return id || null;
+    }
+    return null;
+  }
+
   private dispatchChannelEvent(channel: string, event: EnterpriseWsEvent): void {
     if (!event || !event.type || !event.type.startsWith('enterprise:')) {
       return;
     }
     const targetChannel = event.channel || channel;
-    if (
-      event.type === 'enterprise:room_snapshot' ||
+    const subs = this.listeners.get(targetChannel);
+
+    if (event.type === 'enterprise:room_snapshot') {
+      if (!subs || subs.size === 0) return;
+      const roomId = this.extractRoomId(targetChannel, event);
+      if (event.payload === null) {
+        if (roomId) this.roomVersionGuard.resetRoom(roomId);
+        this.lastEventByChannel.delete(targetChannel);
+      } else {
+        const version = (event.payload as { version?: unknown } | undefined)?.version;
+        if (roomId && !this.roomVersionGuard.shouldAcceptSnapshot(roomId, version)) {
+          return;
+        }
+        this.lastEventByChannel.set(targetChannel, event);
+      }
+    } else if (event.type === 'enterprise:room_deleted') {
+      const roomId = this.extractRoomId(targetChannel, event);
+      if (roomId) this.roomVersionGuard.resetRoom(roomId);
+      this.lastEventByChannel.delete(targetChannel);
+      if (!subs || subs.size === 0) return;
+    } else if (
       event.type === 'enterprise:commercial_config' ||
       event.type === 'enterprise:license_updated' ||
       event.type === 'enterprise:lobby_snapshot'
     ) {
       this.lastEventByChannel.set(targetChannel, event);
-    } else if (event.type === 'enterprise:room_deleted') {
-      this.lastEventByChannel.delete(targetChannel);
+      if (!subs || subs.size === 0) return;
+    } else if (!subs || subs.size === 0) {
+      return;
     }
 
-    const subs = this.listeners.get(targetChannel);
-    if (!subs) return;
     subs.forEach((cb) => {
       try {
         cb(event);
@@ -223,6 +261,49 @@ class EnterpriseWsClient {
     return this.transportMode;
   }
 
+  /**
+   * Immediately applies an authoritative room snapshot returned by the server's HTTP API
+   * for the acting client without waiting for the realtime broadcast round-trip.
+   */
+  publishLocalRoomSnapshot(
+    snapshot: LocalRoomSnapshotPayload | null,
+    roomIdOverride?: string
+  ): void {
+    const roomId = (roomIdOverride || snapshot?.id || '').trim();
+    if (!roomId) return;
+    const channel = `room:${roomId}`;
+    this.dispatchChannelEvent(channel, {
+      type: 'enterprise:room_snapshot',
+      channel,
+      roomId,
+      payload: snapshot,
+    });
+  }
+
+  /**
+   * Immediately clears local room and active lobby views on the acting client
+   * when a room is deleted via HTTP.
+   */
+  publishLocalRoomDeleted(roomId: string): void {
+    const cleanId = roomId.trim();
+    if (!cleanId) return;
+    const roomChannel = `room:${cleanId}`;
+    this.dispatchChannelEvent(roomChannel, {
+      type: 'enterprise:room_deleted',
+      channel: roomChannel,
+      roomId: cleanId,
+    });
+    for (const ch of Array.from(this.listeners.keys())) {
+      if (ch === 'lobby:updates' || ch.startsWith('lobby:game:')) {
+        this.dispatchChannelEvent(ch, {
+          type: 'enterprise:lobby_removed',
+          channel: ch,
+          roomId: cleanId,
+        });
+      }
+    }
+  }
+
   subscribe(channel: string, listener: ChannelListener): () => void {
     let set = this.listeners.get(channel);
     const isNewChannel = !set;
@@ -257,6 +338,9 @@ class EnterpriseWsClient {
       if (current.size === 0) {
         this.listeners.delete(channel);
         this.lastEventByChannel.delete(channel);
+        if (channel.startsWith('room:')) {
+          this.roomVersionGuard.resetRoom(channel.slice('room:'.length));
+        }
         if (this.transportMode === 'supabase-realtime') {
           this.detachSupabaseChannel(channel);
         } else if (this.transportMode === 'local-ws') {

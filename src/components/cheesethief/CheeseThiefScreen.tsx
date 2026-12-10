@@ -619,6 +619,7 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
               activeRoom.roomName ||
               `โต๊ะหนูขโมยชีสของ ${currentUser.accountName}`
             }
+            gameSlug="cheese-thief"
           />
         </>
       )}

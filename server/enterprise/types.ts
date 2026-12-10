@@ -125,6 +125,7 @@ export interface EnterpriseRoomInvite {
   roomId: string;
   roomCode: string;
   roomName: string;
+  gameId?: string;
   fromUid: string;
   fromName: string;
   toUid: string;

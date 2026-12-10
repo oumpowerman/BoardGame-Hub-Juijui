@@ -1,23 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
   Box,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Crosshair,
   Crown,
   Dices,
-  Eye,
-  EyeOff,
   Hammer,
   LogOut,
   Maximize2,
   Minimize2,
   RotateCcw,
+  Settings,
   SkipForward,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/table/types';
 import {
@@ -41,10 +44,7 @@ import {
   getValidSetupVillageVertices,
   getValidUpgradeCitadelVertices,
 } from '../../utils/ayutthayaEngine';
-import {
-  useBrowserFullscreen,
-  useIpadViewportContext,
-} from '../common/IpadFullscreenViewport';
+import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
 import {
   AyutthayaBoardInteractionMode,
   AyutthayaHexMapSvg,
@@ -78,6 +78,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   onExitIpadMode,
   onResetToLobby,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [ipadBuildMode, setIpadBuildMode] = useState<
     'none' | 'canal' | 'village' | 'citadel'
   >('none');
@@ -85,18 +86,41 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
   const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
   const [is3DMode, setIs3DMode] = useState<boolean>(true);
+  const [showSettingsMenu, setShowSettingsMenu] = useState<boolean>(false);
+  const [isRosterExpanded, setIsRosterExpanded] = useState<boolean>(false);
   const [cameraViewMode, setCameraViewMode] =
     useState<Ayutthaya3DCameraView>('tilted');
   const [inspectLandmark, setInspectLandmark] =
     useState<Ayutthaya3DShowcaseId | null>(null);
   const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
 
-  const {
-    isBrowserFullscreen,
-    isStandalone,
-    isIOSOrIpadOS,
-    toggleBrowserFullscreen,
-  } = useBrowserFullscreen();
+  const handleEnterUnifiedFullscreen = async () => {
+    setShowSettingsMenu(false);
+    setIsHudCollapsed(true);
+    setImmersiveMode(true);
+    try {
+      if (!document.fullscreenElement) {
+        const el = containerRef.current || document.documentElement;
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        }
+      }
+    } catch {
+      // Optional on iOS Safari; in-app 100% fullscreen still activates
+    }
+  };
+
+  const handleExitUnifiedFullscreen = async () => {
+    setIsHudCollapsed(false);
+    setImmersiveMode(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore if not in native browser fullscreen
+    }
+  };
 
   const gameState = getAyutthayaStateFromRoom(room);
   const activePlayerId = gameState.activePlayerId;
@@ -147,8 +171,11 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   }, [gameState.subPhase, gameState.freeCanalsRemaining, ipadBuildMode]);
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#071120] text-[#F5EFE0]">
-      {/* 1. Translucent Minimal Floating Top HUD (Collapsible for 100% Zero-Clutter Board) */}
+    <div
+      ref={containerRef}
+      className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#071120] text-[#F5EFE0]"
+    >
+      {/* 1. Single-Row Conflict-Free Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5">
         <AnimatePresence mode="wait">
           {!effectiveHudCollapsed ? (
@@ -158,17 +185,17 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -24, opacity: 0 }}
               transition={{ duration: 0.22 }}
-              className={`pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/40 px-3.5 py-2 shadow-2xl ${
-                is3DMode ? 'bg-[#071120]/95' : 'bg-[#071120]/82 backdrop-blur-md'
+              className={`pointer-events-auto mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/40 px-3.5 py-2 shadow-2xl ${
+                is3DMode ? 'bg-[#071120]/95' : 'bg-[#071120]/84 backdrop-blur-md'
               }`}
             >
-              {/* Left: Room Code, Turn & Active Merchant, Last Dice */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">
+              {/* Left: Room Code, Turn & Active Merchant, Last Dice & Collapsible Circular Avatars */}
+              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                <span className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300 tabular-nums">
                   #{room.roomCode}
                 </span>
 
-                <div className="text-xs font-black text-white sm:text-sm">
+                <div className="shrink-0 text-xs font-black text-white sm:text-sm">
                   {gameState.subPhase === 'finished' ? (
                     <span className="inline-flex items-center gap-1 text-emerald-300">
                       <Crown className="h-3.5 w-3.5" />
@@ -185,59 +212,71 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 </div>
 
                 {gameState.lastDice && (
-                  <span className="rounded-lg border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 font-mono text-xs font-black text-amber-300">
+                  <span className="shrink-0 rounded-lg border border-amber-400/60 bg-slate-950/90 px-2 py-0.5 font-mono text-xs font-black text-amber-300 tabular-nums">
                     🎲 {gameState.lastDice[0]}+{gameState.lastDice[1]}=
                     {gameState.lastDice[0] + gameState.lastDice[1]}
                   </span>
                 )}
-              </div>
 
-              {/* Center: Compact 4-Merchant Prestige Pills (Essential Data Only) */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {gameState.turnOrderIds.map((pid) => {
-                  const m = gameState.merchants[pid];
-                  if (!m) return null;
-                  const color =
-                    AYUTTHAYA_MERCHANT_COLORS[
-                      m.colorIndex % AYUTTHAYA_MERCHANT_COLORS.length
-                    ];
-                  const isTurn = gameState.activePlayerId === pid;
-                  const hasLongest = gameState.longestCanalOwnerId === pid;
-                  const hasLargest = gameState.largestPatrolOwnerId === pid;
+                {/* Default-Collapsed Circular Merchant Avatars */}
+                <div className="hidden md:flex items-center gap-1.5 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsRosterExpanded((v) => !v)}
+                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-slate-900/90 px-2.5 text-[11px] font-black text-amber-200 hover:bg-slate-800"
+                  >
+                    <Users className="h-3 w-3 text-amber-300" />
+                    <span>เจ้าสัว ({gameState.turnOrderIds.length})</span>
+                    {isRosterExpanded ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
 
-                  return (
-                    <div
-                      key={`hud_pill_${pid}`}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs ${
-                        isTurn
-                          ? 'border-amber-400 bg-amber-500/20 font-black text-white ring-1 ring-amber-400/50'
-                          : 'border-slate-700/80 bg-slate-900/75 font-semibold text-slate-200'
-                      }`}
-                    >
-                      <span
-                        className={`h-2.5 w-2.5 rounded-full ${color.dotClass}`}
-                      />
-                      <span className="max-w-[82px] truncate">
-                        {m.playerName}
-                      </span>
-                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-black text-amber-300">
-                        ★
-                        {gameState.subPhase === 'finished'
+                  {isRosterExpanded &&
+                    gameState.turnOrderIds.map((pid) => {
+                      const m = gameState.merchants[pid];
+                      if (!m) return null;
+                      const color =
+                        AYUTTHAYA_MERCHANT_COLORS[
+                          m.colorIndex % AYUTTHAYA_MERCHANT_COLORS.length
+                        ];
+                      const isTurn = gameState.activePlayerId === pid;
+                      const prestige =
+                        gameState.subPhase === 'finished'
                           ? m.totalPrestige
-                          : m.publicPrestige}
-                      </span>
-                      <span className="text-[10px] text-slate-300">
-                        🃏{getTotalResourceCount(m.resources)}
-                      </span>
-                      {hasLongest && <span title="สายน้ำยาวสุด (+2)">🛶</span>}
-                      {hasLargest && <span title="แม่ทัพเรือ (+2)">⛵</span>}
-                    </div>
-                  );
-                })}
+                          : m.publicPrestige;
+
+                      return (
+                        <div
+                          key={`hud_avatar_${pid}`}
+                          title={`${m.playerName} (★${prestige} · ไพ่ ${getTotalResourceCount(
+                            m.resources
+                          )} ใบ)`}
+                          className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-black ${
+                            isTurn
+                              ? 'border-amber-300 bg-amber-400 text-slate-950 ring-2 ring-amber-400/60'
+                              : 'border-slate-700 bg-slate-900 text-amber-100'
+                          }`}
+                        >
+                          <span>
+                            {m.playerName.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span
+                            className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border border-slate-950 ${color.dotClass}`}
+                          />
+                          <span className="absolute -top-1.5 -right-1.5 rounded-full bg-amber-400 px-1 font-mono text-[8px] font-black text-slate-950 tabular-nums">
+                            {prestige}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
 
-              {/* Right: Quick Active Actions + Minimal System Icons */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              {/* Right: Turn Action CTAs + Unified Settings Popover + Single Unified Fullscreen Button */}
+              <div className="flex shrink-0 items-center gap-1.5">
                 {gameState.subPhase === 'roll_phase' && activeMerchant && (
                   <button
                     type="button"
@@ -248,7 +287,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                         activePlayerId
                       )
                     }
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 shadow"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 shadow"
                   >
                     <Dices className="h-3.5 w-3.5" />
                     <span>ทอยเต๋า</span>
@@ -273,7 +312,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                           m === 'canal' ? 'none' : 'canal'
                         )
                       }
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold disabled:opacity-30 ${
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2 text-xs font-extrabold disabled:opacity-30 ${
                         ipadBuildMode === 'canal'
                           ? 'border-amber-300 bg-amber-400 text-slate-950'
                           : 'border-amber-500/40 bg-slate-900 text-amber-100'
@@ -295,7 +334,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                           m === 'village' ? 'none' : 'village'
                         )
                       }
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold disabled:opacity-30 ${
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2 text-xs font-extrabold disabled:opacity-30 ${
                         ipadBuildMode === 'village'
                           ? 'border-amber-300 bg-amber-400 text-slate-950'
                           : 'border-amber-500/40 bg-slate-900 text-amber-100'
@@ -318,7 +357,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                           m === 'citadel' ? 'none' : 'citadel'
                         )
                       }
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold disabled:opacity-30 ${
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2 text-xs font-extrabold disabled:opacity-30 ${
                         ipadBuildMode === 'citadel'
                           ? 'border-amber-300 bg-amber-400 text-slate-950'
                           : 'border-amber-500/40 bg-slate-900 text-amber-100'
@@ -338,7 +377,7 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                           activePlayerId
                         );
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-emerald-500 px-2.5 text-xs font-black text-slate-950"
                     >
                       <SkipForward className="h-3 w-3" />
                       <span>จบเทิร์น</span>
@@ -350,114 +389,163 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={onResetToLobby}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-xs font-black text-slate-950"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 text-xs font-black text-slate-950"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>รอบใหม่</span>
                   </button>
                 )}
 
-                {/* 3D / 2D Toggle, Camera Preset, 360° Inspector */}
-                <button
-                  type="button"
-                  onClick={() => setIs3DMode((v) => !v)}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition ${
-                    is3DMode
-                      ? 'border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                      : 'border-slate-700 bg-slate-900/90 text-slate-300 hover:bg-slate-800'
-                  }`}
-                  title="สลับมุมมองเกาะเมืองอยุธยา 3D / 2D"
-                >
-                  <Box className="h-3.5 w-3.5 text-amber-300" />
-                  <span>{is3DMode ? '3D' : '2D'}</span>
-                </button>
-                {is3DMode && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCameraViewMode((v) =>
-                          v === 'tilted' ? 'high' : 'tilted'
-                        )
-                      }
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-slate-800"
-                      title="สลับมุมกล้อง มุมสูง / มุมเอียง 3D"
-                    >
-                      <Compass className="h-3.5 w-3.5 text-amber-300" />
-                      <span className="hidden md:inline">
-                        {cameraViewMode === 'tilted' ? 'มุมเอียง 3D' : 'มุมสูง'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInspectLandmark('citadel')}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-900/95 px-2.5 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-slate-800"
-                      title="ส่องโมเดล 3D รอบเกาะเมืองอยุธยา 360 องศา"
-                    >
-                      <span>ส่อง 3D</span>
-                    </button>
-                  </>
-                )}
-
-                {/* Audio, Guide, Fullscreen, Hide HUD, Exit */}
-                <button
-                  type="button"
-                  onClick={onReplayGm}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 p-1.5 text-amber-300 hover:bg-slate-800"
-                  title="ทวนเสียงพากย์ GM"
-                >
-                  🔊
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 p-1.5 text-slate-200 hover:bg-slate-800"
-                  title="เปิด/ปิดเสียงพากย์"
-                >
-                  {isVoiceEnabled ? (
-                    <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenRuleGuide}
-                  className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900/90 p-1.5 text-slate-200 hover:bg-slate-800"
-                  title="กติกา"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                </button>
-                {!isStandalone && !isIOSOrIpadOS && (
+                {/* Unified Settings Popover */}
+                <div className="relative">
                   <button
                     type="button"
-                    onClick={() => void toggleBrowserFullscreen()}
-                    className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
-                    title="ขยายเต็มจอ 100%"
+                    onClick={() => setShowSettingsMenu((v) => !v)}
+                    aria-label="ตั้งค่ากระดานและเสียง"
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
+                      showSettingsMenu
+                        ? 'border-amber-300 bg-amber-400 text-slate-950 font-black'
+                        : 'border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
+                    }`}
                   >
-                    {isBrowserFullscreen ? (
-                      <Minimize2 className="h-3.5 w-3.5" />
-                    ) : (
-                      <Maximize2 className="h-3.5 w-3.5" />
-                    )}
+                    <Settings className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">ตั้งค่า</span>
                   </button>
-                )}
+
+                  <AnimatePresence>
+                    {showSettingsMenu && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setShowSettingsMenu(false)}
+                        />
+                        <motion.div
+                          key="ayu-settings-popover"
+                          initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                          transition={{ duration: 0.16 }}
+                          className="absolute top-10 right-0 z-40 w-72 space-y-3 rounded-2xl border border-[#D4AF37]/45 bg-[#071120] p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)]"
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span className="text-xs font-black text-amber-300">
+                              ⚙️ ตั้งค่าเกาะเมืองอยุธยา & เสียง
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowSettingsMenu(false)}
+                              aria-label="ปิดเมนูตั้งค่า"
+                              className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {/* 1. 3D vs 2D & Camera Preset */}
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIs3DMode((v) => !v)}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                            >
+                              <Box className="h-3.5 w-3.5 text-amber-300" />
+                              <span>โหมด: {is3DMode ? '3D' : '2D'}</span>
+                            </button>
+
+                            {is3DMode && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCameraViewMode((v) =>
+                                    v === 'tilted' ? 'high' : 'tilted'
+                                  )
+                                }
+                                className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-amber-100 hover:bg-slate-800"
+                              >
+                                <Compass className="h-3.5 w-3.5 text-amber-300" />
+                                <span>
+                                  {cameraViewMode === 'tilted'
+                                    ? 'มุมเอียง 3D'
+                                    : 'มุมสูง'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+
+                          {is3DMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSettingsMenu(false);
+                                setInspectLandmark('citadel');
+                              }}
+                              className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-slate-900 text-xs font-bold text-amber-200 hover:bg-slate-800"
+                            >
+                              <span>🔍 ส่องโมเดล 3D รอบเกาะเมือง 360°</span>
+                            </button>
+                          )}
+
+                          {/* 2. Audio & Rulebook */}
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                            >
+                              {isVoiceEnabled ? (
+                                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                              )}
+                              <span>{isVoiceEnabled ? 'GM เปิด' : 'GM ปิด'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onReplayGm}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-amber-300 hover:bg-slate-800"
+                            >
+                              <span>🔊 ทวนเสียง</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSettingsMenu(false);
+                                onOpenRuleGuide();
+                              }}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:bg-slate-800"
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                              <span>กติกา</span>
+                            </button>
+                          </div>
+
+                          {/* 3. Exit iPad Mode */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowSettingsMenu(false);
+                              onExitIpadMode();
+                            }}
+                            className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/70 text-xs font-black text-rose-200 hover:bg-rose-900"
+                          >
+                            <LogOut className="h-3.5 w-3.5" />
+                            <span>ออกจากโหมดจอ iPad</span>
+                          </button>
+                        </motion.div>
+                      </>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Single Unified Fullscreen Button at Top-Right */}
                 <button
                   type="button"
-                  onClick={() => setIsHudCollapsed(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-700 bg-slate-900/90 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-800"
-                  title="ซ่อนแถบด้านบนเพื่อชมกระดาน 100%"
+                  onClick={() => void handleEnterUnifiedFullscreen()}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                  title="ขยายเต็มจอและซ่อนแถบด้านบน"
                 >
-                  <EyeOff className="h-3.5 w-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">ซ่อน HUD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onExitIpadMode}
-                  className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/70 p-1.5 text-rose-200 hover:bg-rose-900/80"
-                  title="ออกจากโหมดจอ iPad"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>เต็มจอ</span>
                 </button>
               </div>
             </motion.div>
@@ -467,29 +555,22 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
               initial={{ y: -16, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -16, opacity: 0 }}
-              className={`pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-[#D4AF37]/45 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl ${
-                is3DMode ? 'bg-[#071120]/95' : 'bg-[#071120]/85 backdrop-blur-md'
-              }`}
+              className="pointer-events-auto ml-auto flex w-fit items-center gap-2"
             >
-              <span>
-                เทิร์น {gameState.turnNumber} ·{' '}
-                {activeMerchant?.playerName ?? 'เจ้าสัว'}
-              </span>
-              {gameState.lastDice && (
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-amber-300">
-                  🎲 {gameState.lastDice[0] + gameState.lastDice[1]}
-                </span>
-              )}
               <button
                 type="button"
-                onClick={() => {
-                  setIsHudCollapsed(false);
-                  setImmersiveMode(false);
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-400 px-2 py-0.5 text-[11px] font-black text-slate-950"
+                onClick={() => void handleExitUnifiedFullscreen()}
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4AF37]/55 px-3 text-xs font-black text-amber-200 shadow-2xl tabular-nums ${
+                  is3DMode
+                    ? 'bg-[#071120]/95'
+                    : 'bg-[#071120]/85 backdrop-blur-md'
+                }`}
               >
-                <Eye className="h-3 w-3" />
-                <span>แสดง HUD</span>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>
+                  ออกจากเต็มจอ · เทิร์น {gameState.turnNumber} ·{' '}
+                  {activeMerchant?.playerName ?? 'เจ้าสัว'}
+                </span>
               </button>
             </motion.div>
           )}

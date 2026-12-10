@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -202,11 +203,19 @@ export const DeadLastMobileController: React.FC<
         )}
       </div>
 
-      {/* ========================================================= */}
-      {/* PHASE 1: COLLUSION & FAN-DECK VOTE / AMBUSH               */}
-      {/* ========================================================= */}
-      {room.status === 'dl_collusion' && (
-        <div className="space-y-4">
+      <AnimatePresence mode="wait">
+        {/* ========================================================= */}
+        {/* PHASE 1: COLLUSION & FAN-DECK VOTE / AMBUSH               */}
+        {/* ========================================================= */}
+        {room.status === 'dl_collusion' && (
+          <motion.div
+            key={`dl_mobile_collusion_${room.dlRoundNumber}_${room.dlVoteTurnNumber}`}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.2 }}
+            className="space-y-4"
+          >
           {isTiebreakerRound && (
             <div className="flex items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-2.5 text-xs font-bold text-amber-200">
               <Trophy className="h-4 w-4 shrink-0 text-amber-300" />
@@ -291,14 +300,21 @@ export const DeadLastMobileController: React.FC<
               </span>
             </button>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
 
-      {/* ========================================================= */}
-      {/* PHASE 2: AMBUSH REVENGE SELECTION                         */}
-      {/* ========================================================= */}
-      {room.status === 'dl_ambush_revenge' && (
-        <div className="space-y-4 rounded-3xl border-2 border-rose-500 bg-rose-950/45 p-4 sm:p-5">
+        {/* ========================================================= */}
+        {/* PHASE 2: AMBUSH REVENGE SELECTION                         */}
+        {/* ========================================================= */}
+        {room.status === 'dl_ambush_revenge' && (
+          <motion.div
+            key={`dl_mobile_ambush_${room.dlRoundNumber}_${room.dlVoteTurnNumber}`}
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+            className="space-y-4 rounded-3xl border-2 border-rose-500 bg-rose-950/45 p-4 sm:p-5"
+          >
           <div className="flex items-center gap-2 text-xs font-black text-rose-300">
             <ShieldAlert className="h-5 w-5" />
             <span>AMBUSH COUNTER-STRIKE · สิทธิ์สวนกลับ!</span>
@@ -345,14 +361,21 @@ export const DeadLastMobileController: React.FC<
               รอผู้ซุ่มโจมตีเลือกเหยื่อสวนกลับบนจอกลาง...
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
 
-      {/* ========================================================= */}
-      {/* PHASE 3: VOTE REVEAL SUMMARY                              */}
-      {/* ========================================================= */}
-      {room.status === 'dl_vote_reveal' && lastVote && (
-        <div className="space-y-4">
+        {/* ========================================================= */}
+        {/* PHASE 3: VOTE REVEAL SUMMARY                              */}
+        {/* ========================================================= */}
+        {room.status === 'dl_vote_reveal' && lastVote && (
+          <motion.div
+            key={`dl_mobile_reveal_${room.dlRoundNumber}_${lastVote.turnNumber}`}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.22 }}
+            className="space-y-4"
+          >
           <div className="space-y-3 rounded-3xl border border-amber-500/45 bg-[#16131c] p-4">
             <div className="text-xs font-black text-amber-400">
               ผลเปิดไพ่โหวต เทิร์นที่ {lastVote.turnNumber}
@@ -428,14 +451,21 @@ export const DeadLastMobileController: React.FC<
               รอโฮสต์ ({room.hostName}) กดไปขั้นตอนถัดไป...
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
 
-      {/* ========================================================= */}
-      {/* PHASE 4: FINAL SHOWDOWN 3D FAN-DECK                       */}
-      {/* ========================================================= */}
-      {room.status === 'dl_showdown' && (
-        <div className="space-y-4">
+        {/* ========================================================= */}
+        {/* PHASE 4: FINAL SHOWDOWN 3D FAN-DECK                       */}
+        {/* ========================================================= */}
+        {room.status === 'dl_showdown' && (
+          <motion.div
+            key={`dl_mobile_showdown_${room.dlRoundNumber}`}
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+            className="space-y-4"
+          >
           {!isAlive ? (
             <div className="space-y-2 rounded-3xl border border-amber-500/35 bg-zinc-900/90 p-6 text-center">
               <Swords className="mx-auto h-10 w-10 text-amber-400" />
@@ -495,8 +525,9 @@ export const DeadLastMobileController: React.FC<
               </button>
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -2,9 +2,9 @@ import {
   collection,
   doc,
   getDocs,
-  setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from '../../services/roomPersistenceBridge';
 import { db } from '../config';
 import { FirestorePlayer, FirestoreRoom } from './types';
@@ -12,7 +12,8 @@ import { PlayableGameSlug } from '../../config/gameSlugs';
 import { buildDefaultLobbyWerewolfState } from '../../utils/werewolfEngine';
 import { buildDefaultLobbyAyutthayaState } from '../../utils/ayutthayaEngine';
 
-export const ROOM_INACTIVITY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours from last activity
+export const ROOM_INACTIVITY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours from last activity
+export const EMPTY_ROOM_INACTIVITY_TTL_MS = 15 * 60 * 1000; // 15 minutes for abandoned 0-player rooms
 
 export function buildRoomActivityTimestamps(nowMs: number = Date.now()) {
   const expireMs = nowMs + ROOM_INACTIVITY_TTL_MS;
@@ -168,7 +169,12 @@ export function isRoomExpired(
   room: Partial<FirestoreRoom>,
   nowMs: number = Date.now()
 ): boolean {
-  return nowMs - getRoomLastActivityMs(room) >= ROOM_INACTIVITY_TTL_MS;
+  const inactiveMs = nowMs - getRoomLastActivityMs(room);
+  const playerCount = Number(room.playerCount ?? 1);
+  if (playerCount <= 0 && inactiveMs >= EMPTY_ROOM_INACTIVITY_TTL_MS) {
+    return true;
+  }
+  return inactiveMs >= ROOM_INACTIVITY_TTL_MS;
 }
 
 export const BOT_NAMES = [
@@ -211,21 +217,25 @@ export function isAutoControlledSeat(
 
 /**
  * Ensures a room has at least `minPlayers` (default 4) before dealing cards,
- * automatically adding practice bots if fewer players are seated.
+ * automatically adding practice bots in a single batch commit if fewer players are seated.
  */
 export async function ensureMinimumPlayersWithBots(
   roomId: string,
   minPlayers: number = 4
 ): Promise<Array<FirestorePlayer & { docId: string }>> {
   const playersRef = collection(db, 'rooms', roomId, 'players');
-  let playersSnap = await getDocs(playersRef);
-  let players = playersSnap.docs.map((d) => ({
+  const playersSnap = await getDocs(playersRef);
+  const players = playersSnap.docs.map((d) => ({
     docId: d.id,
     ...(d.data() as FirestorePlayer),
   }));
 
   if (players.length < minPlayers) {
     const needed = minPlayers - players.length;
+    const batch = writeBatch(db);
+    const addedBots: Array<FirestorePlayer & { docId: string }> = [];
+    const nowIso = new Date().toISOString();
+
     for (let k = 0; k < needed; k++) {
       const botId = `bot_${Date.now()}_${k}_${Math.floor(Math.random() * 1000)}`;
       const botName = BOT_NAMES[(players.length + k) % BOT_NAMES.length];
@@ -234,15 +244,13 @@ export async function ensureMinimumPlayersWithBots(
         name: botName,
         isHost: false,
         isReady: true,
-        joinedAt: new Date().toISOString(),
+        joinedAt: nowIso,
       };
-      await setDoc(doc(db, 'rooms', roomId, 'players', botId), botData);
+      batch.set(doc(db, 'rooms', roomId, 'players', botId), botData);
+      addedBots.push({ docId: botId, ...botData });
     }
-    playersSnap = await getDocs(playersRef);
-    players = playersSnap.docs.map((d) => ({
-      docId: d.id,
-      ...(d.data() as FirestorePlayer),
-    }));
+    await batch.commit();
+    return [...players, ...addedBots];
   }
 
   return players;

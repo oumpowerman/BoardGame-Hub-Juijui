@@ -14,7 +14,11 @@ import {
   CreditCard,
   Lock,
 } from 'lucide-react';
-import { UserProfile, registerOrUpdateUserProfile } from '../../firebase/userService';
+import {
+  UserProfile,
+  RoomInviteDoc,
+  registerOrUpdateUserProfile,
+} from '../../firebase/userService';
 import {
   CommercialConfigDoc,
   SeatQuotaEvaluationResult,
@@ -36,6 +40,9 @@ interface SeatQuotaGateScreenProps {
   onUserUpdated: (profile: UserProfile) => void;
   onRecheckQuota: () => Promise<void>;
   onSignOut: () => void;
+  roomInvites?: RoomInviteDoc[];
+  onJoinRoomByCode?: (code: string) => Promise<void> | void;
+  onAcceptRoomInvite?: (invite: RoomInviteDoc) => Promise<void> | void;
 }
 
 export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
@@ -45,6 +52,9 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
   onUserUpdated,
   onRecheckQuota,
   onSignOut,
+  roomInvites = [],
+  onJoinRoomByCode,
+  onAcceptRoomInvite,
 }) => {
   const [licenseInput, setLicenseInput] = useState<string>(
     currentUser.licenseKey || ''
@@ -62,8 +72,32 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
   const [adminPin, setAdminPin] = useState<string>('');
   const [isAdminLoggingIn, setIsAdminLoggingIn] = useState<boolean>(false);
 
+  const [friendRoomCodeInput, setFriendRoomCodeInput] = useState<string>('');
+  const [isJoiningRoom, setIsJoiningRoom] = useState<boolean>(false);
+
   const pricingTiers = parsePricingTiers(config.pricingTiersJson);
   const isBanned = quotaStatus.reason === 'banned';
+
+  const handleJoinFriendRoomSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = friendRoomCodeInput.trim().toUpperCase();
+    if (cleaned.length !== 4 || !onJoinRoomByCode) return;
+    setIsJoiningRoom(true);
+    setFeedbackMsg(null);
+    try {
+      await onJoinRoomByCode(cleaned);
+    } catch (err) {
+      setFeedbackMsg({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'ไม่พบห้องรหัสนี้ กรุณาตรวจสอบรหัส 4 หลักจากโฮสต์อีกครั้ง',
+      });
+    } finally {
+      setIsJoiningRoom(false);
+    }
+  };
 
   const handleRedeemKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -242,6 +276,86 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
 
       {/* Main Content */}
       <main className="max-w-5xl w-full mx-auto my-auto py-6 space-y-6">
+        {/* Host-Entitlement Guest Join Card (For normal users invited by an ULTRA/PRO host) */}
+        {!isBanned && (onJoinRoomByCode || roomInvites.length > 0) && (
+          <div className="rounded-3xl bg-emerald-950/95 border-2 border-emerald-400/80 p-5 sm:p-6 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-400/20 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>เพื่อนที่มีรหัส PRO / ULTRA ชวนคุณเล่นใช่ไหม?</span>
+                </div>
+                <h2 className="text-base sm:text-lg font-black text-white">
+                  เข้าแจมโต๊ะของโฮสต์ด้วยรหัสห้อง 4 หลักได้ทันที (ไม่ต้องมีรหัสแพ็กเกจส่วนตัว)
+                </h2>
+                <p className="text-xs text-emerald-200/90">
+                  ใช้โควตาที่นั่งจากห้องของเพื่อนที่เป็นโฮสต์ (สูงสุด 8–12 คน) กรอกรหัสห้อง 4 หลักหรือกดรับคำเชิญด้านล่างเพื่อเข้าห้องได้เลย
+                </p>
+              </div>
+
+              {onJoinRoomByCode && (
+                <form
+                  onSubmit={(e) => void handleJoinFriendRoomSubmit(e)}
+                  className="flex items-center gap-2 shrink-0"
+                >
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={friendRoomCodeInput}
+                    onChange={(e) =>
+                      setFriendRoomCodeInput(
+                        e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                      )
+                    }
+                    placeholder="รหัส 4 หลัก"
+                    className="w-28 sm:w-32 min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 border border-emerald-400/60 text-center font-mono font-black text-base tracking-widest text-white placeholder:text-slate-400 placeholder:font-sans placeholder:tracking-normal placeholder:text-xs focus:outline-none focus:border-emerald-300"
+                  />
+                  <button
+                    type="submit"
+                    disabled={friendRoomCodeInput.trim().length !== 4 || isJoiningRoom}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 text-emerald-950 font-black text-xs sm:text-sm cursor-pointer shrink-0"
+                  >
+                    {isJoiningRoom ? 'กำลังค้นหา...' : 'เข้าโต๊ะเพื่อน'}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {roomInvites.length > 0 && (
+              <div className="pt-3 border-t border-emerald-400/30 space-y-2">
+                <div className="text-xs font-extrabold text-emerald-300">
+                  คำเชิญเข้าโต๊ะล่าสุดจากเพื่อนของคุณ:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {roomInvites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="p-3 rounded-2xl bg-white/10 border border-emerald-400/40 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">
+                          #{inv.roomCode} · {inv.roomName}
+                        </div>
+                        <div className="text-[11px] text-emerald-200 truncate">
+                          ชวนโดย {inv.fromName}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void onAcceptRoomInvite?.(inv)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-xs font-black cursor-pointer shrink-0"
+                      >
+                        เข้าร่วมโต๊ะ
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Hero Gate Alert Card */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}

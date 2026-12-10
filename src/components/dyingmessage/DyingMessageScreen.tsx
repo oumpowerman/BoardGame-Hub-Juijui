@@ -520,6 +520,7 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
             activeRoom.roomName ||
             `โต๊ะเบาะแสมรณะของ ${currentUser.accountName}`
           }
+          gameSlug="dying-message"
         />
       )}
     </>

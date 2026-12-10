@@ -122,6 +122,18 @@ export class EnterpriseWsHub {
         channel,
         payload: res.items,
       });
+    } else if (channel.startsWith('lobby:game:')) {
+      const gameId = channel.slice('lobby:game:'.length).trim();
+      const res = await listLobbyRoomsPaginated({
+        gameId: gameId || undefined,
+        page: 1,
+        pageSize: 50,
+      });
+      this.sendSafe(ws, {
+        type: 'enterprise:lobby_snapshot',
+        channel,
+        payload: res.items,
+      });
     } else if (channel.startsWith('room:')) {
       const roomId = channel.slice('room:'.length);
       const full = await getRoomFull(roomId);
@@ -151,6 +163,15 @@ export class EnterpriseWsHub {
   }
 
   broadcastLobbyUpsert(header: LobbyRoomHeader): void {
+    const cleanGameId = String(header.gameId || '').trim().toLowerCase();
+    if (cleanGameId) {
+      const gameChannel = `lobby:game:${cleanGameId}`;
+      this.publish(gameChannel, {
+        type: 'enterprise:lobby_upsert',
+        channel: gameChannel,
+        payload: header,
+      });
+    }
     this.publish('lobby:updates', {
       type: 'enterprise:lobby_upsert',
       channel: 'lobby:updates',
@@ -158,7 +179,16 @@ export class EnterpriseWsHub {
     });
   }
 
-  broadcastLobbyRemoved(roomId: string): void {
+  broadcastLobbyRemoved(roomId: string, gameId?: string): void {
+    const cleanGameId = String(gameId || '').trim().toLowerCase();
+    if (cleanGameId) {
+      const gameChannel = `lobby:game:${cleanGameId}`;
+      this.publish(gameChannel, {
+        type: 'enterprise:lobby_removed',
+        channel: gameChannel,
+        roomId,
+      });
+    }
     this.publish('lobby:updates', {
       type: 'enterprise:lobby_removed',
       channel: 'lobby:updates',

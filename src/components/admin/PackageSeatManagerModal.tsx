@@ -45,6 +45,7 @@ interface PackageSeatManagerModalProps {
   onUserUpdated: (profile: UserProfile) => void;
   onOpenAdminDashboard?: () => void;
   lockedGameContext?: LockedGameUpgradeContext | null;
+  onJoinRoomByCode?: (code: string) => Promise<void> | void;
 }
 
 const TIER_CARD_STYLES: Record<CorePackageTierId, string> = {
@@ -73,10 +74,12 @@ export const PackageSeatManagerModal: React.FC<
   onUserUpdated,
   onOpenAdminDashboard,
   lockedGameContext = null,
+  onJoinRoomByCode,
 }) => {
   const [licenseInput, setLicenseInput] = useState<string>(
     currentUser.licenseKey || ''
   );
+  const [friendRoomCodeInput, setFriendRoomCodeInput] = useState<string>('');
   const [isBusy, setIsBusy] = useState<boolean>(false);
   const [showSeatList, setShowSeatList] = useState<boolean>(!lockedGameContext);
   const [statusMsg, setStatusMsg] = useState<{
@@ -87,9 +90,31 @@ export const PackageSeatManagerModal: React.FC<
   useEffect(() => {
     if (!isOpen) return;
     setStatusMsg(null);
+    setFriendRoomCodeInput('');
     setLicenseInput(currentUser.licenseKey || '');
     setShowSeatList(!lockedGameContext);
   }, [isOpen, lockedGameContext, currentUser.licenseKey]);
+
+  const handleJoinFriendRoomSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = friendRoomCodeInput.trim().toUpperCase();
+    if (cleaned.length !== 4 || !onJoinRoomByCode) return;
+    setIsBusy(true);
+    setStatusMsg(null);
+    try {
+      await onJoinRoomByCode(cleaned);
+    } catch (err) {
+      setStatusMsg({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'ไม่พบห้องรหัสนี้ กรุณาตรวจสอบรหัส 4 หลักอีกครั้ง',
+      });
+    } finally {
+      setIsBusy(false);
+    }
+  };
 
   const effectiveTiers = getEffectivePackageTiers(config);
   const resolvedTier = resolveUserPackageTier(currentUser, config, isSuperAdmin);
@@ -193,20 +218,58 @@ export const PackageSeatManagerModal: React.FC<
       className="!bg-white !bg-none !border-slate-200 !text-slate-900"
     >
       <div className="space-y-5">
-        {/* Contextual Banner when triggered from a locked game card */}
+        {/* Contextual Banner + Direct 4-Digit Friend Room Join when triggered from a locked game card */}
         {lockedGameContext && (
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
-            <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <div className="font-bold">
-                เกม “{lockedGameContext.gameTitle}” เปิดให้สร้างห้องตั้งแต่แพ็กเกจ{' '}
-                {lockedGameContext.requiredTierName} ขึ้นไป
-              </div>
-              <div className="text-amber-800">
-                กรอกรหัสคูปองด้านล่างเพื่ออัปเกรด หรือหากเพื่อนที่มีแพ็กเกจนี้เปิดห้องไว้แล้ว
-                คุณสามารถเข้าร่วมเล่นในห้องของเพื่อนได้ทันที
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-3">
+            <div className="flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-bold">
+                  เกม “{lockedGameContext.gameTitle}” เปิดให้สร้างห้องเองตั้งแต่แพ็กเกจ{' '}
+                  {lockedGameContext.requiredTierName} ขึ้นไป
+                </div>
+                <div className="text-amber-800">
+                  หากเพื่อนที่มีแพ็กเกจ {lockedGameContext.requiredTierName} / Ultra เปิดห้องไว้แล้ว
+                  กรอกรหัสห้อง 4 หลักด้านล่างเพื่อเข้าเล่นในห้องของเพื่อนได้ทันทีโดยไม่ต้องใช้คูปองตัวเอง!
+                </div>
               </div>
             </div>
+
+            {onJoinRoomByCode && (
+              <form
+                onSubmit={(e) => void handleJoinFriendRoomSubmit(e)}
+                className="p-2.5 rounded-xl bg-white border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <KeyRound className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span className="font-extrabold text-slate-900 truncate">
+                    มีรหัสห้อง 4 หลักจากโฮสต์เพื่อน?
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={friendRoomCodeInput}
+                    onChange={(e) =>
+                      setFriendRoomCodeInput(
+                        e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                      )
+                    }
+                    placeholder="รหัส 4 หลัก"
+                    className="w-28 min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-50/70 border border-amber-300 text-center font-mono font-black text-sm tracking-widest text-slate-900 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={friendRoomCodeInput.trim().length !== 4 || isBusy}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-extrabold text-xs cursor-pointer shrink-0"
+                  >
+                    เข้าห้องเพื่อนทันที
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
 

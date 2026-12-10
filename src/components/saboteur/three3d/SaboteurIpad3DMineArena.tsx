@@ -31,6 +31,7 @@ export interface SaboteurIpad3DMineArenaProps {
   lastEventKind?: string;
   focusRequestNonce?: number;
   isPaused?: boolean;
+  topRightOffset?: boolean;
   onInspectTileOrProp: (payload: {
     tile?: SabPlacedTile;
     coordKey?: string;
@@ -52,6 +53,7 @@ export const SaboteurIpad3DMineArena: React.FC<
   lastEventKind,
   focusRequestNonce = 0,
   isPaused = false,
+  topRightOffset = false,
   onInspectTileOrProp,
   onWebGLError,
 }) => {
@@ -506,50 +508,53 @@ export const SaboteurIpad3DMineArena: React.FC<
   return (
     <div
       ref={arenaRef}
-      className="relative w-full h-full overflow-hidden overscroll-none rounded-3xl border border-amber-700/50 bg-[#0d0907] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+      className="relative w-full h-full overflow-hidden overscroll-none bg-[#0d0907] select-none touch-none cursor-grab active:cursor-grabbing"
       {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Camera Orbit / Zoom / Reset Toolbar (Solid dark stone, no backdrop-blur over WebGL) */}
       <div
-        className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5"
+        className={`absolute right-2.5 z-10 flex flex-col items-end gap-1.5 ${
+          topRightOffset ? 'top-13' : 'top-2.5'
+        }`}
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={() => handleZoomBy(-1.1)}
-          aria-label="ซูมเข้าเหมือง 3D"
-          title="ซูมเข้าเหมือง 3D"
-          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleZoomBy(1.1)}
-          aria-label="ซูมออกเหมือง 3D"
-          title="ซูมออกเหมือง 3D"
-          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={handleResetView}
-          aria-label="รีเซ็ตมุมกล้องเหมือง 3D"
-          title="รีเซ็ตมุมกล้อง"
-          className="h-10 sm:h-9 px-2.5 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-400/55 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">รีเซ็ตมุมกล้อง</span>
-        </button>
-      </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleZoomBy(-1.1)}
+            aria-label="ซูมเข้าเหมือง 3D"
+            title="ซูมเข้าเหมือง 3D"
+            className="w-9 h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleZoomBy(1.1)}
+            aria-label="ซูมออกเหมือง 3D"
+            title="ซูมออกเหมือง 3D"
+            className="w-9 h-9 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-500/45 text-amber-200 flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetView}
+            aria-label="รีเซ็ตมุมกล้องเหมือง 3D"
+            title="รีเซ็ตมุมกล้อง"
+            className="h-9 px-2.5 rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-amber-400/55 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">รีเซ็ตกล้อง</span>
+          </button>
+        </div>
 
-      {/* Bottom-Right Gesture Hint (kept clear of bottom-left iPad tabletop dock) */}
-      <div className="pointer-events-none hidden md:block absolute bottom-2.5 right-3 z-10 rounded-xl bg-stone-950/90 border border-amber-500/40 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-lg">
-        ⛏️ ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม · แตะอุโมงค์หรืออุปกรณ์รอบเหมืองเพื่อส่อง 360°
+        <div className="pointer-events-none hidden sm:block rounded-lg bg-stone-950/85 border border-amber-500/35 px-2.5 py-0.5 text-[10px] font-bold text-amber-200/90 shadow">
+          ⛏️ ลากหมุน 360° · ถ่างนิ้วซูม · แตะอุโมงค์หรืออุปกรณ์เพื่อส่องดู
+        </div>
       </div>
     </div>
   );

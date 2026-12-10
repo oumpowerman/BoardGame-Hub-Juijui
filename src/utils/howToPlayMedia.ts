@@ -25,7 +25,7 @@ export const DEFAULT_HOW_TO_PLAY_CARDS: HowToPlayMediaCard[] = [
     title: `เลือกจาก ${PLAYABLE_GAME_SLUGS.length} บอร์ดเกมภาษาไทย`,
     caption: 'กดสร้างห้องเกมที่ชอบ ตั้งชื่อโต๊ะและจำนวนผู้เล่น พร้อมเริ่มได้ทันทีไม่ต้องเซ็ตการ์ดจริง',
     mediaType: 'image',
-    mediaUrl: '/images/game_cheese_thief_1794065328864.jpg',
+    mediaUrl: '/images/game_cheese_thief_1794065328864.webp',
   },
   {
     id: 'htp-step-2-share-code',
@@ -33,7 +33,7 @@ export const DEFAULT_HOW_TO_PLAY_CARDS: HowToPlayMediaCard[] = [
     title: 'แชร์รหัสห้อง 4 หลักหรือสแกน QR',
     caption: 'เพื่อนเปิดเบราว์เซอร์บนมือถือแล้วกรอกรหัสเข้าโต๊ะได้ใน 10 วินาที ไม่ต้องดาวน์โหลดแอป',
     mediaType: 'image',
-    mediaUrl: '/images/game_detective_club.jpg',
+    mediaUrl: '/images/game_detective_club.webp',
   },
   {
     id: 'htp-step-3-ipad-center',
@@ -41,7 +41,7 @@ export const DEFAULT_HOW_TO_PLAY_CARDS: HowToPlayMediaCard[] = [
     title: 'วาง iPad กลางวงพร้อมเสียงพากย์ GM',
     caption: 'ใช้ iPad แสดงกระดานกลางและจับเวลา ส่วนผู้เล่นแต่ละคนแอบดูบทบาทลับบนมือถือของตัวเอง',
     mediaType: 'image',
-    mediaUrl: '/images/game_avalon_knights_1794065329379.jpg',
+    mediaUrl: '/images/game_avalon_knights_1794065329379.webp',
   },
   {
     id: 'htp-step-4-host-shares',
@@ -49,9 +49,20 @@ export const DEFAULT_HOW_TO_PLAY_CARDS: HowToPlayMediaCard[] = [
     title: 'โฮสต์ปลดล็อกคนเดียว เพื่อนเล่นฟรีทุกคน',
     caption: 'เพียงคนเปิดห้องมีแพ็กเกจ Pro, Ultra หรือ Enterprise เพื่อนร่วมโต๊ะทุกคนเข้าเล่นด้วยได้ฟรีทันที',
     mediaType: 'image',
-    mediaUrl: '/images/game_werewolf_village_1794065330493.jpg',
+    mediaUrl: '/images/game_werewolf_village_1794065330493.webp',
   },
 ];
+
+/**
+ * Seamlessly maps legacy persisted local `/images/game_*.jpg` URLs to their
+ * compressed `.webp` counterparts so existing DB rows never 404.
+ */
+function upgradeLegacyLocalImageUrl(url: string): string {
+  if (/^\/images\/game_[a-z0-9_]+\.jpg$/i.test(url)) {
+    return `${url.slice(0, -4)}.webp`;
+  }
+  return url;
+}
 
 const GOOGLE_DRIVE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
 
@@ -193,7 +204,7 @@ export function resolveHowToPlayMedia(
     isValid: true,
     isGoogleDrive: false,
     driveFileId: null,
-    primaryImageUrl: trimmed,
+    primaryImageUrl: upgradeLegacyLocalImageUrl(trimmed),
     fallbackImageUrl: '',
     directVideoUrl: '',
     drivePreviewUrl: '',

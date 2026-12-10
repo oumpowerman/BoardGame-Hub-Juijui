@@ -19,6 +19,7 @@ import { BaseModal } from '../ui/BaseModal';
 import {
   UserProfile,
   FriendRequestDoc,
+  RoomInviteDoc,
   findUsersByQuery,
   sendFriendRequest,
   respondToFriendRequest,
@@ -36,8 +37,11 @@ interface FriendManagerModalProps {
   friends: UserProfile[];
   incomingRequests: FriendRequestDoc[];
   outgoingRequests: FriendRequestDoc[];
+  roomInvites?: RoomInviteDoc[];
   onProfileUpdated: (updated: UserProfile) => void;
   onInviteFriendToActiveRoom?: (friend: UserProfile) => Promise<void>;
+  onAcceptRoomInvite?: (invite: RoomInviteDoc) => Promise<void> | void;
+  onDismissRoomInvite?: (inviteId: string) => Promise<void> | void;
   activeRoomCode?: string;
 }
 
@@ -48,8 +52,11 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
   friends,
   incomingRequests,
   outgoingRequests,
+  roomInvites = [],
   onProfileUpdated,
   onInviteFriendToActiveRoom,
+  onAcceptRoomInvite,
+  onDismissRoomInvite,
   activeRoomCode,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -174,7 +181,7 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
       await respondToFriendRequest(req, accept);
       setStatusMessage(
         accept
-          ? `คุณและ "${req.fromName}" เป็นเพื่อนกันแล้ว! สามารถชวนเข้าห้องเล่นหนูขโมยชีสได้ทันที`
+          ? `คุณและ "${req.fromName}" เป็นเพื่อนกันแล้ว! สามารถชวนเข้าห้องเล่นบอร์ดเกมด้วยกันได้ทันที`
           : `ปฏิเสธคำขอเป็นเพื่อนจาก "${req.fromName}" แล้ว`
       );
     } catch (err) {
@@ -497,6 +504,62 @@ export const FriendManagerModal: React.FC<FriendManagerModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Section 1.5: Incoming Room Invites from Friends */}
+        {roomInvites.length > 0 && (
+          <div className="p-3 bg-emerald-950 text-white border border-emerald-400/80 rounded-2xl space-y-2 min-w-0">
+            <div className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>คำเชิญเข้าโต๊ะเกมจากเพื่อน ({roomInvites.length})</span>
+            </div>
+
+            <div className="space-y-1.5">
+              {roomInvites.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="p-2.5 bg-white/10 border border-emerald-400/40 rounded-xl flex items-center justify-between gap-2 min-w-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-emerald-950 text-[10px] font-black font-mono tabular-nums">
+                        #{inv.roomCode}
+                      </span>
+                      <span className="text-xs font-bold text-white truncate">
+                        {inv.roomName}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-emerald-200 truncate mt-0.5">
+                      ชวนโดย {inv.fromName}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        void onAcceptRoomInvite?.(inv);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-xs font-black rounded-xl cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>เข้าร่วมโต๊ะ</span>
+                    </button>
+                    {onDismissRoomInvite && (
+                      <button
+                        type="button"
+                        onClick={() => void onDismissRoomInvite(inv.id)}
+                        className="p-1.5 bg-white/10 hover:bg-rose-500/30 text-emerald-100 rounded-xl cursor-pointer"
+                        aria-label="ลบคำเชิญ"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Section 2: Incoming Pending Friend Requests */}
         {incomingRequests.length > 0 && (

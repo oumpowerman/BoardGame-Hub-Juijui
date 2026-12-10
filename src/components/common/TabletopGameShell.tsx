@@ -28,6 +28,7 @@ import {
   deleteTableRoom,
   detachPlayerSeatForIpadMode,
   findRoomByCode,
+  findRoomByIdOrCode,
   joinTableRoom,
   leaveOrCloseTableRoom,
   listenToRoom,
@@ -224,10 +225,17 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
       }
       void (async () => {
         try {
+          const foundInList = rooms.find(
+            (r) =>
+              r.id === targetCode ||
+              (targetCode.length === 4 && r.roomCode === targetCode.toUpperCase())
+          );
           const found =
-            targetCode.length === 4 && /^\d{4}$/.test(targetCode)
-              ? await findRoomByCode(targetCode)
-              : rooms.find((r) => r.id === targetCode);
+            foundInList ||
+            (await findRoomByIdOrCode(
+              targetCode,
+              params?.get('code') || undefined
+            ));
           if (found && found.gameId === gameSlug) {
             if (isBoardMode) {
               setIsIpadBoardView(true);
@@ -765,6 +773,7 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
         roomId={activeRoom.id}
         roomCode={activeRoom.roomCode}
         roomName={activeRoom.roomName || defaultShareRoomName}
+        gameSlug={gameSlug}
       />
 
       <DisbandRoomConfirmModal

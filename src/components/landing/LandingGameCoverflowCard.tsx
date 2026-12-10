@@ -263,6 +263,7 @@ export const LandingGameCoverflowCard: React.FC<
             <img
               src={game.coverImage}
               alt={`${game.titleTh} (${game.titleEn})`}
+              loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}

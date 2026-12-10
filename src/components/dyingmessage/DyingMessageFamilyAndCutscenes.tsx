@@ -43,7 +43,8 @@ export function prefetchDyingMessageCutscenes(): void {
  */
 export const DyingMessageCinematicCutscenes: React.FC<{
   room: FirestoreRoom;
-}> = ({ room }) => {
+  onActiveChange?: (isActive: boolean) => void;
+}> = ({ room, onActiveChange }) => {
   const [activeCutsceneKey, setActiveCutsceneKey] = useState<string | null>(
     null
   );
@@ -123,7 +124,16 @@ export const DyingMessageCinematicCutscenes: React.FC<{
     room.winnerTeam,
   ]);
 
-  if (!activeCutsceneKey || !cutsceneKind) return null;
+  const isCutsceneVisible = Boolean(activeCutsceneKey && cutsceneKind);
+
+  useEffect(() => {
+    onActiveChange?.(isCutsceneVisible);
+    return () => {
+      onActiveChange?.(false);
+    };
+  }, [isCutsceneVisible, onActiveChange]);
+
+  if (!isCutsceneVisible || !activeCutsceneKey || !cutsceneKind) return null;
 
   const dismiss = () => setActiveCutsceneKey(null);
 
@@ -135,7 +145,7 @@ export const DyingMessageCinematicCutscenes: React.FC<{
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={dismiss}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 select-none overflow-hidden"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-4 select-none overflow-hidden"
       >
         <Suspense fallback={null}>
           {cutsceneKind === 'crime_scene' && (

@@ -76,7 +76,11 @@ export const DeadLastVoteFanDeck: React.FC<DeadLastVoteFanDeckProps> = ({
                 style={{
                   borderColor: isSelected ? '#F59E0B' : col.hex,
                 }}
-                className={`relative flex w-[108px] cursor-pointer flex-col items-center justify-between rounded-2xl border-2 p-2.5 text-center shadow-2xl sm:w-[122px] sm:p-3 ${
+                className={`relative flex cursor-pointer flex-col items-center justify-between rounded-2xl border-2 p-2.5 text-center shadow-2xl sm:p-3 ${
+                  candidates.length >= 8
+                    ? 'w-[92px] sm:w-[112px]'
+                    : 'w-[106px] sm:w-[122px]'
+                } ${
                   isSelected
                     ? 'bg-gradient-to-b from-amber-500/25 via-zinc-900 to-zinc-950 ring-2 ring-amber-400'
                     : 'bg-gradient-to-b from-zinc-900 via-zinc-900/95 to-zinc-950'

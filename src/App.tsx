@@ -3,21 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { BOARD_GAMES } from './data/seedData';
 import { BoardGame, PlayerRankingEntry } from './types/boardgame';
 import { ActiveSection, Navbar } from './components/Navbar';
-import { GameCatalogGrid } from './components/GameCatalogGrid';
-import { GameSubForum } from './components/GameSubForum';
-import { LeaderboardSection } from './components/LeaderboardSection';
-import { DatabaseSchemaView } from './components/DatabaseSchemaView';
 import { MinimalFooter } from './components/layout/MinimalFooter';
-import { AuthAccountScreen } from './components/auth/AuthAccountScreen';
 import { LandingPageScreen } from './components/landing/LandingPageScreen';
-import { FriendManagerModal } from './components/friends/FriendManagerModal';
 import { GameSceneTransition, TransitionGameVariant } from './components/transitions/GameSceneTransition';
 import { CafeRouteCurtain, useCafeRouteTransition } from './components/transitions/CafeRouteCurtain';
+import {
+  AdminDashboardSkeleton,
+  AuthScreenSkeleton,
+  HubSectionSkeleton,
+  RouteLoadErrorBoundary,
+} from './components/ui/RouteLoadBoundary';
 import {
   GAME_REGISTRY_BY_SLUG,
   PlayableGameSlug,
@@ -26,13 +26,14 @@ import {
   isPlayableGameSlug,
 } from './config/gameRegistry';
 import { buildDefaultUserRankingEntry, mapLeaderboardEntryToRanking } from './utils/leaderboardMapper';
+import type { FirestoreRoom } from './firebase/table/types';
+import { listenToLeaderboard } from './firebase/table/leaderboardService';
 import {
   listenToActiveRooms,
-  listenToLeaderboard,
-  FirestoreRoom,
   addFriendToRoomSeat,
+  findRoomByIdOrCode,
   syncHostActiveRoomCapacity,
-} from './firebase/tableService';
+} from './firebase/table/roomLifecycleService';
 import { getClientUid, setCustomClientUid, signOutAccount } from './firebase/config';
 import { getActiveSupabaseSession } from './services/supabaseBrowserClient';
 import { exchangeEnterpriseSession, clearInMemoryEnterpriseToken } from './services/enterpriseAuthSession';
@@ -47,6 +48,7 @@ import {
   listenToRoomInvites,
   getFriendsProfiles,
   sendRoomInviteToFriend,
+  dismissRoomInvite,
   addInstantMutualFriendByCodeOrUid,
 } from './firebase/userService';
 import { getActiveRoomSession, clearActiveRoomSession } from './utils/activeRoomPersistence';
@@ -62,9 +64,53 @@ import {
   redeemLicenseKeyForUser,
   syncUserProfileToEnterprise,
 } from './firebase/commercialService';
-import { SeatQuotaGateScreen } from './components/admin/SeatQuotaGateScreen';
-import { LockedGameUpgradeContext, PackageSeatManagerModal } from './components/admin/PackageSeatManagerModal';
-import { SuperAdminDashboardScreen } from './components/admin/SuperAdminDashboardScreen';
+import type { LockedGameUpgradeContext } from './components/admin/PackageSeatManagerModal';
+
+const LazyAuthAccountScreen = lazy(() =>
+  import('./components/auth/AuthAccountScreen').then((mod) => ({
+    default: mod.AuthAccountScreen,
+  }))
+);
+const LazyGameCatalogGrid = lazy(() =>
+  import('./components/GameCatalogGrid').then((mod) => ({
+    default: mod.GameCatalogGrid,
+  }))
+);
+const LazyGameSubForum = lazy(() =>
+  import('./components/GameSubForum').then((mod) => ({
+    default: mod.GameSubForum,
+  }))
+);
+const LazyLeaderboardSection = lazy(() =>
+  import('./components/LeaderboardSection').then((mod) => ({
+    default: mod.LeaderboardSection,
+  }))
+);
+const LazyDatabaseSchemaView = lazy(() =>
+  import('./components/DatabaseSchemaView').then((mod) => ({
+    default: mod.DatabaseSchemaView,
+  }))
+);
+const LazySuperAdminDashboardScreen = lazy(() =>
+  import('./components/admin/SuperAdminDashboardScreen').then((mod) => ({
+    default: mod.SuperAdminDashboardScreen,
+  }))
+);
+const LazySeatQuotaGateScreen = lazy(() =>
+  import('./components/admin/SeatQuotaGateScreen').then((mod) => ({
+    default: mod.SeatQuotaGateScreen,
+  }))
+);
+const LazyFriendManagerModal = lazy(() =>
+  import('./components/friends/FriendManagerModal').then((mod) => ({
+    default: mod.FriendManagerModal,
+  }))
+);
+const LazyPackageSeatManagerModal = lazy(() =>
+  import('./components/admin/PackageSeatManagerModal').then((mod) => ({
+    default: mod.PackageSeatManagerModal,
+  }))
+);
 import {
   buildLockedGamesMap,
   getMinimumUnlockTierForGame,
@@ -85,9 +131,22 @@ export default function App() {
   const [guestView, setGuestView] = useState<'landing' | 'auth'>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('addFriend')) return 'auth';
+      if (
+        params.get('addFriend') ||
+        params.get('room') ||
+        params.get('code')
+      ) {
+        return 'auth';
+      }
     }
     return 'landing';
+  });
+  const [hasGuestRoomPass, setHasGuestRoomPass] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return Boolean(params.get('room') || params.get('code'));
+    }
+    return false;
   });
   const [pendingCouponCode, setPendingCouponCode] = useState<string | null>(null);
   const { curtainState, triggerTransition: triggerCafeTransition } =
@@ -304,11 +363,12 @@ export default function App() {
   }, [currentUser?.uid]);
 
   const isInsideActiveRoom = Boolean(activeCheeseRoom) || isIpadBoardActive;
+  const activeGameLobbySlug = getPluginBySection(activeSection)?.slug;
 
   useEffect(() => {
-    if (!currentUser || isInsideActiveRoom) return;
-    return listenToActiveRooms(setFirestoreRooms);
-  }, [currentUser?.uid, isInsideActiveRoom]);
+    if (!currentUser) return;
+    return listenToActiveRooms(setFirestoreRooms, activeGameLobbySlug);
+  }, [currentUser?.uid, activeGameLobbySlug]);
 
   useEffect(() => {
     if (!currentUser || isInsideActiveRoom) return;
@@ -377,22 +437,101 @@ export default function App() {
     }, 620);
   };
 
-  // Check URL query parameters (?room=... or ?code=...) to auto-join friends
+  // Resolve any room by 4-digit code or room ID, discover its true gameId, and enter directly (Host-Entitlement Model)
+  const resolveAndEnterRoomByCodeOrId = async (
+    roomOrCode: string,
+    explicitGameSlug?: string | null,
+    fallbackCode?: string | null
+  ): Promise<void> => {
+    const cleanPrimary = (roomOrCode || '').trim();
+    const cleanFallback = (fallbackCode || '').trim();
+    if (!cleanPrimary && !cleanFallback) return;
+
+    const localMatch = firestoreRooms.find(
+      (r) =>
+        r.id === cleanPrimary ||
+        r.roomCode === cleanPrimary.toUpperCase() ||
+        (cleanFallback && r.roomCode === cleanFallback.toUpperCase())
+    );
+
+    const matchedRoom =
+      localMatch ||
+      (await findRoomByIdOrCode(cleanPrimary, cleanFallback || undefined));
+
+    if (matchedRoom && isPlayableGameSlug(matchedRoom.gameId)) {
+      const targetSlug = matchedRoom.gameId;
+      const plugin = GAME_REGISTRY_BY_SLUG[targetSlug];
+      const launchCode = plugin.reconnectUseRoomId
+        ? matchedRoom.id
+        : matchedRoom.roomCode;
+      setHasGuestRoomPass(true);
+      setIsSeatModalOpen(false);
+      setLockedGameContext(null);
+      setIsFriendModalOpen(false);
+      handleEnterGame(targetSlug, launchCode);
+      return;
+    }
+
+    if (isPlayableGameSlug(explicitGameSlug)) {
+      setHasGuestRoomPass(true);
+      setIsSeatModalOpen(false);
+      setLockedGameContext(null);
+      setIsFriendModalOpen(false);
+      handleEnterGame(explicitGameSlug, cleanFallback || cleanPrimary);
+      return;
+    }
+
+    const displayCode = cleanFallback || cleanPrimary;
+    const notFoundMsg = `ไม่พบโต๊ะรหัส #${displayCode} หรือโฮสต์ได้ปิดโต๊ะไปแล้ว`;
+    showLiveNotification(`⚠️ ${notFoundMsg}`);
+    throw new Error(notFoundMsg);
+  };
+
+  const handleJoinRoomByCodeFromHub = async (code: string): Promise<void> => {
+    await resolveAndEnterRoomByCodeOrId(code, null, code);
+  };
+
+  const handleAcceptRoomInvite = async (
+    invite: RoomInviteDoc
+  ): Promise<void> => {
+    try {
+      await resolveAndEnterRoomByCodeOrId(
+        invite.roomId,
+        invite.gameId,
+        invite.roomCode
+      );
+      void dismissRoomInvite(invite.id).catch(() => {});
+    } catch {
+      void dismissRoomInvite(invite.id).catch(() => {});
+    }
+  };
+
+  const handleDismissRoomInvite = async (inviteId: string): Promise<void> => {
+    try {
+      await dismissRoomInvite(inviteId);
+    } catch {
+      // Ignore dismiss error
+    }
+  };
+
+  // Check URL query parameters (?game=...&room=...&code=...) to auto-join friends into the exact game
+  const hasHandledUrlJoinRef = useRef<boolean>(false);
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !currentUser || hasHandledUrlJoinRef.current) {
+      return;
+    }
     const urlParams = new URLSearchParams(window.location.search);
     const roomParam = urlParams.get('room');
     const codeParam = urlParams.get('code');
     const gameParam = urlParams.get('game');
     const targetRoom = (roomParam || codeParam || '').trim();
     if (targetRoom) {
-      setInitialRoomCode(targetRoom);
-      if (currentUser) {
-        const targetSlug: PlayableGameSlug = isPlayableGameSlug(gameParam)
-          ? gameParam
-          : 'cheese-thief';
-        handleEnterGame(targetSlug, targetRoom);
-      }
+      hasHandledUrlJoinRef.current = true;
+      setHasGuestRoomPass(true);
+      setInitialRoomCode(codeParam?.trim() || targetRoom);
+      void resolveAndEnterRoomByCodeOrId(targetRoom, gameParam, codeParam).catch(
+        () => {}
+      );
     }
   }, [currentUser]);
 
@@ -548,59 +687,72 @@ export default function App() {
           }}
         />
       ) : (
-        <AuthAccountScreen
-          onBackToLanding={() => {
-            triggerCafeTransition(() => setGuestView('landing'), 'backward');
-          }}
-          pendingCouponCode={pendingCouponCode}
-          onLoginSuccess={(profile) => {
-            const queuedCode = pendingCouponCode;
-            triggerCafeTransition(() => {
-              setCurrentUser(profile);
-              navigateToSection(
-                isSuperAdminUser(profile, commercialConfig)
-                  ? 'admin-dashboard'
-                  : 'catalog'
-              );
-              if (queuedCode) {
-                setPendingCouponCode(null);
-                void redeemLicenseKeyForUser(profile, queuedCode)
-                  .then(({ license, updatedUser }) => {
-                    setCurrentUser(updatedUser);
-                    setUserLicenseDoc(license);
-                    showLiveNotification(
-                      `เปิดใช้งานคูปอง ${license.packageName || queuedCode} สำเร็จแล้ว`
-                    );
-                  })
-                  .catch((err) => {
-                    showLiveNotification(
-                      err instanceof Error
-                        ? `ไม่สามารถใช้คูปอง ${queuedCode}: ${err.message}`
-                        : `ไม่สามารถใช้คูปอง ${queuedCode} ได้ กรุณาตรวจสอบรหัสอีกครั้ง`
-                    );
-                  });
-              }
-            }, 'forward');
-          }}
-        />
+        <RouteLoadErrorBoundary resetKey="auth-screen">
+          <Suspense fallback={<AuthScreenSkeleton />}>
+            <LazyAuthAccountScreen
+              onBackToLanding={() => {
+                triggerCafeTransition(() => setGuestView('landing'), 'backward');
+              }}
+              pendingCouponCode={pendingCouponCode}
+              onLoginSuccess={(profile) => {
+                const queuedCode = pendingCouponCode;
+                triggerCafeTransition(() => {
+                  setCurrentUser(profile);
+                  navigateToSection(
+                    isSuperAdminUser(profile, commercialConfig)
+                      ? 'admin-dashboard'
+                      : 'catalog'
+                  );
+                  if (queuedCode) {
+                    setPendingCouponCode(null);
+                    void redeemLicenseKeyForUser(profile, queuedCode)
+                      .then(({ license, updatedUser }) => {
+                        setCurrentUser(updatedUser);
+                        setUserLicenseDoc(license);
+                        showLiveNotification(
+                          `เปิดใช้งานคูปอง ${license.packageName || queuedCode} สำเร็จแล้ว`
+                        );
+                      })
+                      .catch((err) => {
+                        showLiveNotification(
+                          err instanceof Error
+                            ? `ไม่สามารถใช้คูปอง ${queuedCode}: ${err.message}`
+                            : `ไม่สามารถใช้คูปอง ${queuedCode} ได้ กรุณาตรวจสอบรหัสอีกครั้ง`
+                        );
+                      });
+                  }
+                }, 'forward');
+              }}
+            />
+          </Suspense>
+        </RouteLoadErrorBoundary>
       );
   } else {
     const isSuperAdmin = isSuperAdminUser(currentUser, commercialConfig);
     const quotaStatus = computeSeatQuotaStatus(currentUser, commercialConfig, userLicenseDoc);
+    const isGuestBypassingBaseQuota =
+      hasGuestRoomPass && quotaStatus.reason === 'base_quota_full';
 
-    // STEP 2 GATE (Option B): Block the 5th account when the 4-seat quota is full
-    if (!quotaStatus.allowed && !isSuperAdmin) {
+    // STEP 2 GATE (Option B): Block the 5th account when the 4-seat quota is full (unless joining a host's room)
+    if (!quotaStatus.allowed && !isSuperAdmin && !isGuestBypassingBaseQuota) {
       renderedScreen = (
-        <SeatQuotaGateScreen
-          currentUser={currentUser}
-          config={commercialConfig}
-          quotaStatus={quotaStatus}
-          onUserUpdated={setCurrentUser}
-          onRecheckQuota={async () => {
-            await claimActiveSeatIfAvailable(currentUser);
-          }}
-          onSignOut={handleSignOut}
-        />
+        <RouteLoadErrorBoundary resetKey="seat-quota-gate">
+          <Suspense fallback={<AuthScreenSkeleton />}>
+            <LazySeatQuotaGateScreen
+              currentUser={currentUser}
+              config={commercialConfig}
+              quotaStatus={quotaStatus}
+              onUserUpdated={setCurrentUser}
+              onRecheckQuota={async () => {
+                await claimActiveSeatIfAvailable(currentUser);
+              }}
+              onSignOut={handleSignOut}
+              roomInvites={roomInvites}
+              onJoinRoomByCode={handleJoinRoomByCodeFromHub}
+              onAcceptRoomInvite={handleAcceptRoomInvite}
+            />
+          </Suspense>
+        </RouteLoadErrorBoundary>
       );
     } else {
       const currentUserEntry = currentUserEntryForForum;
@@ -628,38 +780,40 @@ export default function App() {
       />
 
       {activeGamePlugin ? (
-        <Suspense
-          fallback={
-            <div className="min-h-screen flex flex-col items-center justify-center bg-[#FDFBF7] px-6 text-center space-y-3">
-              <div className="w-16 h-16 rounded-3xl bg-amber-100 border border-amber-300 flex items-center justify-center text-3xl animate-pulse shadow-xs">
-                {activeGamePlugin.emoji}
+        <RouteLoadErrorBoundary resetKey={activeGamePlugin.slug}>
+          <Suspense
+            fallback={
+              <div className="min-h-dvh flex flex-col items-center justify-center bg-[#FDFBF7] px-6 text-center space-y-3">
+                <div className="w-16 h-16 rounded-3xl bg-amber-100 border border-amber-300 flex items-center justify-center text-3xl animate-pulse shadow-xs">
+                  {activeGamePlugin.emoji}
+                </div>
+                <div className="text-base font-extrabold text-slate-800">กำลังจัดโต๊ะ {activeGamePlugin.navTitle}...</div>
+                <p className="text-xs text-slate-500">กำลังโหลดชุดการ์ดและอุปกรณ์ของห้องเกมสด</p>
               </div>
-              <div className="text-base font-extrabold text-slate-800">กำลังจัดโต๊ะ {activeGamePlugin.navTitle}...</div>
-              <p className="text-xs text-slate-500">กำลังโหลดชุดการ์ดและอุปกรณ์ของห้องเกมสด</p>
-            </div>
-          }
-        >
-          {(() => {
-            const LazyGameScreen = activeGamePlugin.LazyScreen;
-            const screenProps = activeGamePlugin.mapHostProps({
-              currentUser,
-              friends,
-              pendingFriendRequestsCount: incomingFriendRequests.length,
-              roomInvites,
-              rooms: firestoreRooms,
-              initialRoomCode,
-              onBackToCatalog: () => handleExitGameToSection('catalog', activeGamePlugin.slug),
-              onOpenFriendModal: () => setIsFriendModalOpen(true),
-              onActiveRoomChange: setActiveCheeseRoom,
-              onIpadBoardModeChange: setIsIpadBoardActive,
-              onInviteFriendToRoom: async (room, friend) => {
-                await sendRoomInviteToFriend(room, currentUser, friend.uid);
-                showLiveNotification(`ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`);
-              },
-            });
-            return <LazyGameScreen {...screenProps} />;
-          })()}
-        </Suspense>
+            }
+          >
+            {(() => {
+              const LazyGameScreen = activeGamePlugin.LazyScreen;
+              const screenProps = activeGamePlugin.mapHostProps({
+                currentUser,
+                friends,
+                pendingFriendRequestsCount: incomingFriendRequests.length,
+                roomInvites,
+                rooms: firestoreRooms,
+                initialRoomCode,
+                onBackToCatalog: () => handleExitGameToSection('catalog', activeGamePlugin.slug),
+                onOpenFriendModal: () => setIsFriendModalOpen(true),
+                onActiveRoomChange: setActiveCheeseRoom,
+                onIpadBoardModeChange: setIsIpadBoardActive,
+                onInviteFriendToRoom: async (room, friend) => {
+                  await sendRoomInviteToFriend(room, currentUser, friend.uid);
+                  showLiveNotification(`ส่งคำเชิญห้อง #${room.roomCode} ให้ "${friend.accountName}" แล้ว`);
+                },
+              });
+              return <LazyGameScreen {...screenProps} />;
+            })()}
+          </Suspense>
+        </RouteLoadErrorBoundary>
       ) : (
         <>
           <Navbar
@@ -709,66 +863,82 @@ export default function App() {
                 exit="exit"
                 className="space-y-10"
               >
-                {activeSection === 'catalog' && (
-                  <GameCatalogGrid
-                    games={BOARD_GAMES}
-                    liveRoomCountsByGame={liveRoomCountsByGame}
-                    onEnterGame={(slug) => handleEnterGame(slug)}
-                    onOpenGameSubForum={handleOpenGameSubForum}
-                    onResetFilter={() => {}}
-                    lockedGamesMap={lockedGamesMap}
-                    onLockedGameClick={(slug, requiredTierName) => {
-                      const plugin = GAME_REGISTRY_BY_SLUG[slug];
-                      setLockedGameContext({
-                        gameTitle: plugin?.navTitle || slug,
-                        requiredTierName,
-                      });
-                      setIsSeatModalOpen(true);
-                    }}
-                    onOpenUpgradeModal={() => {
-                      setLockedGameContext(null);
-                      setIsSeatModalOpen(true);
-                    }}
-                  />
-                )}
+                <RouteLoadErrorBoundary resetKey={activeSection}>
+                  <Suspense
+                    fallback={
+                      activeSection === 'admin-dashboard' ? (
+                        <AdminDashboardSkeleton />
+                      ) : (
+                        <HubSectionSkeleton />
+                      )
+                    }
+                  >
+                    {activeSection === 'catalog' && (
+                      <LazyGameCatalogGrid
+                        games={BOARD_GAMES}
+                        liveRoomCountsByGame={liveRoomCountsByGame}
+                        onEnterGame={(slug) => handleEnterGame(slug)}
+                        onOpenGameSubForum={handleOpenGameSubForum}
+                        onResetFilter={() => {}}
+                        lockedGamesMap={lockedGamesMap}
+                        onLockedGameClick={(slug, requiredTierName) => {
+                          const plugin = GAME_REGISTRY_BY_SLUG[slug];
+                          setLockedGameContext({
+                            gameTitle: plugin?.navTitle || slug,
+                            requiredTierName,
+                          });
+                          setIsSeatModalOpen(true);
+                        }}
+                        onOpenUpgradeModal={() => {
+                          setLockedGameContext(null);
+                          setIsSeatModalOpen(true);
+                        }}
+                        roomInvites={roomInvites}
+                        onJoinRoomByCode={handleJoinRoomByCodeFromHub}
+                        onAcceptRoomInvite={handleAcceptRoomInvite}
+                        onDismissRoomInvite={handleDismissRoomInvite}
+                      />
+                    )}
 
-                {activeSection === 'sub-forums' && (
-                  <GameSubForum
-                    threads={threads}
-                    games={BOARD_GAMES}
-                    selectedGameFilter={forumGameFilter}
-                    onSelectGameFilter={setForumGameFilter}
-                    activePlayerName={currentUser.accountName}
-                    activePlayerRank={currentUserEntry.rankTitle}
-                    activePlayerElo={currentUserEntry.overallElo}
-                    onCreateThread={handleCreateThread}
-                    onAddComment={handleAddComment}
-                    onLikeThread={handleLikeThread}
-                  />
-                )}
+                    {activeSection === 'sub-forums' && (
+                      <LazyGameSubForum
+                        threads={threads}
+                        games={BOARD_GAMES}
+                        selectedGameFilter={forumGameFilter}
+                        onSelectGameFilter={setForumGameFilter}
+                        activePlayerName={currentUser.accountName}
+                        activePlayerRank={currentUserEntry.rankTitle}
+                        activePlayerElo={currentUserEntry.overallElo}
+                        onCreateThread={handleCreateThread}
+                        onAddComment={handleAddComment}
+                        onLikeThread={handleLikeThread}
+                      />
+                    )}
 
-                {activeSection === 'leaderboard' && (
-                  <LeaderboardSection
-                    leaderboard={leaderboard}
-                    games={BOARD_GAMES}
-                    currentUid={currentUser.uid}
-                    onPlayGameForRank={(gameSlug) => {
-                      const targetSlug: PlayableGameSlug = isPlayableGameSlug(gameSlug) ? gameSlug : 'cheese-thief';
-                      handleEnterGame(targetSlug);
-                    }}
-                  />
-                )}
+                    {activeSection === 'leaderboard' && (
+                      <LazyLeaderboardSection
+                        leaderboard={leaderboard}
+                        games={BOARD_GAMES}
+                        currentUid={currentUser.uid}
+                        onPlayGameForRank={(gameSlug) => {
+                          const targetSlug: PlayableGameSlug = isPlayableGameSlug(gameSlug) ? gameSlug : 'cheese-thief';
+                          handleEnterGame(targetSlug);
+                        }}
+                      />
+                    )}
 
-                {activeSection === 'architecture' && <DatabaseSchemaView />}
+                    {activeSection === 'architecture' && <LazyDatabaseSchemaView />}
 
-                {activeSection === 'admin-dashboard' && isSuperAdmin && (
-                  <SuperAdminDashboardScreen
-                    currentUser={currentUser}
-                    config={commercialConfig}
-                    activeRooms={firestoreRooms}
-                    onBackToCatalog={() => navigateToSection('catalog')}
-                  />
-                )}
+                    {activeSection === 'admin-dashboard' && isSuperAdmin && (
+                      <LazySuperAdminDashboardScreen
+                        currentUser={currentUser}
+                        config={commercialConfig}
+                        activeRooms={firestoreRooms}
+                        onBackToCatalog={() => navigateToSection('catalog')}
+                      />
+                    )}
+                  </Suspense>
+                </RouteLoadErrorBoundary>
               </motion.div>
             </AnimatePresence>
           </main>
@@ -782,32 +952,44 @@ export default function App() {
         </>
       )}
 
-      <FriendManagerModal
-        isOpen={isFriendModalOpen}
-        onClose={() => setIsFriendModalOpen(false)}
-        currentUser={currentUser}
-        friends={friends}
-        incomingRequests={incomingFriendRequests}
-        outgoingRequests={outgoingFriendRequests}
-        onProfileUpdated={setCurrentUser}
-        activeRoomCode={activeCheeseRoom?.roomCode}
-        onInviteFriendToActiveRoom={handleInviteFriendToActiveRoom}
-      />
+      {isFriendModalOpen && (
+        <Suspense fallback={null}>
+          <LazyFriendManagerModal
+            isOpen={isFriendModalOpen}
+            onClose={() => setIsFriendModalOpen(false)}
+            currentUser={currentUser}
+            friends={friends}
+            incomingRequests={incomingFriendRequests}
+            outgoingRequests={outgoingFriendRequests}
+            roomInvites={roomInvites}
+            onProfileUpdated={setCurrentUser}
+            activeRoomCode={activeCheeseRoom?.roomCode}
+            onInviteFriendToActiveRoom={handleInviteFriendToActiveRoom}
+            onAcceptRoomInvite={handleAcceptRoomInvite}
+            onDismissRoomInvite={handleDismissRoomInvite}
+          />
+        </Suspense>
+      )}
 
-      <PackageSeatManagerModal
-        isOpen={isSeatModalOpen}
-        onClose={() => {
-          setIsSeatModalOpen(false);
-          setLockedGameContext(null);
-        }}
-        currentUser={currentUser}
-        config={commercialConfig}
-        quotaStatus={quotaStatus}
-        isSuperAdmin={isSuperAdmin}
-        onUserUpdated={setCurrentUser}
-        onOpenAdminDashboard={() => navigateToSection('admin-dashboard')}
-        lockedGameContext={lockedGameContext}
-      />
+      {isSeatModalOpen && (
+        <Suspense fallback={null}>
+          <LazyPackageSeatManagerModal
+            isOpen={isSeatModalOpen}
+            onClose={() => {
+              setIsSeatModalOpen(false);
+              setLockedGameContext(null);
+            }}
+            currentUser={currentUser}
+            config={commercialConfig}
+            quotaStatus={quotaStatus}
+            isSuperAdmin={isSuperAdmin}
+            onUserUpdated={setCurrentUser}
+            onOpenAdminDashboard={() => navigateToSection('admin-dashboard')}
+            lockedGameContext={lockedGameContext}
+            onJoinRoomByCode={handleJoinRoomByCodeFromHub}
+          />
+        </Suspense>
+      )}
     </div>
       );
     }

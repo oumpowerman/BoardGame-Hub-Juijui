@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Check,
-  ChevronDown,
   Loader2,
   Lock,
   RotateCcw,
   Save,
-  ShieldCheck,
   Unlock,
 } from 'lucide-react';
 import { GAME_REGISTRY } from '../../config/gameRegistry';
@@ -22,12 +20,11 @@ import {
   getEffectivePackageTiers,
 } from '../../utils/packageEntitlement';
 import { AnimatedCounter } from './AnimatedCounter';
-import { SuperAdminOverviewQuotaTab } from './SuperAdminOverviewQuotaTab';
 
 interface SuperAdminPackagesTabProps {
   config: CommercialConfigDoc;
   notify: (type: 'success' | 'error', text: string) => void;
-  onSeatsMutated: () => void;
+  onSeatsMutated?: () => void;
 }
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -63,7 +60,6 @@ const TIER_ACCENTS: Record<
 export const SuperAdminPackagesTab: React.FC<SuperAdminPackagesTabProps> = ({
   config,
   notify,
-  onSeatsMutated,
 }) => {
   const prefersReducedMotion = useReducedMotion();
 
@@ -71,7 +67,6 @@ export const SuperAdminPackagesTab: React.FC<SuperAdminPackagesTabProps> = ({
   const [draftTiers, setDraftTiers] = useState<PricingTierCard[]>(serverTiers);
   const [selectedTierId, setSelectedTierId] = useState<CorePackageTierId>('plus');
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [showGlobalQuota, setShowGlobalQuota] = useState<boolean>(false);
 
   // Sync draft when server config updates and user isn't mid-save
   const serverTiersSignature = useMemo(
@@ -192,11 +187,6 @@ export const SuperAdminPackagesTab: React.FC<SuperAdminPackagesTabProps> = ({
   const unlockedCount = selectedTier.allowAllGames
     ? PLAYABLE_GAME_SLUGS.length
     : (selectedTier.allowedGames || []).length;
-
-  const activeSeatCount =
-    typeof config.activeSeatCount === 'number'
-      ? config.activeSeatCount
-      : config.activeSeatUids.length;
 
   return (
     <motion.div
@@ -488,51 +478,6 @@ export const SuperAdminPackagesTab: React.FC<SuperAdminPackagesTabProps> = ({
           </div>
         </div>
       </section>
-
-      {/* Secondary Progressive Disclosure: Legacy Global Quota & Active Seat Holders */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <button
-          type="button"
-          aria-expanded={showGlobalQuota}
-          onClick={() => setShowGlobalQuota((prev) => !prev)}
-          className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0" />
-            <span className="text-xs font-bold text-slate-800 truncate">
-              โควตาที่นั่งรวมทั้งระบบและผู้ครองที่นั่ง
-            </span>
-            <span className="text-xs font-mono tabular-nums text-slate-500 shrink-0">
-              · {activeSeatCount.toLocaleString()} /{' '}
-              {config.baseMaxSeats.toLocaleString()} ที่นั่ง
-              {config.enforceGlobalQuota ? '' : ' · ปิดกั้นชั่วคราว'}
-            </span>
-          </div>
-          <ChevronDown
-            className={`w-4 h-4 text-slate-400 transition-transform duration-150 shrink-0 ${
-              showGlobalQuota ? 'rotate-180' : ''
-            }`}
-          />
-        </button>
-
-        <AnimatePresence initial={false}>
-          {showGlobalQuota && (
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: SMOOTH_EASE }}
-              className="p-4 sm:p-5 border-t border-slate-200 bg-slate-50/40"
-            >
-              <SuperAdminOverviewQuotaTab
-                config={config}
-                notify={notify}
-                onSeatsMutated={onSeatsMutated}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
     </motion.div>
   );
 };

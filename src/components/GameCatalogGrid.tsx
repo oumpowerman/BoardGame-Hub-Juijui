@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Crown, ArrowUpRight } from 'lucide-react';
+import { Crown, ArrowUpRight, KeyRound, Sparkles, X, LogIn } from 'lucide-react';
 import { BoardGame, GameCategoryId } from '../types/boardgame';
 import { getPluginBySlug, PlayableGameSlug } from '../config/gameRegistry';
+import { RoomInviteDoc } from '../firebase/userService';
 import { GameCatalogCard } from './GameCatalogCard';
 import { GameQuickPreviewModal } from './GameQuickPreviewModal';
 
@@ -62,6 +63,10 @@ interface GameCatalogGridProps {
     requiredTierName: string
   ) => void;
   onOpenUpgradeModal?: () => void;
+  roomInvites?: RoomInviteDoc[];
+  onJoinRoomByCode?: (code: string) => Promise<void> | void;
+  onAcceptRoomInvite?: (invite: RoomInviteDoc) => Promise<void> | void;
+  onDismissRoomInvite?: (inviteId: string) => Promise<void> | void;
 }
 
 export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
@@ -73,6 +78,10 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   lockedGamesMap,
   onLockedGameClick,
   onOpenUpgradeModal,
+  roomInvites = [],
+  onJoinRoomByCode,
+  onAcceptRoomInvite,
+  onDismissRoomInvite,
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [[selectedCategory, categoryDirection], setCategoryState] = useState<
@@ -81,6 +90,20 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
   const [customCovers, setCustomCovers] = useState<Record<string, string>>({});
   const [previewGame, setPreviewGame] = useState<BoardGame | null>(null);
+  const [quickRoomCodeInput, setQuickRoomCodeInput] = useState<string>('');
+  const [isJoiningByCode, setIsJoiningByCode] = useState<boolean>(false);
+
+  const handleQuickJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = quickRoomCodeInput.trim().toUpperCase();
+    if (cleaned.length !== 4 || !onJoinRoomByCode) return;
+    setIsJoiningByCode(true);
+    try {
+      await onJoinRoomByCode(cleaned);
+    } finally {
+      setIsJoiningByCode(false);
+    }
+  };
 
   const panelVariants = useMemo(
     () => createCategoryPanelVariants(prefersReducedMotion),
@@ -201,6 +224,106 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-7">
+      {/* Live Room Invites Banner (Real-time In-App Friend Invites) */}
+      {roomInvites.length > 0 && (
+        <div className="space-y-2">
+          {roomInvites.map((invite) => (
+            <div
+              key={invite.id}
+              className="p-3 sm:p-3.5 rounded-2xl bg-emerald-950 text-white border border-emerald-400/70 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4 text-emerald-300" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-400 text-emerald-950 text-[11px] font-black font-mono tabular-nums">
+                      #{invite.roomCode}
+                    </span>
+                    <span className="text-xs font-extrabold text-emerald-300 truncate">
+                      {invite.fromName} ชวนคุณเข้าโต๊ะเกม!
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm font-bold text-white truncate mt-0.5">
+                    {invite.roomName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void onAcceptRoomInvite?.(invite)}
+                  className="flex-1 sm:flex-initial min-h-[40px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>เข้าร่วมโต๊ะ #{invite.roomCode}</span>
+                </button>
+                {onDismissRoomInvite && (
+                  <button
+                    type="button"
+                    onClick={() => void onDismissRoomInvite(invite.id)}
+                    aria-label="ปิดคำเชิญเข้าห้อง"
+                    title="ปิดคำเชิญเข้าห้อง"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-emerald-100 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Universal 4-Digit Room Code Quick Join Bar (Host-Entitlement Join for Any Game) */}
+      {onJoinRoomByCode && (
+        <div className="p-3 sm:p-4 rounded-2xl bg-white border border-[#E4D9C8] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-900 flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-extrabold text-[#1C1917] truncate">
+                มีรหัสห้อง 4 หลักจากเพื่อน? เข้าแจมได้ทุกเกมทันที
+              </div>
+              <div className="text-[11px] text-[#786A58] truncate">
+                ใช้สิทธิ์ตามโฮสต์ผู้สร้างห้อง (Pro / Ultra / Enterprise) เข้าโต๊ะได้โดยไม่ต้องปลดล็อกเอง
+              </div>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => void handleQuickJoinSubmit(e)}
+            className="flex items-center gap-2 shrink-0"
+          >
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={quickRoomCodeInput}
+              onChange={(e) =>
+                setQuickRoomCodeInput(
+                  e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                )
+              }
+              placeholder="รหัส 4 หลัก"
+              aria-label="กรอกรหัสห้อง 4 หลัก"
+              className="w-28 sm:w-32 min-h-[42px] px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#D8CBB8] text-center font-mono font-black text-sm tracking-widest text-[#1C1917] placeholder:text-[#A29380] placeholder:font-sans placeholder:tracking-normal placeholder:font-semibold focus:outline-none focus:border-[#B08952]"
+            />
+            <button
+              type="submit"
+              disabled={quickRoomCodeInput.trim().length !== 4 || isJoiningByCode}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#352E29] disabled:opacity-40 text-[#FAF7F2] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              <span>{isJoiningByCode ? 'กำลังค้นหา...' : 'เข้าโต๊ะ'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Clean Editorial Category Underline Bar (Zero Outer Tray / Zero Boxes) */}
       <div className="flex items-end justify-between gap-4 border-b border-[#E8DFD1]">
         <div

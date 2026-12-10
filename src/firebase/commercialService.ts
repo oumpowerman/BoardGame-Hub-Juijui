@@ -6,6 +6,7 @@ import {
   enterpriseFetch,
   exchangeEnterpriseSession,
   fetchEnterpriseStatus,
+  getEnterpriseAuthHeaders,
   loginSuperAdminWithPinServer,
   type EnterpriseServerStatus,
 } from '../services/enterpriseAuthSession';
@@ -227,7 +228,15 @@ export function listenToLicensePackage(
 
 export async function fetchAdminUsersPaginated(params: {
   search?: string;
-  filter?: 'all' | 'active_seat' | 'unseated' | 'vip_admin' | 'banned';
+  filter?:
+    | 'all'
+    | 'plus'
+    | 'pro'
+    | 'ultra_enterprise'
+    | 'active_seat'
+    | 'unseated'
+    | 'vip_admin'
+    | 'banned';
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResponse<UserProfile>> {
@@ -383,18 +392,34 @@ export function computeSeatQuotaStatus(
     };
   }
 
-  if (userProfile.packageTier === 'vip_12') {
-    return {
-      allowed: true,
-      reason: 'vip_exempt',
-      scope: 'admin',
-      currentSeats: baseMembers.length,
-      maxSeats: Math.max(12, config.baseMaxSeats),
-      activeMembers: baseMembers,
-      leaderUid: baseLeaderUid,
-      isCurrentUserLeader: false,
-      licenseDoc,
-    };
+  if (
+    userProfile.packageTier === 'vip_12' ||
+    userProfile.packageTier === 'ultra' ||
+    userProfile.packageTier === 'enterprise' ||
+    userProfile.packageTier === 'pro' ||
+    userProfile.packageTier === 'party_8'
+  ) {
+    // If user also has an active licenseDoc that matches, reflect license members;
+    // otherwise treat as direct admin-granted package tier
+    if (!userProfile.licenseKey || !licenseDoc) {
+      const tierMax =
+        userProfile.packageTier === 'enterprise'
+          ? 30
+          : userProfile.packageTier === 'ultra' || userProfile.packageTier === 'vip_12'
+          ? 12
+          : 8;
+      return {
+        allowed: true,
+        reason: 'vip_exempt',
+        scope: 'admin',
+        currentSeats: 1,
+        maxSeats: Math.max(tierMax, config.baseMaxSeats),
+        activeMembers: baseMembers,
+        leaderUid: baseLeaderUid,
+        isCurrentUserLeader: false,
+        licenseDoc,
+      };
+    }
   }
 
   if (userProfile.licenseKey && licenseDoc) {
@@ -450,44 +475,16 @@ export function computeSeatQuotaStatus(
     };
   }
 
-  if (!config.enforceGlobalQuota) {
-    return {
-      allowed: true,
-      reason: 'quota_disabled',
-      scope: 'base',
-      currentSeats: baseMembers.length,
-      maxSeats: config.baseMaxSeats,
-      activeMembers: baseMembers,
-      leaderUid: baseLeaderUid,
-      isCurrentUserLeader: baseLeaderUid === userProfile.uid,
-      licenseDoc,
-    };
-  }
-
-  const isSeatedBase = config.activeSeatUids.includes(userProfile.uid);
-  if (isSeatedBase || baseMembers.length < config.baseMaxSeats) {
-    return {
-      allowed: true,
-      reason: 'active_seat_granted',
-      scope: 'base',
-      currentSeats: baseMembers.length,
-      maxSeats: config.baseMaxSeats,
-      activeMembers: baseMembers,
-      leaderUid: baseLeaderUid,
-      isCurrentUserLeader: baseLeaderUid === userProfile.uid,
-      licenseDoc,
-    };
-  }
-
+  // Pure Package & Coupon Model: never block standard Plus users with legacy 4-seat global login cap
   return {
-    allowed: false,
-    reason: 'base_quota_full',
+    allowed: true,
+    reason: 'quota_disabled',
     scope: 'base',
     currentSeats: baseMembers.length,
     maxSeats: config.baseMaxSeats,
     activeMembers: baseMembers,
     leaderUid: baseLeaderUid,
-    isCurrentUserLeader: false,
+    isCurrentUserLeader: baseLeaderUid === userProfile.uid,
     licenseDoc,
   };
 }
@@ -626,7 +623,7 @@ export async function adminUpdateUserCommercialStatus(
   targetUid: string,
   updates: {
     packageTier?: CommercialPackageTier;
-    licenseKey?: string;
+    licenseKey?: string | null;
     isSuperAdmin?: boolean;
     isBanned?: boolean;
     banReason?: string;
@@ -709,12 +706,25 @@ export async function verifyPaymentSlipWithSlipOk(params: {
   imageDataUrl: string;
   mimeType?: string;
 }): Promise<VerifySlipResponse> {
+  const headers = await getEnterpriseAuthHeaders();
   const res = await fetch('/api/enterprise/payments/verify-slip', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(params),
   });
-  const data = (await res.json()) as VerifySlipResponse;
+  let data: VerifySlipResponse = { ok: false };
+  try {
+    data = (await res.json()) as VerifySlipResponse;
+  } catch {
+    if (res.status === 413) {
+      return {
+        ok: false,
+        errorCode: 'PAYLOAD_TOO_LARGE',
+        message: 'ไฟล์รูปสลิปมีขนาดใหญ่เกินไป กรุณาใช้รูปที่ขนาดเล็กลงแล้วลองใหม่',
+      };
+    }
+    return { ok: false, message: `ตรวจสอบสลิปไม่สำเร็จ (HTTP ${res.status})` };
+  }
   if (!res.ok && !data.message) {
     return { ok: false, message: 'ตรวจสอบสลิปไม่สำเร็จ' };
   }

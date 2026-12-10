@@ -36,6 +36,7 @@ export interface DyingMessageEvidenceDeckPanelProps {
   isGameOver: boolean;
   isLoading: boolean;
   onFocusCard: (cardId: string | null) => void;
+  onFocusOn3DTable?: (cardId: string) => void;
   onInspectCard: (cardId: string, roundNumber: number) => void;
   onTagCard: (
     cardId: string,
@@ -64,6 +65,7 @@ export const DyingMessageEvidenceDeckPanel: React.FC<
   isGameOver,
   isLoading,
   onFocusCard,
+  onFocusOn3DTable,
   onInspectCard,
   onTagCard,
   onStartVoting,
@@ -338,7 +340,11 @@ export const DyingMessageEvidenceDeckPanel: React.FC<
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onFocusCard(isFocused ? null : cardId);
+                            if (onFocusOn3DTable) {
+                              onFocusOn3DTable(cardId);
+                            } else {
+                              onFocusCard(isFocused ? null : cardId);
+                            }
                           }}
                           title="โฟกัสการ์ดนี้บนโต๊ะ 3D"
                           aria-label={`โฟกัส ${card.titleTh} บนโต๊ะ 3D`}
@@ -352,6 +358,29 @@ export const DyingMessageEvidenceDeckPanel: React.FC<
                         </button>
                         <span className="ml-auto px-2 py-1 rounded-lg bg-sky-100 text-sky-900 text-[11px] font-bold flex items-center gap-1">
                           <ZoomIn className="w-3 h-3" /> ส่อง 3D
+                        </span>
+                      </div>
+                    )}
+
+                    {isGameOver && (
+                      <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-300/60">
+                        {onFocusOn3DTable && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onFocusOn3DTable(cardId);
+                            }}
+                            title="ดูการ์ดนี้บนโต๊ะ 3D"
+                            aria-label={`ดู ${card.titleTh} บนโต๊ะ 3D`}
+                            className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 text-[11px] font-black cursor-pointer flex items-center gap-1"
+                          >
+                            <Crosshair className="w-3 h-3" />
+                            <span>ดูบนโต๊ะ 3D</span>
+                          </button>
+                        )}
+                        <span className="ml-auto px-2 py-1 rounded-lg bg-sky-100 text-sky-900 text-[11px] font-bold flex items-center gap-1">
+                          <ZoomIn className="w-3 h-3" /> ส่อง 3D 360°
                         </span>
                       </div>
                     )}

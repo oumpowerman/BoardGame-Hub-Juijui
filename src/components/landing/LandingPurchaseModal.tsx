@@ -28,6 +28,7 @@ import {
   parsePriceAmountFromLabel,
   parsePromptPayTarget,
 } from '../../utils/promptpayQr';
+import { compressSlipImageFile } from '../../utils/slipImageCompressor';
 import { BaseModal } from '../ui/BaseModal';
 import { AnimatedPriceText, CountUpNumber } from './LandingMotionPrimitives';
 import { TierCrestSvg } from './PricingSvgPrimitives';
@@ -97,9 +98,9 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
   onSubmitCouponAndLogin,
   onStartFreeInstead,
 }) => {
-  const [copiedField, setCopiedField] = useState<'promptpay' | 'line' | null>(
-    null
-  );
+  const [copiedField, setCopiedField] = useState<
+    'promptpay' | 'line' | 'coupon' | null
+  >(null);
   const [couponInput, setCouponInput] = useState('');
   const [couponError, setCouponError] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -111,6 +112,7 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
     code: string;
     transRef: string;
     amount: number;
+    autoActivated: boolean;
   } | null>(null);
 
   const paidTiers = useMemo(() => {
@@ -193,7 +195,10 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
     ? config.contactUrl.trim()
     : '';
 
-  const handleCopy = async (text: string, field: 'promptpay' | 'line') => {
+  const handleCopy = async (
+    text: string,
+    field: 'promptpay' | 'line' | 'coupon'
+  ) => {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -206,17 +211,19 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
     }
   };
 
-  const handleSlipFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSlipFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+    if (!/^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(file.type)) {
       setSlipError('รองรับเฉพาะไฟล์รูปสลิป JPG, PNG หรือ WEBP');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setSlipError('ไฟล์รูปต้องมีขนาดไม่เกิน 5 MB');
+    if (file.size > 15 * 1024 * 1024) {
+      setSlipError('ไฟล์รูปมีขนาดใหญ่เกิน 15 MB กรุณาเลือกไฟล์ที่เล็กลง');
       return;
     }
 
@@ -224,43 +231,40 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
     setVerifiedCoupon(null);
     setIsVerifyingSlip(true);
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const dataUrl = String(reader.result || '');
-        const res = await verifyPaymentSlipWithSlipOk({
-          tierId: activeCoreId,
-          imageDataUrl: dataUrl,
-          mimeType: file.type,
-        });
-        if (!res.ok || !res.licenseCode) {
-          setSlipError(res.message || 'ตรวจสอบสลิปไม่สำเร็จ');
-          return;
-        }
-        setVerifiedCoupon({
-          code: res.licenseCode,
-          transRef: res.transRef || '',
-          amount: res.amount || expectedAmount,
-        });
-        setCouponInput(res.licenseCode);
-        window.setTimeout(() => {
-          onSubmitCouponAndLogin(res.licenseCode!);
-        }, 700);
-      } catch (err) {
-        setSlipError(
-          err instanceof Error
-            ? err.message
-            : 'เกิดข้อผิดพลาดระหว่างตรวจสอบสลิป'
-        );
-      } finally {
-        setIsVerifyingSlip(false);
+    try {
+      const compressed = await compressSlipImageFile(file);
+      if (compressed.compressedBytes > 4 * 1024 * 1024) {
+        setSlipError('ไม่สามารถบีบอัดไฟล์รูปให้อยู่ในขนาดที่รองรับได้ กรุณาแคปภาพใหม่');
+        return;
       }
-    };
-    reader.onerror = () => {
+
+      const res = await verifyPaymentSlipWithSlipOk({
+        tierId: activeCoreId,
+        imageDataUrl: compressed.dataUrl,
+        mimeType: compressed.mimeType,
+      });
+
+      if (!res.ok || !res.licenseCode) {
+        setSlipError(res.message || 'ตรวจสอบสลิปไม่สำเร็จ');
+        return;
+      }
+
+      setVerifiedCoupon({
+        code: res.licenseCode,
+        transRef: res.transRef || '',
+        amount: res.amount || expectedAmount,
+        autoActivated: Boolean(res.autoActivated),
+      });
+      setCouponInput(res.licenseCode);
+    } catch (err) {
+      setSlipError(
+        err instanceof Error
+          ? err.message
+          : 'เกิดข้อผิดพลาดระหว่างตรวจสอบสลิป'
+      );
+    } finally {
       setIsVerifyingSlip(false);
-      setSlipError('ไม่สามารถอ่านไฟล์รูปภาพได้');
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   const handleCouponSubmit = (e: React.FormEvent) => {
@@ -506,12 +510,14 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
             />
 
             {verifiedCoupon ? (
-              <div className="flex items-center justify-between gap-3 bg-emerald-100/80 border border-emerald-300 rounded-lg px-3 py-2.5 text-emerald-950">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold truncate">
-                      ตรวจสลิปผ่าน! คูปอง {verifiedCoupon.code}
+              <div className="bg-emerald-100/80 border border-emerald-300 rounded-xl p-3 text-emerald-950 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-extrabold">
+                      {verifiedCoupon.autoActivated
+                        ? 'เปิดใช้งานแพ็กเกจให้บัญชีของคุณทันทีแล้ว!'
+                        : 'ตรวจสลิปผ่าน! รับรหัสคูปองของคุณ'}
                     </div>
                     <div className="text-[11px] text-emerald-800 font-mono tabular-nums truncate">
                       Ref: {verifiedCoupon.transRef} ·{' '}
@@ -519,13 +525,45 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSubmitCouponAndLogin(verifiedCoupon.code)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  เปิดสิทธิ์เลย
-                </button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-emerald-200 rounded-lg px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold text-stone-500">
+                      รหัสคูปอง (คัดลอกไว้แชร์เพื่อนในกลุ่มได้)
+                    </div>
+                    <div className="font-mono text-sm font-extrabold tracking-wider text-slate-900 select-all">
+                      {verifiedCoupon.code}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(verifiedCoupon.code, 'coupon')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      {copiedField === 'coupon' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>คัดลอกแล้ว</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>คัดลอกรหัส</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSubmitCouponAndLogin(verifiedCoupon.code)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      {verifiedCoupon.autoActivated
+                        ? 'เข้าเล่นเลย'
+                        : 'เข้าสู่ระบบเปิดสิทธิ์'}
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : (
               <button
@@ -537,7 +575,7 @@ export const LandingPurchaseModal: React.FC<LandingPurchaseModalProps> = ({
                 {isVerifyingSlip ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
-                    <span>กำลังตรวจสอบสลิปและออกคูปอง...</span>
+                    <span>กำลังบีบอัดและตรวจสอบสลิป...</span>
                   </>
                 ) : (
                   <>

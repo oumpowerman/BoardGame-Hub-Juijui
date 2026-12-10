@@ -343,6 +343,7 @@ export function createSocialEloRouter(
         roomId: String(body.roomId),
         roomCode: String(body.roomCode || ''),
         roomName: String(body.roomName || 'ห้องเกม'),
+        gameId: body.gameId ? String(body.gameId) : undefined,
         fromUid,
         fromName: String(body.fromName || 'ผู้เล่น'),
         toUid,

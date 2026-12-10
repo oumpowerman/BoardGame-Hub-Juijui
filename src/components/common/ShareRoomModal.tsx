@@ -9,6 +9,7 @@ interface ShareRoomModalProps {
   roomId: string;
   roomCode: string;
   roomName?: string;
+  gameSlug?: string;
 }
 
 export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
@@ -17,17 +18,21 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
   roomId,
   roomCode,
   roomName,
+  gameSlug,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [localQrDataUrl, setLocalQrDataUrl] = useState<string>('');
 
   const getJoinUrl = () => {
+    const gameQuery = gameSlug
+      ? `game=${encodeURIComponent(gameSlug)}&`
+      : '';
     if (typeof window !== 'undefined') {
       const origin = window.location.origin;
-      return `${origin}/?room=${encodeURIComponent(roomId)}&code=${encodeURIComponent(roomCode)}`;
+      return `${origin}/?${gameQuery}room=${encodeURIComponent(roomId)}&code=${encodeURIComponent(roomCode)}`;
     }
-    return `https://tabletopnexus.app/?room=${roomId}&code=${roomCode}`;
+    return `https://tabletopnexus.app/?${gameQuery}room=${roomId}&code=${roomCode}`;
   };
 
   const joinUrl = getJoinUrl();

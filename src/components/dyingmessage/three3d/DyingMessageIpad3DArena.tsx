@@ -32,6 +32,7 @@ export interface DyingMessageIpad3DArenaProps {
   isGameOver: boolean;
   isPaused?: boolean;
   focusedCardId?: string | null;
+  topRightOffset?: boolean;
   onInspectCard: (cardId: string, roundNumber: number) => void;
   onInspectShowcaseProp?: (showcaseId: ShowcasePropId) => void;
   onWebGLError?: () => void;
@@ -51,6 +52,7 @@ export const DyingMessageIpad3DArena: React.FC<
   isGameOver,
   isPaused = false,
   focusedCardId = null,
+  topRightOffset = false,
   onInspectCard,
   onInspectShowcaseProp,
   onWebGLError,
@@ -194,8 +196,13 @@ export const DyingMessageIpad3DArena: React.FC<
     }
   }, []);
 
-  const { orbitRef, handleZoomBy, handleResetCamera, bindGestures } =
-    useDyingMessageOrbitGestures(performTapRaycast);
+  const {
+    orbitRef,
+    applyResponsiveFraming,
+    handleZoomBy,
+    handleResetCamera,
+    bindGestures,
+  } = useDyingMessageOrbitGestures(performTapRaycast);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -215,11 +222,36 @@ export const DyingMessageIpad3DArena: React.FC<
     bundleRef.current = bundle;
     const { renderer, scene, scheduleNextFrame, attachResizeObserver, dispose } =
       bundle;
-    const width = Math.max(container.clientWidth || 840, 320);
-    const height = Math.max(container.clientHeight || 520, 240);
+    const width = Math.max(container.clientWidth || 840, 280);
+    const height = Math.max(container.clientHeight || 520, 200);
+    const initialRowCount = Math.max(
+      liveDataRef.current.displayedEvidenceRounds.length,
+      1
+    );
+    const initialFraming = applyResponsiveFraming(
+      width / height,
+      initialRowCount,
+      true
+    );
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 60);
-    camera.position.set(0, 5.15, 5.45);
+    // Keep table and golden truth-reveal cards crisp even at pulled-back portrait distances
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.density = 0.022;
+    }
+
+    const camera = new THREE.PerspectiveCamera(
+      initialFraming.fov,
+      width / height,
+      0.1,
+      70
+    );
+    const initHoriz =
+      Math.cos(initialFraming.defaultPitch) * initialFraming.defaultDistance;
+    const initY = Math.max(
+      0.65,
+      Math.sin(initialFraming.defaultPitch) * initialFraming.defaultDistance
+    );
+    camera.position.set(0, initY, initHoriz);
     camera.lookAt(0, 0.12, 0.08);
 
     const tableStage = createDetectiveNoirTableStage();
@@ -263,7 +295,17 @@ export const DyingMessageIpad3DArena: React.FC<
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
 
-    const detachResize = attachResizeObserver(camera, 320, 240);
+    const detachResize = attachResizeObserver(camera, 280, 200, () => {
+      const rowCount = Math.max(
+        liveDataRef.current.displayedEvidenceRounds.length,
+        1
+      );
+      const framing = applyResponsiveFraming(camera.aspect, rowCount, false);
+      if (Math.abs(camera.fov - framing.fov) > 0.05) {
+        camera.fov = framing.fov;
+        camera.updateProjectionMatrix();
+      }
+    });
 
     const currentLookAt = new THREE.Vector3(0, 0.12, 0.08);
     const targetLookAt = new THREE.Vector3(0, 0.12, 0.08);
@@ -386,7 +428,7 @@ export const DyingMessageIpad3DArena: React.FC<
       }
       dispose();
     };
-  }, [orbitRef]);
+  }, [orbitRef, applyResponsiveFraming]);
 
   // Synchronize Suspect Perimeter 3D Tokens
   useEffect(() => {
@@ -453,6 +495,17 @@ export const DyingMessageIpad3DArena: React.FC<
     const maxAnisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
     const totalRows = latestRounds.length;
 
+    // Refit framing smoothly whenever multi-row Game Over spread expands or collapses
+    const framing = applyResponsiveFraming(
+      ctx.camera.aspect,
+      Math.max(totalRows, 1),
+      false
+    );
+    if (Math.abs(ctx.camera.fov - framing.fov) > 0.05) {
+      ctx.camera.fov = framing.fov;
+      ctx.camera.updateProjectionMatrix();
+    }
+
     latestRounds.forEach((evRound, rowIdx) => {
       const zOffset =
         totalRows === 1 ? 0.12 : (rowIdx - (totalRows - 1) / 2) * 1.85;
@@ -480,54 +533,57 @@ export const DyingMessageIpad3DArena: React.FC<
         ctx.activeCardHandles.push({ ...handle, baseScale: cardScale });
       });
     });
-  }, [cardsRenderKey]);
+  }, [cardsRenderKey, applyResponsiveFraming]);
 
   return (
     <div
-      className="relative w-full h-full overflow-hidden rounded-3xl border-2 border-sky-500/35 bg-[#0b0f19] shadow-2xl select-none touch-none cursor-grab active:cursor-grabbing"
+      className="relative w-full h-full overflow-hidden bg-[#0b0f19] select-none touch-none cursor-grab active:cursor-grabbing"
       {...bindGestures}
     >
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Camera Orbit / Zoom / Reset Toolbar (Solid surface, no backdrop-blur over WebGL) */}
       <div
-        className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5"
+        className={`absolute right-2.5 z-10 flex flex-col items-end gap-1.5 ${
+          topRightOffset ? 'top-13' : 'top-2.5'
+        }`}
         onPointerDown={(e) => e.stopPropagation()}
         onPointerUp={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={() => handleZoomBy(-0.95)}
-          aria-label="ซูมเข้าโต๊ะ 3D"
-          title="ซูมเข้าโต๊ะ 3D"
-          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleZoomBy(0.95)}
-          aria-label="ซูมออกโต๊ะ 3D"
-          title="ซูมออกโต๊ะ 3D"
-          className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={handleResetCamera}
-          aria-label="รีเซ็ตมุมกล้องโต๊ะ 3D"
-          title="รีเซ็ตมุมกล้อง"
-          className="h-10 sm:h-9 px-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">รีเซ็ตมุมกล้อง</span>
-        </button>
-      </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleZoomBy(-0.95)}
+            aria-label="ซูมเข้าโต๊ะ 3D"
+            title="ซูมเข้าโต๊ะ 3D"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleZoomBy(0.95)}
+            aria-label="ซูมออกโต๊ะ 3D"
+            title="ซูมออกโต๊ะ 3D"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-sky-400/40 text-sky-200 flex items-center justify-center shadow-lg cursor-pointer"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetCamera}
+            aria-label="รีเซ็ตมุมกล้องโต๊ะ 3D"
+            title="รีเซ็ตมุมกล้อง"
+            className="h-10 sm:h-9 px-2.5 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1 shadow-lg cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">รีเซ็ตกล้อง</span>
+          </button>
+        </div>
 
-      {/* Subtle Corner Helper for 3D Table Gestures */}
-      <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 rounded-xl bg-slate-950/90 border border-sky-400/35 px-3 py-1 text-[11px] font-bold text-sky-200 shadow-lg">
-        🧊 ลากหมุน 360° · ก้มเงย · ถ่างนิ้วซูม · แตะโมเดลหรือการ์ด 3D เพื่อเปิดส่อง 360°
+        <div className="pointer-events-none hidden sm:block rounded-lg bg-slate-950/85 border border-sky-400/30 px-2.5 py-0.5 text-[10px] font-bold text-sky-200/90 shadow">
+          🧊 ลากหมุน 360° · ถ่างนิ้วซูม · แตะโมเดลเพื่อส่องดู
+        </div>
       </div>
     </div>
   );

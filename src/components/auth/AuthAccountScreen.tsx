@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -51,8 +51,13 @@ import {
   AuthCharacterId,
   AuthCharacterPose,
   AuthRimMood,
-} from './three3d/authRimCharacterModels';
-import { AuthCardRimCharacterStage } from './three3d/AuthCardRimCharacterStage';
+} from './three3d/authRimCharacterMeta';
+
+const LazyAuthCardRimCharacterStage = lazy(() =>
+  import('./three3d/AuthCardRimCharacterStage').then((mod) => ({
+    default: mod.AuthCardRimCharacterStage,
+  }))
+);
 
 interface AuthAccountScreenProps {
   onLoginSuccess: (profile: UserProfile) => void;
@@ -574,15 +579,24 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
           transition={{ duration: 0.34, ease: AUTH_EASE }}
           className="w-full"
         >
-          {/* 3D Miniature Game Character Walking Along the Top Rim of the Card */}
-          <AuthCardRimCharacterStage
-            characterId={characterId}
-            pose={characterPose}
-            gazeRatio={gazeRatio}
-            typingLength={activeNameText.length}
-            prefersReducedMotion={prefersReducedMotion}
-            onCycleCharacter={handleCycleCharacter}
-          />
+          {/* 3D Miniature Game Character Walking Along the Top Rim of the Card (lazy-loaded on Login) */}
+          <Suspense
+            fallback={
+              <div
+                aria-hidden="true"
+                className="relative w-full h-[82px] sm:h-[104px] -mb-[2px] z-20 select-none"
+              />
+            }
+          >
+            <LazyAuthCardRimCharacterStage
+              characterId={characterId}
+              pose={characterPose}
+              gazeRatio={gazeRatio}
+              typingLength={activeNameText.length}
+              prefersReducedMotion={prefersReducedMotion}
+              onCycleCharacter={handleCycleCharacter}
+            />
+          </Suspense>
 
           {/* Pastel Luminous Rim Card */}
           <PastelLuminousCardWrapper rimMood={rimMood}>

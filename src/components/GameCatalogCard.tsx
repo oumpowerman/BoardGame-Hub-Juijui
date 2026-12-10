@@ -254,6 +254,8 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
                   : activeCoverSource
               }
               alt={`ภาพหน้าปกบอร์ดเกม ${game.titleTh}`}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={onImageError}
               animate={

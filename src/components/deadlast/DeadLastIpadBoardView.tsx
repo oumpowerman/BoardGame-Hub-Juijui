@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -9,26 +9,25 @@ import {
   ChevronUp,
   Crown,
   Eye,
-  EyeOff,
   Loader2,
   LogOut,
   Maximize2,
   Minimize2,
   RotateCcw,
+  Settings,
   Smartphone,
   Sparkles,
   Tablet,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 import { getDeadLastColorMeta } from '../../data/deadLastData';
-import {
-  useBrowserFullscreen,
-  useIpadViewportContext,
-} from '../common/IpadFullscreenViewport';
+import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
 import { DeadLastCircularHeistArena } from './DeadLastCircularHeistArena';
 import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
 
@@ -75,18 +74,43 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
   onAdvanceNextRound,
   onResetToLobby,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
   const { isImmersiveMode, setImmersiveMode } = useIpadViewportContext();
   const [isHudCollapsed, setIsHudCollapsed] = useState<boolean>(false);
-  const [showAllStandings, setShowAllStandings] = useState<boolean>(false);
+  const [isStandingsExpanded, setIsStandingsExpanded] =
+    useState<boolean>(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState<boolean>(false);
   const [isPodiumMinimized, setIsPodiumMinimized] = useState<boolean>(false);
 
   const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
-  const {
-    isBrowserFullscreen,
-    isStandalone,
-    isIOSOrIpadOS,
-    toggleBrowserFullscreen,
-  } = useBrowserFullscreen();
+
+  const handleEnterUnifiedFullscreen = async () => {
+    setShowSettingsMenu(false);
+    setIsHudCollapsed(true);
+    setImmersiveMode(true);
+    try {
+      if (!document.fullscreenElement) {
+        const el = containerRef.current || document.documentElement;
+        if (el.requestFullscreen) {
+          await el.requestFullscreen();
+        }
+      }
+    } catch {
+      // Optional on iOS Safari; in-app 100% fullscreen still activates
+    }
+  };
+
+  const handleExitUnifiedFullscreen = async () => {
+    setIsHudCollapsed(false);
+    setImmersiveMode(false);
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore if not in native browser fullscreen
+    }
+  };
 
   useEffect(() => {
     if (room.status === 'dl_game_over') {
@@ -102,10 +126,6 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
   const sortedStandings = [...players].sort(
     (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
   );
-  const displayedStandings = showAllStandings
-    ? sortedStandings
-    : sortedStandings.slice(0, 6);
-  const hiddenStandingsCount = Math.max(0, sortedStandings.length - 6);
 
   const needsAudioUnlock =
     isDesignatedSpeaker &&
@@ -116,8 +136,11 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
   const championCol = getDeadLastColorMeta(champion?.dlColorId);
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#07060a] text-zinc-100">
-      {/* 1. Translucent Minimal Floating Top HUD (Collapsible for 100% Zero-Clutter Heist Table) */}
+    <div
+      ref={containerRef}
+      className="relative flex h-full w-full flex-col overflow-hidden overscroll-none bg-[#07060a] text-zinc-100"
+    >
+      {/* 1. Single-Row Conflict-Free Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2.5">
         <AnimatePresence mode="wait">
           {!effectiveHudCollapsed ? (
@@ -127,82 +150,94 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -24, opacity: 0 }}
               transition={{ duration: 0.22 }}
-              className="pointer-events-auto mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-[#0d0a14]/88 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+              className="pointer-events-auto mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-[#0d0a14]/92 px-3.5 py-2 shadow-2xl backdrop-blur-md"
             >
-              {/* Left: Game Title, Room Code, Round & Alive Count */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-black tracking-wider text-amber-400">
-                  💰 DEAD LAST
+              {/* Left: Game Title, Room Code, Round, Alive Count & Default-Collapsed Circular Avatars */}
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 overflow-hidden">
+                <span className="shrink-0 text-xs font-black tracking-wider text-amber-400">
+                  💰<span className="hidden sm:inline"> DEAD LAST</span>
                 </span>
-                <span className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300">
+                <span className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-black text-amber-300 tabular-nums">
                   #{room.roomCode}
                 </span>
-                <span className="text-xs font-bold text-zinc-200 tabular-nums">
-                  รอบที่ {room.dlRoundNumber || 1} · รอด {livingPlayers.length}/
-                  {players.length} คน · เป้า {targetScore}★
+                <span className="truncate text-xs font-bold text-zinc-200 tabular-nums">
+                  รอบ {room.dlRoundNumber || 1} · รอด {livingPlayers.length}/
+                  {players.length}
+                  <span className="hidden sm:inline">
+                    {' '}
+                    คน · เป้า {targetScore}★
+                  </span>
                 </span>
-              </div>
 
-              {/* Center: Compact Gold Standings Pills (Expandable for 7–12 players) */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {displayedStandings.map((p, idx) => {
-                  const col = getDeadLastColorMeta(p.dlColorId);
-                  const score = scores[p.id] ?? 0;
-                  const isAlive = aliveSet.has(p.id);
-                  return (
-                    <div
-                      key={`hud_gold_${p.id}`}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2 py-0.5 text-xs ${
-                        idx === 0 && score > 0
-                          ? 'border-amber-400/70 bg-amber-500/20 font-black text-white'
-                          : isAlive
-                          ? 'border-zinc-700 bg-zinc-900/80 font-semibold text-zinc-200'
-                          : 'border-zinc-800 bg-zinc-950/60 text-zinc-500 opacity-60'
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-black ${col.bgClass} ${col.badgeTextClass}`}
-                      >
-                        {col.symbol}
-                      </span>
-                      <span className="max-w-[70px] truncate">{p.name}</span>
-                      <span className="font-mono font-black text-amber-300 tabular-nums">
-                        {score}★
-                      </span>
-                    </div>
-                  );
-                })}
-
-                {hiddenStandingsCount > 0 && (
+                {/* Default-Collapsed Circular Standings Avatars */}
+                <div className="hidden md:flex items-center gap-1.5 ml-1">
                   <button
                     type="button"
-                    onClick={() => setShowAllStandings((v) => !v)}
-                    className="inline-flex cursor-pointer items-center gap-0.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-300 hover:bg-amber-500/25"
-                    title="แสดง/ย่อตารางคะแนนครบทุกคน"
+                    onClick={() => setIsStandingsExpanded((v) => !v)}
+                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-zinc-900/90 px-2.5 text-[11px] font-black text-amber-200 hover:bg-zinc-800"
                   >
-                    {showAllStandings ? (
-                      <>
-                        <span>ย่อ</span>
-                        <ChevronUp className="h-3 w-3" />
-                      </>
+                    <Users className="h-3 w-3 text-amber-300" />
+                    <span>คะแนน ({players.length})</span>
+                    {isStandingsExpanded ? (
+                      <ChevronUp className="h-3 w-3" />
                     ) : (
-                      <>
-                        <span>+{hiddenStandingsCount} คน</span>
-                        <ChevronDown className="h-3 w-3" />
-                      </>
+                      <ChevronDown className="h-3 w-3" />
                     )}
                   </button>
-                )}
+
+                  {isStandingsExpanded &&
+                    sortedStandings.map((p, idx) => {
+                      const col = getDeadLastColorMeta(p.dlColorId);
+                      const score = scores[p.id] ?? 0;
+                      const isAlive = aliveSet.has(p.id);
+                      return (
+                        <div
+                          key={`hud_gold_avatar_${p.id}`}
+                          title={`${p.name} (${score}★)`}
+                          className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-black ${
+                            idx === 0 && score > 0
+                              ? 'border-amber-300 bg-amber-400 text-zinc-950'
+                              : isAlive
+                              ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
+                              : 'border-zinc-800 bg-zinc-950 text-zinc-500 opacity-60'
+                          }`}
+                        >
+                          <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
+                            {p.avatarUrl ? (
+                              <img
+                                src={p.avatarUrl}
+                                alt={p.name}
+                                referrerPolicy="no-referrer"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              p.name.slice(0, 2).toUpperCase()
+                            )}
+                          </span>
+                          <span
+                            className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full border border-zinc-950 text-[7px] font-black ${col.bgClass} ${col.badgeTextClass}`}
+                          >
+                            {col.symbol}
+                          </span>
+                          {score > 0 && (
+                            <span className="absolute -top-1.5 -right-1.5 rounded-full bg-amber-400 px-1 font-mono text-[8px] font-black text-zinc-950 tabular-nums">
+                              {score}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
 
-              {/* Right: Quick Phase Action CTA + Complete Audio/Speaker/Fullscreen/Hide HUD Controls */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              {/* Right: Quick Phase Action CTA + Unified Settings Popover + Single Unified Fullscreen Button */}
+              <div className="flex shrink-0 items-center gap-1.5">
                 {room.status === 'dl_collusion' && onForceRevealVotes && (
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={onForceRevealVotes}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -218,7 +253,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onProceedAfterReveal}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -234,7 +269,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onAdvanceNextRound}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-400 px-3 py-1.5 text-xs font-black text-zinc-950 shadow hover:bg-emerald-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-emerald-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-emerald-300 disabled:opacity-50"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -249,7 +284,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsPodiumMinimized(false)}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
                   >
                     <Trophy className="h-3.5 w-3.5 text-amber-300" />
                     <span>แท่นแชมป์</span>
@@ -261,132 +296,157 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onResetToLobby}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>เริ่มเกมใหม่</span>
                   </button>
                 )}
 
-                {/* Audio Control 1: Replay GM Voice */}
-                <button
-                  type="button"
-                  onClick={onReplayGm}
-                  aria-label="ทวนเสียงพากย์ GM"
-                  className="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/90 p-1.5 text-amber-300 hover:bg-zinc-800"
-                  title="ทวนเสียงพากย์ GM"
-                >
-                  🔊
-                </button>
-
-                {/* Audio Control 2: Toggle GM Voice TTS */}
-                <button
-                  type="button"
-                  onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
-                  aria-label="เปิดหรือปิดเสียงพากย์ GM"
-                  className="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/90 p-1.5 text-zinc-200 hover:bg-zinc-800"
-                  title={
-                    isVoiceEnabled
-                      ? 'เสียงพากย์ GM: เปิดอยู่'
-                      : 'เสียงพากย์ GM: ปิดอยู่'
-                  }
-                >
-                  {isVoiceEnabled ? (
-                    <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                  ) : (
-                    <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                  )}
-                </button>
-
-                {/* Audio Control 3: Toggle SFX */}
-                <button
-                  type="button"
-                  onClick={() => setIsSfxEnabled(!isSfxEnabled)}
-                  aria-label="เปิดหรือปิดเสียงเอฟเฟกต์"
-                  className="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/90 p-1.5 text-zinc-200 hover:bg-zinc-800"
-                  title={
-                    isSfxEnabled
-                      ? 'เสียงเอฟเฟกต์ SFX: เปิดอยู่'
-                      : 'เสียงเอฟเฟกต์ SFX: ปิดอยู่'
-                  }
-                >
-                  {isSfxEnabled ? (
-                    <Bell className="h-3.5 w-3.5 text-amber-300" />
-                  ) : (
-                    <BellOff className="h-3.5 w-3.5 text-zinc-500" />
-                  )}
-                </button>
-
-                {/* Audio Control 4: Switch Active Speaker Output (iPad vs Host) */}
-                <button
-                  type="button"
-                  onClick={onToggleSpeakerMode}
-                  aria-label="สลับลำโพงหลักระหว่าง iPad กับโฮสต์"
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-bold ${
-                    activeSpeakerMode === 'ipad'
-                      ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                      : 'border-zinc-700 bg-zinc-900/90 text-zinc-300'
-                  }`}
-                  title={
-                    activeSpeakerMode === 'ipad'
-                      ? 'ลำโพงหลัก: ออกเสียงที่จอ iPad (แตะเพื่อสลับไปมือถือโฮสต์)'
-                      : 'ลำโพงหลัก: ออกเสียงที่มือถือโฮสต์ (แตะเพื่อสลับมาที่จอ iPad)'
-                  }
-                >
-                  {activeSpeakerMode === 'ipad' ? (
-                    <>
-                      <Tablet className="h-3.5 w-3.5 text-amber-300" />
-                      <span className="hidden lg:inline">เสียง: iPad</span>
-                    </>
-                  ) : (
-                    <>
-                      <Smartphone className="h-3.5 w-3.5 text-zinc-400" />
-                      <span className="hidden lg:inline">เสียง: โฮสต์</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onOpenRuleGuide}
-                  aria-label="กติกา Dead Last"
-                  className="cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/90 p-1.5 text-zinc-200 hover:bg-zinc-800"
-                  title="กติกา Dead Last"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                </button>
-                {!isStandalone && !isIOSOrIpadOS && (
+                {/* Unified Settings & Audio Popover */}
+                <div className="relative">
                   <button
                     type="button"
-                    onClick={() => void toggleBrowserFullscreen()}
-                    aria-label="ขยายเต็มจอ"
-                    className="cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/20 p-1.5 text-amber-200 hover:bg-amber-500/30"
-                    title="ขยายเต็มจอ 100%"
+                    onClick={() => setShowSettingsMenu((v) => !v)}
+                    aria-label="ตั้งค่าโต๊ะและเสียง"
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
+                      showSettingsMenu
+                        ? 'border-amber-300 bg-amber-400 text-zinc-950 font-black'
+                        : 'border-zinc-700 bg-zinc-900/90 text-zinc-200 hover:bg-zinc-800'
+                    }`}
                   >
-                    {isBrowserFullscreen ? (
-                      <Minimize2 className="h-3.5 w-3.5" />
-                    ) : (
-                      <Maximize2 className="h-3.5 w-3.5" />
-                    )}
+                    <Settings className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">ตั้งค่า</span>
                   </button>
-                )}
+
+                  <AnimatePresence>
+                    {showSettingsMenu && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setShowSettingsMenu(false)}
+                        />
+                        <motion.div
+                          key="dl-settings-popover"
+                          initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                          transition={{ duration: 0.16 }}
+                          className="absolute top-10 right-0 z-40 w-[min(18rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-4.5rem)] overflow-y-auto space-y-3 rounded-2xl border border-amber-500/45 bg-[#0d0a14] p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)]"
+                        >
+                          <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                            <span className="text-xs font-black text-amber-300">
+                              ⚙️ ตั้งค่าเสียงพากย์ & กติกา Dead Last
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowSettingsMenu(false)}
+                              aria-label="ปิดเมนูตั้งค่า"
+                              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {/* 1. Audio & Speaker Output */}
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-bold text-zinc-200 hover:bg-zinc-800"
+                            >
+                              {isVoiceEnabled ? (
+                                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+                              )}
+                              <span>{isVoiceEnabled ? 'เสียง GM: เปิด' : 'เสียง GM: ปิด'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setIsSfxEnabled(!isSfxEnabled)}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-bold text-zinc-200 hover:bg-zinc-800"
+                            >
+                              {isSfxEnabled ? (
+                                <Bell className="h-3.5 w-3.5 text-amber-300" />
+                              ) : (
+                                <BellOff className="h-3.5 w-3.5 text-zinc-500" />
+                              )}
+                              <span>{isSfxEnabled ? 'SFX: เปิด' : 'SFX: ปิด'}</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={onReplayGm}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-bold text-amber-300 hover:bg-zinc-800"
+                            >
+                              <span>🔊 ทวนเสียงพากย์</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={onToggleSpeakerMode}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/15 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                            >
+                              {activeSpeakerMode === 'ipad' ? (
+                                <>
+                                  <Tablet className="h-3.5 w-3.5 text-amber-300" />
+                                  <span>ลำโพง: iPad</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Smartphone className="h-3.5 w-3.5 text-zinc-400" />
+                                  <span>ลำโพง: โฮสต์</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+
+                          {/* 2. Rule Guide & Exit iPad Mode */}
+                          <div className="grid grid-cols-2 gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSettingsMenu(false);
+                                onOpenRuleGuide();
+                              }}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-bold text-zinc-200 hover:bg-zinc-800"
+                            >
+                              <BookOpen className="h-3.5 w-3.5 text-amber-300" />
+                              <span>กติกา</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSettingsMenu(false);
+                                onExitIpadMode();
+                              }}
+                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/70 text-xs font-black text-rose-200 hover:bg-rose-900"
+                            >
+                              <LogOut className="h-3.5 w-3.5" />
+                              <span>ออกจากจอ iPad</span>
+                            </button>
+                          </div>
+                        </motion.div>
+                      </>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* Single Unified Fullscreen Button at Top-Right */}
                 <button
                   type="button"
-                  onClick={() => setIsHudCollapsed(true)}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900/90 px-2 py-1 text-[11px] font-bold text-zinc-200 hover:bg-zinc-800"
-                  title="ซ่อนแถบด้านบนเพื่อชมโต๊ะกลม 100%"
+                  onClick={() => void handleEnterUnifiedFullscreen()}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2 sm:px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                  title="ขยายเต็มจอและซ่อนแถบด้านบน"
+                  aria-label="ขยายเต็มจอ"
                 >
-                  <EyeOff className="h-3.5 w-3.5 text-amber-300" />
-                  <span className="hidden sm:inline">ซ่อน HUD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onExitIpadMode}
-                  aria-label="ออกจากโหมดจอ iPad"
-                  className="cursor-pointer rounded-xl border border-rose-500/40 bg-rose-950/70 p-1.5 text-rose-200 hover:bg-rose-900/80"
-                  title="ออกจากโหมดจอ iPad"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">เต็มจอ</span>
                 </button>
               </div>
             </motion.div>
@@ -396,22 +456,18 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               initial={{ y: -16, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -16, opacity: 0 }}
-              className="pointer-events-auto ml-auto flex w-fit items-center gap-2 rounded-2xl border border-amber-500/45 bg-[#0d0a14]/85 px-3 py-1.5 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md tabular-nums"
+              className="pointer-events-auto ml-auto flex w-fit items-center gap-2"
             >
-              <span>
-                รอบ {room.dlRoundNumber || 1} · รอด {livingPlayers.length}/
-                {players.length}
-              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setIsHudCollapsed(false);
-                  setImmersiveMode(false);
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-amber-400 px-2 py-0.5 text-[11px] font-black text-zinc-950"
+                onClick={() => void handleExitUnifiedFullscreen()}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/55 bg-[#0d0a14]/92 px-3 text-xs font-black text-amber-200 shadow-2xl backdrop-blur-md tabular-nums"
               >
-                <Eye className="h-3 w-3" />
-                <span>แสดง HUD</span>
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>
+                  ออกจากเต็มจอ · รอบ {room.dlRoundNumber || 1} · รอด{' '}
+                  {livingPlayers.length}/{players.length}
+                </span>
               </button>
             </motion.div>
           )}
@@ -493,17 +549,18 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               </div>
 
               {/* Scrollable Podium & Full 12-Player Standings Body */}
-              <div className="flex-1 space-y-5 overflow-y-auto p-6">
+              <div className="flex-1 space-y-4 sm:space-y-5 overflow-y-auto p-4 sm:p-6">
                 {/* Champion Spotlight Banner */}
                 {champion && (
-                  <div className="rounded-3xl border border-amber-400/60 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-amber-500/20 p-5 text-center shadow-inner">
-                    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white/30 text-2xl font-black shadow-lg ${championCol.bgClass} ${championCol.badgeTextClass}">
-                      <span
-                        className={`flex h-14 w-14 items-center justify-center rounded-2xl text-2xl font-black ${championCol.bgClass} ${championCol.badgeTextClass}`}
-                      >
-                        {championCol.symbol}
-                      </span>
-                    </div>
+                  <div className="rounded-3xl border border-amber-400/60 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-amber-500/20 p-4 sm:p-5 text-center shadow-inner">
+                    <motion.div
+                      initial={{ scale: 0.7, rotateY: 90 }}
+                      animate={{ scale: 1, rotateY: 0 }}
+                      transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                      className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white/30 text-2xl font-black shadow-lg ${championCol.bgClass} ${championCol.badgeTextClass}`}
+                    >
+                      {championCol.symbol}
+                    </motion.div>
                     <div className="mt-2 text-xs font-black tracking-widest text-amber-300 uppercase">
                       🏆 แชมป์ผู้พิชิตทองคำสูงสุด 🏆
                     </div>
@@ -528,8 +585,14 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     );
                     const isFirst = idx === 0;
                     return (
-                      <div
+                      <motion.div
                         key={p.id}
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                          delay: 0.1 + idx * 0.045,
+                          duration: 0.24,
+                        }}
                         className={`flex flex-col justify-between rounded-2xl border p-3 ${
                           isFirst
                             ? 'border-amber-400 bg-amber-500/15'
@@ -559,12 +622,19 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                           </span>
                         </div>
                         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-amber-400"
-                            style={{ width: `${pct}%` }}
+                          <motion.div
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: pct / 100 }}
+                            transition={{
+                              delay: 0.22 + idx * 0.045,
+                              duration: 0.55,
+                              ease: 'easeOut',
+                            }}
+                            style={{ transformOrigin: 'left center' }}
+                            className="h-full w-full rounded-full bg-amber-400"
                           />
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
                 </div>

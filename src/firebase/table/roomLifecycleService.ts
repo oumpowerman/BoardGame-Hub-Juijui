@@ -12,6 +12,7 @@ import {
   limit,
   onSnapshot,
   Unsubscribe,
+  writeBatch,
 } from '../../services/roomPersistenceBridge';
 import {
   db,
@@ -252,6 +253,54 @@ export async function findRoomByCode(
   }
 }
 
+// 2.5 Find Room by Document ID or 4-Digit Code (with fallback extraction from room_timestamp_CODE)
+export async function findRoomByIdOrCode(
+  roomOrCode: string,
+  fallbackCode?: string
+): Promise<FirestoreRoom | null> {
+  await ensureAuthUser();
+  const primary = (roomOrCode || '').trim();
+  const secondary = (fallbackCode || '').trim();
+  if (!primary && !secondary) return null;
+
+  // 1. If a 4-digit code was explicitly provided as primary or secondary, try 4-digit lookup first
+  const candidate4Digit =
+    primary.length === 4 && /^[a-zA-Z0-9]{4}$/.test(primary)
+      ? primary.toUpperCase()
+      : secondary.length === 4 && /^[a-zA-Z0-9]{4}$/.test(secondary)
+      ? secondary.toUpperCase()
+      : null;
+
+  // 2. If primary looks like a full document ID (e.g. room_1733_1234), try direct document fetch first
+  if (primary.length > 4) {
+    try {
+      const snap = await getDoc(doc(db, 'rooms', primary));
+      if (snap.exists()) {
+        const data = snap.data() as Omit<FirestoreRoom, 'id'>;
+        if (!isRoomExpired(data, Date.now())) {
+          return { id: snap.id, ...data };
+        }
+        void cleanupSingleExpiredRoom(snap.id);
+      }
+    } catch {
+      // Fallback to code lookup below
+    }
+  }
+
+  if (candidate4Digit) {
+    const byCode = await findRoomByCode(candidate4Digit);
+    if (byCode) return byCode;
+  }
+
+  // 3. Extract trailing _XXXX from room_timestamp_XXXX if present
+  const suffixMatch = primary.match(/_([a-zA-Z0-9]{4})$/);
+  if (suffixMatch?.[1]) {
+    return findRoomByCode(suffixMatch[1].toUpperCase());
+  }
+
+  return null;
+}
+
 // 3. Join Table Room by Room ID
 export async function joinTableRoom(
   roomId: string,
@@ -279,7 +328,7 @@ export async function joinTableRoom(
         void cleanupSingleExpiredRoom(roomId);
       }
       const expiredErr = new Error(
-        'ห้องนี้หมดอายุการใช้งานเนื่องจากไม่มีการเล่นเกิน 24 ชั่วโมง และถูกยุบเรียบร้อยแล้ว'
+        'ห้องนี้หมดอายุการใช้งานเนื่องจากไม่มีการเคลื่อนไหวเกินเวลาที่กำหนด และถูกยุบเรียบร้อยแล้ว'
       );
       expiredErr.name = 'RoomExpiredError';
       throw expiredErr;
@@ -536,21 +585,19 @@ export async function removePlayer(
   }
 }
 
-// 8. Delete Room completely
+// 8. Delete Room completely (Single Batch Commit)
 export async function deleteTableRoom(roomId: string): Promise<void> {
   try {
-    const playersSnap = await getDocs(
-      collection(db, 'rooms', roomId, 'players')
-    );
-    for (const d of playersSnap.docs) {
-      await deleteDoc(doc(db, 'rooms', roomId, 'players', d.id));
-    }
     try {
       const invitesSnap = await getDocs(
         query(collection(db, 'room_invites'), where('roomId', '==', roomId))
       );
-      for (const invDoc of invitesSnap.docs) {
-        await deleteDoc(doc(db, 'room_invites', invDoc.id));
+      if (!invitesSnap.empty) {
+        const invBatch = writeBatch(db);
+        for (const invDoc of invitesSnap.docs) {
+          invBatch.delete(doc(db, 'room_invites', invDoc.id));
+        }
+        await invBatch.commit();
       }
     } catch {
       // Best-effort invite cleanup
@@ -561,7 +608,7 @@ export async function deleteTableRoom(roomId: string): Promise<void> {
   }
 }
 
-// 9. Reset Room to Play Again (Game-Scoped Reset back to Step 1 Lobby)
+// 9. Reset Room to Play Again (Game-Scoped Reset back to Step 1 Lobby in Single Batch Commit)
 export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
   const roomRef = doc(db, 'rooms', roomId);
   const playersRef = collection(db, 'rooms', roomId, 'players');
@@ -573,6 +620,7 @@ export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
     ]);
     const roomData = roomSnap.data() as FirestoreRoom | undefined;
     const gameId = roomData?.gameId ?? 'cheese-thief';
+    const batch = writeBatch(db);
 
     for (const d of playersSnap.docs) {
       const playerReset: Record<string, unknown> = {
@@ -596,7 +644,7 @@ export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
           guesserJudgmentVote: '',
         });
       }
-      await updateDoc(doc(db, 'rooms', roomId, 'players', d.id), playerReset);
+      batch.update(doc(db, 'rooms', roomId, 'players', d.id), playerReset);
     }
 
     const roomReset: Record<string, unknown> = {
@@ -628,21 +676,30 @@ export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
       });
     }
 
-    await updateDoc(roomRef, roomReset);
+    batch.update(roomRef, roomReset);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
   }
 }
 
-// 10. Real-Time Listener for ALL Active Rooms (Auto-filters & sweeps >24h inactive rooms)
+// 10. Real-Time Listener for Active Rooms (Per-Game Sharded when gameId is provided; Auto-sweeps expired rooms)
 export function listenToActiveRooms(
-  onUpdate: (rooms: FirestoreRoom[]) => void
+  onUpdate: (rooms: FirestoreRoom[]) => void,
+  gameId?: string
 ): Unsubscribe {
-  const q = query(
-    collection(db, 'rooms'),
-    orderBy('createdAt', 'desc'),
-    limit(30)
-  );
+  const q = gameId
+    ? query(
+        collection(db, 'rooms'),
+        where('gameId', '==', gameId),
+        orderBy('createdAt', 'desc'),
+        limit(30)
+      )
+    : query(
+        collection(db, 'rooms'),
+        orderBy('createdAt', 'desc'),
+        limit(30)
+      );
   return onSnapshot(
     q,
     (snap) => {

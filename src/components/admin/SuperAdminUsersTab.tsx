@@ -5,11 +5,10 @@ import {
   Ban,
   ChevronLeft,
   ChevronRight,
+  KeyRound,
   Loader2,
   RefreshCw,
   Search,
-  UserMinus,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { UserProfile } from '../../firebase/userService';
@@ -35,15 +34,22 @@ interface SuperAdminUsersTabProps {
   refreshTrigger: number;
 }
 
-type UserFilterId = 'all' | 'active_seat' | 'unseated' | 'vip_admin' | 'banned';
+type UserFilterId =
+  | 'all'
+  | 'plus'
+  | 'pro'
+  | 'ultra_enterprise'
+  | 'vip_admin'
+  | 'banned';
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 const USER_FILTER_OPTIONS: ReadonlyArray<{ id: UserFilterId; label: string }> = [
   { id: 'all', label: 'ทั้งหมด' },
-  { id: 'active_seat', label: 'ครองที่นั่ง' },
-  { id: 'unseated', label: 'นอกที่นั่ง' },
-  { id: 'vip_admin', label: 'Ultra+ / Admin' },
+  { id: 'plus', label: 'Plus (ทั่วไป)' },
+  { id: 'pro', label: 'Pro' },
+  { id: 'ultra_enterprise', label: 'Ultra / Enterprise' },
+  { id: 'vip_admin', label: 'Admin / VIP' },
   { id: 'banned', label: 'ถูกแบน' },
 ];
 
@@ -71,6 +77,10 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
   const [confirmBanUser, setConfirmBanUser] = useState<UserProfile | null>(null);
   const [banReasonInput, setBanReasonInput] = useState<string>('');
 
+  // Quick coupon assignment state
+  const [assignCouponUser, setAssignCouponUser] = useState<UserProfile | null>(null);
+  const [couponCodeInput, setCouponCodeInput] = useState<string>('');
+
   const [paged, setPaged] = useState<PaginatedResponse<UserProfile>>({
     items: [],
     totalCount: 0,
@@ -80,6 +90,7 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
   });
 
   const hasLoadedRef = useRef<boolean>(false);
+  const lastRefreshTriggerRef = useRef<number>(refreshTrigger);
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -127,10 +138,13 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
     void loadUsers();
   }, [loadUsers]);
 
+  // Only re-fetch when explicit refreshTrigger increments (eliminates WebSocket loop lag)
   useEffect(() => {
+    if (refreshTrigger === lastRefreshTriggerRef.current) return;
+    lastRefreshTriggerRef.current = refreshTrigger;
     if (!hasLoadedRef.current) return;
     void loadUsers({ silent: true });
-  }, [refreshTrigger, config.activeSeatCount, config.updatedAt, loadUsers]);
+  }, [refreshTrigger, loadUsers]);
 
   const runUserAction = async (
     u: UserProfile,
@@ -143,12 +157,46 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
         ...updates,
         accountName: u.accountName,
       });
+
+      // Instant local optimistic sync so the row updates without delay
+      setPaged((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.uid !== u.uid) return item;
+          const nextLicenseKey =
+            updates.licenseKey === null || updates.licenseKey === ''
+              ? undefined
+              : updates.licenseKey !== undefined
+              ? updates.licenseKey
+              : updates.packageTier !== undefined
+              ? undefined
+              : item.licenseKey;
+          return {
+            ...item,
+            ...(updates.packageTier !== undefined
+              ? { packageTier: updates.packageTier }
+              : {}),
+            licenseKey: nextLicenseKey,
+            ...(updates.isBanned !== undefined
+              ? { isBanned: updates.isBanned }
+              : {}),
+            ...(updates.banReason !== undefined
+              ? { banReason: updates.banReason }
+              : {}),
+          };
+        }),
+      }));
+
       notify('success', successText);
       if (confirmBanUser?.uid === u.uid) {
         setConfirmBanUser(null);
         setBanReasonInput('');
       }
-      await loadUsers({ silent: true });
+      if (assignCouponUser?.uid === u.uid) {
+        setAssignCouponUser(null);
+        setCouponCodeInput('');
+      }
+      void loadUsers({ silent: true });
     } catch (err) {
       notify(
         'error',
@@ -171,6 +219,7 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
   const startIdx =
     paged.totalCount === 0 ? 0 : (paged.page - 1) * paged.pageSize + 1;
   const endIdx = Math.min(paged.totalCount, paged.page * paged.pageSize);
+  const effectiveTiers = getEffectivePackageTiers(config);
 
   return (
     <motion.div
@@ -261,6 +310,67 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
         </div>
       </div>
 
+      {/* Inline Coupon Assignment Bar */}
+      <AnimatePresence>
+        {assignCouponUser && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            className="px-5 py-3.5 bg-sky-50 border-b border-sky-200 flex flex-col md:flex-row md:items-center justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-sky-950 min-w-0">
+              <KeyRound className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>
+                ผูกคูปองแพ็กเกจให้{' '}
+                <strong className="font-bold">{assignCouponUser.accountName}</strong>:
+              </span>
+              <input
+                type="text"
+                value={couponCodeInput}
+                onChange={(e) =>
+                  setCouponCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))
+                }
+                placeholder="กรอกรหัสคูปอง เช่น ULTRA-10"
+                className="w-48 px-2.5 py-1.5 rounded-md bg-white border border-sky-300 text-xs font-mono text-slate-900 focus:outline-none focus:border-sky-600"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyUid === assignCouponUser.uid}
+                onClick={() => {
+                  setAssignCouponUser(null);
+                  setCouponCodeInput('');
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={busyUid === assignCouponUser.uid || !couponCodeInput.trim()}
+                onClick={() =>
+                  void runUserAction(
+                    assignCouponUser,
+                    { licenseKey: couponCodeInput.trim() },
+                    `ผูกคูปอง ${couponCodeInput.trim()} ให้ ${assignCouponUser.accountName} เรียบร้อยแล้ว`
+                  )
+                }
+                className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {busyUid === assignCouponUser.uid && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>บันทึกคูปอง</span>
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* 2-Step Inline Ban Confirmation Bar */}
       <AnimatePresence>
         {confirmBanUser && (
@@ -346,8 +456,9 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
               <th className="py-2.5 px-4">ผู้ใช้งาน</th>
-              <th className="py-2.5 px-4 whitespace-nowrap">สถานะสิทธิ์</th>
-              <th className="py-2.5 px-4 text-right whitespace-nowrap">จัดการ</th>
+              <th className="py-2.5 px-4 whitespace-nowrap">ระดับแพ็กเกจ (สิทธิ์เปิดห้อง)</th>
+              <th className="py-2.5 px-4 whitespace-nowrap">รหัสคูปองที่ผูกอยู่</th>
+              <th className="py-2.5 px-4 text-right whitespace-nowrap">เปลี่ยนแพ็กเกจ & จัดการ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">
@@ -358,7 +469,10 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                     <div className="h-3.5 w-44 bg-slate-200 rounded animate-pulse" />
                   </td>
                   <td className="px-4 py-2.5">
-                    <div className="h-3.5 w-32 bg-slate-200 rounded animate-pulse" />
+                    <div className="h-3.5 w-28 bg-slate-200 rounded animate-pulse" />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <div className="h-3.5 w-24 bg-slate-200 rounded animate-pulse" />
                   </td>
                   <td className="px-4 py-2.5 text-right">
                     <div className="h-6 w-48 bg-slate-200 rounded animate-pulse ml-auto" />
@@ -367,7 +481,7 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
               ))
             ) : paged.items.length === 0 ? (
               <tr>
-                <td colSpan={3} className="py-12 px-4 text-center space-y-2">
+                <td colSpan={4} className="py-12 px-4 text-center space-y-2">
                   <div className="text-sm font-semibold text-slate-700">
                     ไม่พบบัญชีผู้ใช้ที่ตรงกับเงื่อนไข
                   </div>
@@ -388,15 +502,15 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
               </tr>
             ) : (
               paged.items.map((u) => {
-                const isSeatedBase = config.activeSeatUids.includes(u.uid);
                 const coreTier = normalizeCoreTierId(u.packageTier);
                 const tierLabel = getTierDisplayLabel(u.packageTier);
+                const tierObj =
+                  effectiveTiers.find((t) => t.id === coreTier) || effectiveTiers[0];
                 const isAdmin =
                   u.isSuperAdmin ||
                   u.packageTier === 'super_admin' ||
                   (u.email || '').toLowerCase() === PRIMARY_SUPER_ADMIN_EMAIL;
                 const isRowBusy = busyUid === u.uid;
-                const effectiveTiers = getEffectivePackageTiers(config);
 
                 const tierToneClass =
                   coreTier === 'enterprise'
@@ -405,7 +519,7 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                     ? 'text-violet-700 font-semibold'
                     : coreTier === 'pro'
                     ? 'text-sky-700 font-semibold'
-                    : 'text-amber-700 font-semibold';
+                    : 'text-slate-700 font-semibold';
 
                 return (
                   <tr
@@ -426,7 +540,7 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                       <div className="text-xs font-medium text-slate-700">
                         {isAdmin ? (
                           <span className="text-indigo-700 font-semibold">
-                            Super Admin
+                            Super Admin · ปลดล็อกทุกเกม
                           </span>
                         ) : u.isBanned ? (
                           <span className="text-rose-700 font-semibold">
@@ -435,70 +549,61 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                         ) : (
                           <>
                             <span className={tierToneClass}>{tierLabel}</span>
-                            <span
-                              className={`ml-1.5 ${
-                                isSeatedBase
-                                  ? 'text-emerald-700'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              · {isSeatedBase ? 'ครองที่นั่ง' : 'นอกที่นั่ง'}
+                            <span className="text-slate-500 font-mono tabular-nums">
+                              {' '}
+                              · โฮสต์รับได้ {tierObj.maxSeats} คน/ห้อง
                             </span>
                           </>
-                        )}
-                        {u.licenseKey && (
-                          <span className="text-slate-500 font-mono">
-                            {' '}
-                            · {u.licenseKey}
-                          </span>
                         )}
                       </div>
                     </td>
 
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {u.licenseKey ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-mono font-semibold text-slate-800">
+                            {u.licenseKey}
+                          </span>
+                          {!isAdmin && (
+                            <button
+                              type="button"
+                              disabled={isRowBusy}
+                              onClick={() =>
+                                void runUserAction(
+                                  u,
+                                  { licenseKey: null },
+                                  `ล้างรหัสคูปองของ ${u.accountName} แล้ว`
+                                )
+                              }
+                              title="ถอดรหัสคูปองออกจากผู้ใช้นี้"
+                              className="px-1.5 py-0.5 rounded border border-slate-300 hover:border-rose-300 text-[10px] text-slate-500 hover:text-rose-700 cursor-pointer"
+                            >
+                              ล้างคูปอง
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-2 text-slate-400">
+                          <span>—</span>
+                          {!isAdmin && (
+                            <button
+                              type="button"
+                              disabled={isRowBusy}
+                              onClick={() => {
+                                setAssignCouponUser(u);
+                                setCouponCodeInput('');
+                              }}
+                              className="text-[11px] text-sky-700 hover:underline font-medium cursor-pointer"
+                            >
+                              + ผูกคูปอง
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
-                        {isSeatedBase ? (
-                          <button
-                            type="button"
-                            disabled={isRowBusy}
-                            onClick={() =>
-                              void runUserAction(
-                                u,
-                                { seatAction: 'revoke_base_seat' },
-                                `ถอดที่นั่งของ ${u.accountName} แล้ว`
-                              )
-                            }
-                            className="px-2.5 py-1.5 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors"
-                          >
-                            {isRowBusy ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <UserMinus className="w-3 h-3" />
-                            )}
-                            <span>ถอดที่นั่ง</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isRowBusy || Boolean(u.isBanned)}
-                            onClick={() =>
-                              void runUserAction(
-                                u,
-                                { seatAction: 'grant_base_seat' },
-                                `เพิ่ม ${u.accountName} เข้าโควตาที่นั่งแล้ว`
-                              )
-                            }
-                            className="px-2.5 py-1.5 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors"
-                          >
-                            {isRowBusy ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <UserPlus className="w-3 h-3" />
-                            )}
-                            <span>ดึงเข้าที่นั่ง</span>
-                          </button>
-                        )}
-
                         {!isAdmin && (
                           <select
                             aria-label={`เปลี่ยนแพ็กเกจของ ${u.accountName}`}
@@ -510,15 +615,15 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                               const nextLabel = getTierDisplayLabel(nextTier);
                               void runUserAction(
                                 u,
-                                { packageTier: nextTier },
+                                { packageTier: nextTier, licenseKey: null },
                                 `ปรับแพ็กเกจของ ${u.accountName} เป็น ${nextLabel} แล้ว`
                               );
                             }}
-                            className="px-2 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 focus:outline-none focus:border-slate-900"
+                            className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-800 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 focus:outline-none focus:border-slate-900"
                           >
                             {effectiveTiers.map((t) => (
                               <option key={t.id} value={t.id}>
-                                {t.name} ({t.maxSeats})
+                                {t.name} ({t.maxSeats} คน/ห้อง)
                               </option>
                             ))}
                           </select>
@@ -546,7 +651,11 @@ export const SuperAdminUsersTab: React.FC<SuperAdminUsersTabProps> = ({
                                 : 'bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-800'
                             }`}
                           >
-                            <Ban className="w-3 h-3" />
+                            {isRowBusy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Ban className="w-3 h-3" />
+                            )}
                             <span>{u.isBanned ? 'ปลดแบน' : 'แบน'}</span>
                           </button>
                         )}

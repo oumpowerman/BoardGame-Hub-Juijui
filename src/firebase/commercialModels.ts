@@ -104,6 +104,8 @@ export interface VerifySlipResponse {
   amount?: number;
   transRef?: string;
   verifiedAt?: string;
+  autoActivated?: boolean;
+  retryAfterSeconds?: number;
 }
 
 export interface ActiveSeatHolderItem {
@@ -265,7 +267,7 @@ export const DEFAULT_PRICING_TIERS: PricingTierCard[] = [
 
 export function buildDefaultCommercialConfig(): CommercialConfigDoc {
   return {
-    enforceGlobalQuota: true,
+    enforceGlobalQuota: false,
     baseMaxSeats: CENTRAL_PACKAGE_TIER_MAX_SEATS.plus,
     excludeIpadFromQuota: true,
     activeSeatUids: [],

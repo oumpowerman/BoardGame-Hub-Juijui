@@ -4,11 +4,13 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
+  Gamepad2,
   KeyRound,
   Loader2,
   Lock,
   Settings,
   ShieldCheck,
+  Store,
   Users,
   X,
 } from 'lucide-react';
@@ -26,10 +28,11 @@ import {
 import { FirestoreRoom } from '../../firebase/tableService';
 import { AnimatedCounter } from './AnimatedCounter';
 import { SuperAdminPackagesTab } from './SuperAdminPackagesTab';
+import { SuperAdminActiveRoomsTab } from './SuperAdminActiveRoomsTab';
 import { SuperAdminUsersTab } from './SuperAdminUsersTab';
 import { SuperAdminLicensesTab } from './SuperAdminLicensesTab';
 import { SuperAdminStorefrontTab } from './SuperAdminStorefrontTab';
-import { SuperAdminAuditLogTab } from './SuperAdminAuditLogTab';
+import { SuperAdminSystemAndAuditTab } from './SuperAdminSystemAndAuditTab';
 import { getEffectivePackageTiers } from '../../utils/packageEntitlement';
 
 interface SuperAdminDashboardScreenProps {
@@ -39,7 +42,13 @@ interface SuperAdminDashboardScreenProps {
   onBackToCatalog?: () => void;
 }
 
-type AdminTabId = 'quota' | 'users' | 'licenses' | 'storefront' | 'audit';
+type AdminTabId =
+  | 'quota'
+  | 'rooms'
+  | 'users'
+  | 'licenses'
+  | 'storefront'
+  | 'system';
 
 interface PastelCardTheme {
   idleSurface: string;
@@ -63,6 +72,16 @@ const PASTEL_CARD_THEMES: Record<AdminTabId, PastelCardTheme> = {
     titleActive: 'text-amber-950',
     barColor: 'bg-amber-500',
   },
+  rooms: {
+    idleSurface:
+      'bg-emerald-50/55 border-emerald-200/75 hover:bg-emerald-50/90 hover:border-emerald-300',
+    activeSurface:
+      'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300/60 shadow-lg shadow-emerald-200/50',
+    iconBoxIdle: 'bg-emerald-100/80 text-emerald-700',
+    iconBoxActive: 'bg-emerald-200/90 text-emerald-900',
+    titleActive: 'text-emerald-950',
+    barColor: 'bg-emerald-500',
+  },
   users: {
     idleSurface:
       'bg-sky-50/55 border-sky-200/75 hover:bg-sky-50/90 hover:border-sky-300',
@@ -85,15 +104,15 @@ const PASTEL_CARD_THEMES: Record<AdminTabId, PastelCardTheme> = {
   },
   storefront: {
     idleSurface:
-      'bg-emerald-50/55 border-emerald-200/75 hover:bg-emerald-50/90 hover:border-emerald-300',
+      'bg-teal-50/55 border-teal-200/75 hover:bg-teal-50/90 hover:border-teal-300',
     activeSurface:
-      'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-300/60 shadow-lg shadow-emerald-200/50',
-    iconBoxIdle: 'bg-emerald-100/80 text-emerald-700',
-    iconBoxActive: 'bg-emerald-200/90 text-emerald-900',
-    titleActive: 'text-emerald-950',
-    barColor: 'bg-emerald-500',
+      'bg-teal-50 border-teal-400 ring-2 ring-teal-300/60 shadow-lg shadow-teal-200/50',
+    iconBoxIdle: 'bg-teal-100/80 text-teal-700',
+    iconBoxActive: 'bg-teal-200/90 text-teal-900',
+    titleActive: 'text-teal-950',
+    barColor: 'bg-teal-500',
   },
-  audit: {
+  system: {
     idleSurface:
       'bg-rose-50/55 border-rose-200/75 hover:bg-rose-50/90 hover:border-rose-300',
     activeSurface:
@@ -117,6 +136,7 @@ export const SuperAdminDashboardScreen: React.FC<
     text: string;
   } | null>(null);
 
+  const [liveRoomsCount, setLiveRoomsCount] = useState<number>(activeRooms.length);
   const [totalUsersCount, setTotalUsersCount] = useState<number>(0);
   const [totalLicensesCount, setTotalLicensesCount] = useState<number>(0);
   const [totalAuditCount, setTotalAuditCount] = useState<number>(0);
@@ -125,6 +145,10 @@ export const SuperAdminDashboardScreen: React.FC<
   const [isReauthing, setIsReauthing] = useState<boolean>(false);
   const [reauthError, setReauthError] = useState<string | null>(null);
   const [authGeneration, setAuthGeneration] = useState<number>(0);
+
+  useEffect(() => {
+    setLiveRoomsCount(activeRooms.length);
+  }, [activeRooms.length]);
 
   const loadAdminOverviewCounts = useCallback(() => {
     void fetchAdminUsersPaginated({ page: 1, pageSize: 5 })
@@ -156,7 +180,13 @@ export const SuperAdminDashboardScreen: React.FC<
 
   const handleInlineAdminReauth = async (e: React.FormEvent) => {
     e.preventDefault();
-    const email = (currentUser.email || PRIMARY_SUPER_ADMIN_EMAIL)
+    const email = (
+      currentUser.email ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('tabletop_admin_email')
+        : null) ||
+      PRIMARY_SUPER_ADMIN_EMAIL
+    )
       .trim()
       .toLowerCase();
     const pin = reauthPin.trim();
@@ -232,48 +262,63 @@ export const SuperAdminDashboardScreen: React.FC<
       meta: `${effectiveTiers.map((t) => `${t.name} ${t.maxSeats}`).join(' · ')}`,
     },
     {
+      id: 'rooms',
+      label: 'ห้องเกมที่เปิดสด',
+      icon: Gamepad2,
+      valueNode: (
+        <>
+          <AnimatedCounter value={liveRoomsCount} durationMs={460} />
+          <span className="text-sm font-sans font-medium text-slate-500 ml-1">
+            ห้อง
+          </span>
+        </>
+      ),
+      meta: 'ดูโต๊ะสด · ปิดห้องค้าง',
+    },
+    {
       id: 'users',
-      label: 'บัญชีผู้ใช้ทั้งหมด',
+      label: 'บัญชีผู้ใช้',
       icon: Users,
       valueNode: <AnimatedCounter value={totalUsersCount} durationMs={540} />,
-      meta: 'บัญชีในระบบ',
+      meta: 'ปรับแพ็กเกจ · ผูกคูปอง',
     },
     {
       id: 'licenses',
       label: 'คูปองแพ็กเกจ',
       icon: KeyRound,
       valueNode: <AnimatedCounter value={totalLicensesCount} durationMs={540} />,
-      meta: 'รหัสที่ออกแล้ว',
+      meta: 'สร้างรหัส · วันหมดอายุ',
     },
     {
       id: 'storefront',
-      label: 'หน้าร้านและแอดมิน',
-      icon: Settings,
+      label: 'หน้าร้าน & ชำระเงิน',
+      icon: Store,
       valueNode: (
-        <>
-          <AnimatedCounter
-            value={config.adminEmails.length}
-            durationMs={460}
-          />
-          <span className="text-sm font-sans font-medium text-slate-500 ml-1">
-            แอดมิน
-          </span>
-        </>
+        <span className="text-base font-sans font-bold text-slate-800">
+          {config.slipOkEnabled ? 'SlipOK เปิด' : 'พร้อมเพย์'}
+        </span>
       ),
-      meta: 'LINE · หน้าจอกั้น · PIN',
+      meta: 'QR รับเงิน · ตรวจสลิป · วิธีเล่น',
     },
     {
-      id: 'audit',
-      label: 'ประวัติระบบ',
-      icon: ClipboardList,
-      valueNode: <AnimatedCounter value={totalAuditCount} durationMs={540} />,
-      meta: 'บันทึกสด · ส่งออก CSV',
+      id: 'system',
+      label: 'ตั้งค่าระบบ & ประวัติ',
+      icon: Settings,
+      valueNode: (
+        <span className="inline-flex items-baseline gap-1">
+          <AnimatedCounter value={totalAuditCount} durationMs={540} />
+          <span className="text-xs font-sans font-medium text-slate-500">
+            บันทึก
+          </span>
+        </span>
+      ),
+      meta: `PIN · แอดมิน (${config.adminEmails.length}) · CSV`,
     },
   ];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Dark Command Header — No Duplicate Back Button, Live Rooms on Right */}
+      {/* Dark Command Header */}
       <motion.header
         initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -285,32 +330,37 @@ export const SuperAdminDashboardScreen: React.FC<
             Super Admin · {currentUser.email || PRIMARY_SUPER_ADMIN_EMAIL}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight text-balance">
-            ศูนย์ควบคุมระบบและโควตา
+            ศูนย์ควบคุมแพ็กเกจและโต๊ะเกมสด
           </h1>
         </div>
 
-        <div className="flex items-baseline sm:flex-col sm:items-end gap-2 sm:gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={() => setActiveTab('rooms')}
+          className="flex items-baseline sm:flex-col sm:items-end gap-2 sm:gap-0.5 shrink-0 text-left sm:text-right hover:opacity-90 cursor-pointer"
+          title="คลิกเพื่อจัดการห้องเกมที่เปิดสด"
+        >
           <span className="text-xs text-slate-400 font-medium">
-            โต๊ะเกมที่เปิดสด
+            โต๊ะเกมที่เปิดสด (คลิกเพื่อจัดการ)
           </span>
           <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
             <AnimatedCounter
-              value={activeRooms.length}
+              value={liveRoomsCount}
               durationMs={480}
               className={`text-2xl font-bold ${
-                activeRooms.length > 0 ? 'text-emerald-400' : 'text-white'
+                liveRoomsCount > 0 ? 'text-emerald-400' : 'text-white'
               }`}
             />
             <span className="text-xs font-sans text-slate-400">ห้อง</span>
           </div>
-        </div>
+        </button>
       </motion.header>
 
-      {/* Unified 5 Pastel Interactive Card-Tabs (Zero Duplicate Tab Bar) */}
+      {/* Unified 6 Interactive Card-Tabs */}
       <div
         role="tablist"
         aria-label="หมวดหมู่การจัดการระบบ Super Admin"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"
       >
         {cardTabs.map((card, idx) => {
           const Icon = card.icon;
@@ -340,7 +390,7 @@ export const SuperAdminDashboardScreen: React.FC<
                 ease: SMOOTH_EASE,
               }}
               onClick={() => setActiveTab(card.id)}
-              className={`relative text-left p-4 rounded-2xl border overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
+              className={`relative text-left p-3.5 rounded-2xl border overflow-hidden transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
                 isActive ? theme.activeSurface : theme.idleSurface
               }`}
             >
@@ -361,7 +411,7 @@ export const SuperAdminDashboardScreen: React.FC<
                 </span>
               </div>
 
-              <div className="text-2xl font-bold text-slate-900 mt-2.5 font-mono tabular-nums leading-tight">
+              <div className="text-xl font-bold text-slate-900 mt-2 font-mono tabular-nums leading-tight truncate">
                 {card.valueNode}
               </div>
 
@@ -385,7 +435,7 @@ export const SuperAdminDashboardScreen: React.FC<
         })}
       </div>
 
-      {/* Inline Super Admin Session Re-Verification Prompt (after page refresh) */}
+      {/* Inline Super Admin Session Re-Verification Prompt (only if token missing/expired) */}
       {needsAdminReauth && (
         <form
           onSubmit={handleInlineAdminReauth}
@@ -400,7 +450,7 @@ export const SuperAdminDashboardScreen: React.FC<
                 ยืนยันรหัส PIN แอดมินเพื่อเปิดใช้งานคำสั่งหลังบ้าน
               </div>
               <p className="text-xs text-amber-900/80 mt-0.5">
-                เซสชันความปลอดภัยของ {currentUser.email || PRIMARY_SUPER_ADMIN_EMAIL} หมดอายุหลังรีเฟรชหน้า — กรอกรหัส PIN แอดมินเพื่อยืนยันสิทธิ์ทันทีโดยไม่ต้องออกจากระบบ
+                กรุณากรอกรหัส PIN แอดมินของ {currentUser.email || PRIMARY_SUPER_ADMIN_EMAIL} เพื่อยืนยันสิทธิ์ในแท็บนี้
               </p>
               {reauthError && (
                 <p className="text-xs font-semibold text-rose-700 mt-1.5">
@@ -482,6 +532,14 @@ export const SuperAdminDashboardScreen: React.FC<
           />
         )}
 
+        {activeTab === 'rooms' && (
+          <SuperAdminActiveRoomsTab
+            key="tab-rooms"
+            notify={notify}
+            onActiveRoomCountChange={setLiveRoomsCount}
+          />
+        )}
+
         {activeTab === 'users' && (
           <SuperAdminUsersTab
             key="tab-users"
@@ -509,10 +567,13 @@ export const SuperAdminDashboardScreen: React.FC<
           />
         )}
 
-        {activeTab === 'audit' && (
-          <SuperAdminAuditLogTab
-            key="tab-audit"
+        {activeTab === 'system' && (
+          <SuperAdminSystemAndAuditTab
+            key="tab-system"
+            config={config}
+            notify={notify}
             onTotalCountChange={setTotalAuditCount}
+            refreshTrigger={usersRefreshTick}
           />
         )}
       </AnimatePresence>

@@ -130,6 +130,7 @@ export const HowToPlayMediaSurface: React.FC<MediaSurfaceProps> = ({
         src={activeImgSrc}
         alt={card.title}
         loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => {
           if (imgStage === 'primary' && resolved.fallbackImageUrl) {

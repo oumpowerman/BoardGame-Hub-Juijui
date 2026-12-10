@@ -126,6 +126,46 @@ interface RoomFullPayload {
   players: Record<string, Record<string, unknown>>;
 }
 
+interface RoomBatchCommitResponse {
+  ok: boolean;
+  touchedRoomIds?: string[];
+  deletedRoomIds?: string[];
+  snapshots?: RoomFullPayload[];
+}
+
+function isRoomFullPayload(value: unknown): value is RoomFullPayload {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<RoomFullPayload>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.trim().length > 0 &&
+    Boolean(candidate.room && typeof candidate.room === 'object') &&
+    Boolean(candidate.players && typeof candidate.players === 'object')
+  );
+}
+
+function applyAuthoritativeRoomDoc(doc: unknown): void {
+  if (isRoomFullPayload(doc)) {
+    enterpriseWsClient.publishLocalRoomSnapshot(doc);
+  }
+}
+
+function applyBatchCommitResult(res: RoomBatchCommitResponse | undefined): void {
+  if (!res) return;
+  if (Array.isArray(res.deletedRoomIds)) {
+    for (const deletedId of res.deletedRoomIds) {
+      if (typeof deletedId === 'string' && deletedId.trim()) {
+        enterpriseWsClient.publishLocalRoomDeleted(deletedId);
+      }
+    }
+  }
+  if (Array.isArray(res.snapshots)) {
+    for (const snap of res.snapshots) {
+      applyAuthoritativeRoomDoc(snap);
+    }
+  }
+}
+
 function isBridgeDoc(ref: unknown): ref is BridgeDocRef {
   return Boolean(
     ref && typeof ref === 'object' && (ref as BridgeDocRef).__bridgeType === 'doc'
@@ -415,20 +455,28 @@ export async function setDoc(
   if (!isBridgeDoc(ref)) return;
   if (ref.target === 'room') {
     if (options?.merge) {
-      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(data),
-      });
+      const updated = await enterpriseFetch<RoomFullPayload>(
+        `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(data),
+        }
+      );
+      applyAuthoritativeRoomDoc(updated);
     } else {
-      await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-      });
+      const created = await enterpriseFetch<RoomFullPayload>(
+        `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(data),
+        }
+      );
+      applyAuthoritativeRoomDoc(created);
     }
     return;
   }
   if (ref.target === 'player' && ref.playerId) {
-    await enterpriseFetch(
+    const updated = await enterpriseFetch<RoomFullPayload>(
       `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
         ref.playerId
       )}?merge=${options?.merge ? 'true' : 'false'}`,
@@ -437,6 +485,7 @@ export async function setDoc(
         body: JSON.stringify(data),
       }
     );
+    applyAuthoritativeRoomDoc(updated);
   }
 }
 
@@ -448,14 +497,18 @@ export async function updateDoc(
   if (!isBridgeDoc(ref)) return;
   const payload = normalizeUpdatePayload(dataOrField, moreFieldsAndValues);
   if (ref.target === 'room') {
-    await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
+    const updated = await enterpriseFetch<RoomFullPayload>(
+      `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    );
+    applyAuthoritativeRoomDoc(updated);
     return;
   }
   if (ref.target === 'player' && ref.playerId) {
-    await enterpriseFetch(
+    const updated = await enterpriseFetch<RoomFullPayload>(
       `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
         ref.playerId
       )}?merge=true`,
@@ -464,6 +517,7 @@ export async function updateDoc(
         body: JSON.stringify(payload),
       }
     );
+    applyAuthoritativeRoomDoc(updated);
   }
 }
 
@@ -473,10 +527,11 @@ export async function deleteDoc(ref: any): Promise<void> {
     await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
       method: 'DELETE',
     });
+    enterpriseWsClient.publishLocalRoomDeleted(ref.roomId);
     return;
   }
   if (ref.target === 'player' && ref.playerId) {
-    await enterpriseFetch(
+    const res = await enterpriseFetch<{ ok: boolean; doc?: RoomFullPayload | null }>(
       `/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}/players/${encodeURIComponent(
         ref.playerId
       )}`,
@@ -484,6 +539,9 @@ export async function deleteDoc(ref: any): Promise<void> {
         method: 'DELETE',
       }
     );
+    if (res?.doc) {
+      applyAuthoritativeRoomDoc(res.doc);
+    }
   }
 }
 
@@ -534,10 +592,14 @@ export function writeBatch(_firestoreDb: unknown): any {
     },
     async commit() {
       if (bridgeOps.length > 0) {
-        await enterpriseFetch('/api/enterprise/rooms/batch', {
-          method: 'POST',
-          body: JSON.stringify({ ops: bridgeOps }),
-        });
+        const res = await enterpriseFetch<RoomBatchCommitResponse>(
+          '/api/enterprise/rooms/batch',
+          {
+            method: 'POST',
+            body: JSON.stringify({ ops: bridgeOps }),
+          }
+        );
+        applyBatchCommitResult(res);
       }
     },
   };
@@ -628,13 +690,17 @@ export async function runTransaction<T>(
       const op = pendingOps[0];
       const expectedVersion = readVersions.get(op.roomId);
       try {
-        await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(op.roomId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            ...(op.data || {}),
-            ...(expectedVersion !== undefined ? { expectedVersion } : {}),
-          }),
-        });
+        const updated = await enterpriseFetch<RoomFullPayload>(
+          `/api/enterprise/rooms/${encodeURIComponent(op.roomId)}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              ...(op.data || {}),
+              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+            }),
+          }
+        );
+        applyAuthoritativeRoomDoc(updated);
         return result;
       } catch (err) {
         const e = err as { status?: number };
@@ -646,10 +712,14 @@ export async function runTransaction<T>(
       }
     }
 
-    await enterpriseFetch('/api/enterprise/rooms/batch', {
-      method: 'POST',
-      body: JSON.stringify({ ops: pendingOps }),
-    });
+    const batchRes = await enterpriseFetch<RoomBatchCommitResponse>(
+      '/api/enterprise/rooms/batch',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ops: pendingOps }),
+      }
+    );
+    applyBatchCommitResult(batchRes);
     return result;
   }
 
@@ -671,17 +741,6 @@ export function onSnapshot(
     const roomRef = refOrQuery;
     let active = true;
 
-    const refresh = () => {
-      void fetchRoomFullSafe(roomId)
-        .then((full) => {
-          if (!active) return;
-          emitNext(makeDocSnap(roomId, full ? full.room : null, roomRef));
-        })
-        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
-    };
-
-    refresh();
-
     const unsub = enterpriseWsClient.subscribe(`room:${roomId}`, (evt: EnterpriseWsEvent) => {
       if (!active) return;
       if (evt.type === 'enterprise:room_deleted') {
@@ -691,6 +750,17 @@ export function onSnapshot(
         emitNext(makeDocSnap(roomId, full ? full.room : null, roomRef));
       }
     });
+
+    const refresh = () => {
+      void fetchRoomFullSafe(roomId)
+        .then((full) => {
+          if (!active) return;
+          enterpriseWsClient.publishLocalRoomSnapshot(full, roomId);
+        })
+        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    };
+
+    refresh();
 
     const onReconnect = () => {
       if (active && document.visibilityState === 'visible') refresh();
@@ -730,16 +800,6 @@ export function onSnapshot(
       emitNext(makeQuerySnap(rows));
     };
 
-    const refresh = () => {
-      void fetchRoomFullSafe(roomId)
-        .then((full) => {
-          if (active) emitPlayers(full);
-        })
-        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
-    };
-
-    refresh();
-
     const unsub = enterpriseWsClient.subscribe(`room:${roomId}`, (evt: EnterpriseWsEvent) => {
       if (!active) return;
       if (evt.type === 'enterprise:room_deleted') {
@@ -748,6 +808,18 @@ export function onSnapshot(
         emitPlayers((evt.payload as RoomFullPayload | null) || null);
       }
     });
+
+    const refresh = () => {
+      void fetchRoomFullSafe(roomId)
+        .then((full) => {
+          if (active) {
+            enterpriseWsClient.publishLocalRoomSnapshot(full, roomId);
+          }
+        })
+        .catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    };
+
+    refresh();
 
     const onReconnect = () => {
       if (active && document.visibilityState === 'visible') refresh();
@@ -810,7 +882,13 @@ export function onSnapshot(
 
     refreshLobby();
 
-    const unsub = enterpriseWsClient.subscribe('lobby:updates', (evt: EnterpriseWsEvent) => {
+    const cleanGameFilter =
+      typeof gameFilter === 'string' ? gameFilter.trim().toLowerCase() : '';
+    const lobbyChannel = cleanGameFilter
+      ? `lobby:game:${cleanGameFilter}`
+      : 'lobby:updates';
+
+    const unsub = enterpriseWsClient.subscribe(lobbyChannel, (evt: EnterpriseWsEvent) => {
       if (!active) return;
       if (evt.type === 'enterprise:lobby_snapshot' && Array.isArray(evt.payload)) {
         lobbyMap.clear();

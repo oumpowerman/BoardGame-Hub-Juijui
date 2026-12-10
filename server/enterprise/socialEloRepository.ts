@@ -108,6 +108,7 @@ function mapRoomInviteRow(r: Record<string, unknown>): EnterpriseRoomInvite {
     roomId: String(r.room_id),
     roomCode: String(r.room_code),
     roomName: String(r.room_name),
+    ...(r.game_id ? { gameId: String(r.game_id) } : {}),
     fromUid: String(r.from_uid),
     fromName: String(r.from_name),
     toUid: String(r.to_uid),
@@ -368,6 +369,7 @@ export async function sendRoomInviteServer(params: {
   roomId: string;
   roomCode: string;
   roomName: string;
+  gameId?: string;
   fromUid: string;
   fromName: string;
   toUid: string;
@@ -379,6 +381,7 @@ export async function sendRoomInviteServer(params: {
     roomId: params.roomId,
     roomCode: params.roomCode,
     roomName: params.roomName,
+    ...(params.gameId ? { gameId: params.gameId } : {}),
     fromUid: params.fromUid,
     fromName: params.fromName,
     toUid: params.toUid,

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, Dices } from 'lucide-react';
 import {
   motion,
@@ -6,17 +6,20 @@ import {
   useScroll,
   useTransform,
 } from 'motion/react';
-import heroBoardgameCafeImg from '../../assets/images/hero_boardgame_cafe_1796630668622.jpg';
+import heroBoardgameCafeImg from '../../assets/images/hero_boardgame_cafe_1796630668622.webp';
 import { PLAYABLE_GAME_SLUGS } from '../../config/gameSlugs';
 import { CommercialConfigDoc } from '../../firebase/commercialService';
 import { getEffectivePackageTiers } from '../../utils/packageEntitlement';
 import { LandingGamesGallery } from './LandingGamesGallery';
 import { LandingPricingSection } from './LandingPricingSection';
-import {
-  LandingPurchaseModal,
-  PaidPackageTierId,
-} from './LandingPurchaseModal';
+import type { PaidPackageTierId } from './LandingPurchaseModal';
 import { LandingFaqSection } from './LandingFaqSection';
+
+const LazyLandingPurchaseModal = lazy(() =>
+  import('./LandingPurchaseModal').then((mod) => ({
+    default: mod.LandingPurchaseModal,
+  }))
+);
 import { LandingHowToPlayShowcase } from './LandingHowToPlayShowcase';
 import { LandingRetroBackground } from './LandingRetroBackground';
 import {
@@ -372,6 +375,8 @@ export const LandingPageScreen: React.FC<LandingPageScreenProps> = ({
                     <motion.img
                       src={heroBoardgameCafeImg}
                       alt="กลุ่มเพื่อนล้อมวงเล่นบอร์ดเกมบนโต๊ะไม้ในคาเฟ่อบอุ่นพร้อม iPad กลางโต๊ะ"
+                      fetchPriority="high"
+                      decoding="async"
                       style={
                         prefersReducedMotion
                           ? undefined
@@ -524,16 +529,20 @@ export const LandingPageScreen: React.FC<LandingPageScreenProps> = ({
         </ScrollReveal>
       </footer>
 
-      {/* PromptPay / LINE / Coupon Checkout Modal */}
-      <LandingPurchaseModal
-        isOpen={purchaseModalOpen}
-        selectedTierId={selectedPaidTier}
-        config={config}
-        onSelectTierId={setSelectedPaidTier}
-        onClose={() => setPurchaseModalOpen(false)}
-        onSubmitCouponAndLogin={handleCouponSubmit}
-        onStartFreeInstead={handleStartFreeFromModal}
-      />
+      {/* PromptPay / LINE / Coupon Checkout Modal (lazy-loaded on demand) */}
+      {purchaseModalOpen && (
+        <Suspense fallback={null}>
+          <LazyLandingPurchaseModal
+            isOpen={purchaseModalOpen}
+            selectedTierId={selectedPaidTier}
+            config={config}
+            onSelectTierId={setSelectedPaidTier}
+            onClose={() => setPurchaseModalOpen(false)}
+            onSubmitCouponAndLogin={handleCouponSubmit}
+            onStartFreeInstead={handleStartFreeFromModal}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
