@@ -29,6 +29,7 @@ import {
   DyingMessageMedalAndPenaltyCard,
   DyingMessageSirenHeartbeatBar,
 } from './DyingMessageFamilyAndCutscenes';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface DyingMessagePhasesProps {
   room: FirestoreRoom;
@@ -204,6 +205,14 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
             เข้าใจบทบาทแล้ว · พร้อมเข้าสู่ยามค่ำคืน
           </button>
         )}
+
+        <WaitingPlayersNotice
+          waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+          totalCount={players.length}
+          completedLabel="กดพร้อมแล้ว"
+          waitingLabel="เหลือยังไม่กดพร้อม"
+          allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังเข้าสู่ยามค่ำคืน..."
+        />
 
         {(myPlayer?.isHost || room.hostId === currentUid) && (
           <div className="pt-1 flex flex-col gap-2">
@@ -807,6 +816,15 @@ export const DyingMessagePhases: React.FC<DyingMessagePhasesProps> = ({
             selectedTargetId={myPlayer?.voteTargetId}
             isLoading={isLoading}
             onCastVote={onCastVote}
+          />
+          <WaitingPlayersNotice
+            waitingPlayers={players.filter(
+              (p) => p.dmIsAlive !== false && !p.voteTargetId
+            )}
+            totalCount={players.filter((p) => p.dmIsAlive !== false).length}
+            completedLabel="โหวตจับกุมแล้ว"
+            waitingLabel="เหลือยังไม่โหวต"
+            allReadyLabel="ทุกคนโหวตครบแล้ว กำลังประกาศผลจับกุม..."
           />
         </div>
       )}

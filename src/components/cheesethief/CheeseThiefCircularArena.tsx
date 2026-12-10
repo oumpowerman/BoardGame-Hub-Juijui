@@ -18,6 +18,7 @@ import {
   CheeseThiefNightDecoyRhythmBar,
   getPlayerFamilyFunTitle,
 } from './CheeseThiefFamilyAndCutscenes';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface CheeseThiefCircularArenaProps {
   room: FirestoreRoom;
@@ -408,6 +409,28 @@ export const CheeseThiefCircularArena: React.FC<
                   </h3>
                 </div>
 
+                <WaitingPlayersNotice
+                  theme="dark"
+                  compact
+                  className="w-full"
+                  waitingPlayers={
+                    room.status === 'role_deal'
+                      ? players.filter((p) => !p.roleAcknowledged)
+                      : players.filter((p) => !((p.diceHour || 0) > 0))
+                  }
+                  totalCount={players.length}
+                  completedLabel={
+                    room.status === 'role_deal'
+                      ? 'ยืนยันบทบาทแล้ว'
+                      : 'ทอยเต๋าแล้ว'
+                  }
+                  waitingLabel={
+                    room.status === 'role_deal'
+                      ? 'เหลือยังไม่กดยืนยันบทบาท'
+                      : 'เหลือยังไม่ทอยลูกเต๋า'
+                  }
+                />
+
                 {onForceAdvancePhase && (
                   <button
                     type="button"
@@ -532,10 +555,12 @@ export const CheeseThiefCircularArena: React.FC<
                 {room.status === 'follower_phase' ? (
                   <div className="space-y-2 py-2">
                     <div className="text-xs font-black text-rose-300">
-                      🕵️ ช่วงลูกน้องจอมโจร (Follower Phase)
+                      🕵️ ช่วงลูกสมุนจอมโจร (Follower Phase)
                     </div>
                     <h3 className="text-lg font-black text-white">
-                      จอมโจรชีสกำลังส่งสัญญาณหาลูกน้องในมือถือ...
+                      {(room.followerIds?.length || 0) > 0
+                        ? 'จอมโจรชีสเลือกลูกสมุนเรียบร้อยแล้ว · กำลังหลับตาและเข้าสู่ตอนเช้า...'
+                        : 'จอมโจรชีสกำลังลืมตาแตะเลือกลูกสมุนในมือถือ...'}
                     </h3>
                   </div>
                 ) : (
@@ -544,11 +569,47 @@ export const CheeseThiefCircularArena: React.FC<
                       <span className="text-sm font-black text-amber-300">
                         ☀️ เช้าแล้ว! ชีสหายไปไหน?!
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1 font-mono text-xs font-black text-amber-950">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 font-mono text-xs font-black ${
+                          debateSecondsLeft === 0
+                            ? 'animate-pulse bg-rose-600 text-white'
+                            : debateSecondsLeft <= 10
+                            ? 'animate-pulse bg-rose-500 text-white'
+                            : 'bg-amber-400 text-amber-950'
+                        }`}
+                      >
                         <Clock className="h-3.5 w-3.5" />
-                        <span>เวลาถกเถียง {debateSecondsLeft}s</span>
+                        <span>
+                          {debateSecondsLeft === 0
+                            ? '⏰ หมดเวลาพูดคุย! โหวตเลย!'
+                            : debateSecondsLeft <= 10
+                            ? `⚠️ เหลือเวลาคุย ${debateSecondsLeft}s สุดท้าย!`
+                            : `เวลาถกเถียง ${debateSecondsLeft}s`}
+                        </span>
                       </span>
                     </div>
+
+                    {debateSecondsLeft === 0 && (
+                      <div className="rounded-2xl border-2 border-rose-400 bg-rose-600/95 px-3.5 py-2.5 text-center text-white shadow-lg">
+                        <div className="text-sm font-black">
+                          ⏰ หมดเวลาพูดคุยแล้ว! กรุณากดโหวตชี้ตัวจอมโจรชีสในมือถือทันที
+                        </div>
+                        <div className="mt-0.5 text-xs font-bold text-rose-100">
+                          โหวตแล้ว {players.filter((p) => p.voteTargetId).length}/
+                          {players.length} คน
+                        </div>
+                      </div>
+                    )}
+
+                    <WaitingPlayersNotice
+                      theme="dark"
+                      compact
+                      waitingPlayers={players.filter((p) => !p.voteTargetId)}
+                      totalCount={players.length}
+                      completedLabel="โหวตชี้ตัวแล้ว"
+                      waitingLabel="เหลือยังไม่กดโหวต"
+                      allReadyLabel="ทุกคนโหวตครบแล้ว!"
+                    />
 
                     {/* Family Activity 2: Morning Family Interrogation Mission Deck */}
                     <CheeseThiefFamilyInterrogationBox compact />

@@ -41,6 +41,7 @@ import {
 } from '../../utils/saboteurRoleConfig';
 import { SaboteurMineBoard } from './SaboteurMineBoard';
 import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 import {
   SaboteurCinematicCutscenes,
   SaboteurPickaxeRhythmSoundcheckBar,
@@ -751,21 +752,31 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
               ))}
 
             {room.status === 'saboteur_role_deal' && (
-              <div className="pointer-events-auto px-4 py-2 rounded-2xl bg-stone-950/92 border border-amber-400/60 flex items-center gap-3 shadow-2xl">
-                <span className="text-xs font-black text-amber-200 tabular-nums">
-                  แจกบทบาทลับรอบ {currentRound}/{totalRounds} (พร้อมแล้ว{' '}
-                  {players.filter((p) => p.roleAcknowledged).length}/
-                  {players.length} คน)
-                </span>
-                {onForceStartPlaying && (
-                  <button
-                    type="button"
-                    onClick={onForceStartPlaying}
-                    className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
-                  >
-                    เริ่มขุดทันที
-                  </button>
-                )}
+              <div className="pointer-events-auto px-4 py-2.5 rounded-2xl bg-stone-950/92 border border-amber-400/60 space-y-2 shadow-2xl max-w-xl">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs font-black text-amber-200 tabular-nums">
+                    แจกบทบาทลับรอบ {currentRound}/{totalRounds} (พร้อมแล้ว{' '}
+                    {players.filter((p) => p.roleAcknowledged).length}/
+                    {players.length} คน)
+                  </span>
+                  {onForceStartPlaying && (
+                    <button
+                      type="button"
+                      onClick={onForceStartPlaying}
+                      className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                    >
+                      เริ่มขุดทันที
+                    </button>
+                  )}
+                </div>
+                <WaitingPlayersNotice
+                  theme="dark"
+                  compact
+                  waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+                  totalCount={players.length}
+                  completedLabel="ยืนยันบทบาทแล้ว"
+                  waitingLabel="เหลือยังไม่กดรับทราบบทบาท"
+                />
               </div>
             )}
 

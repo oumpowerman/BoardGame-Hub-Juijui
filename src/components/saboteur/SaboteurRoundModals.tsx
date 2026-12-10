@@ -19,6 +19,7 @@ import {
   SaboteurGoldSplitAndPenaltyCard,
   getSaboteurDwarfFamilyTitle,
 } from './SaboteurFamilyAndCutscenes';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface SaboteurRoleDealViewProps {
   room: FirestoreRoom;
@@ -120,6 +121,15 @@ export const SaboteurRoleDealView: React.FC<SaboteurRoleDealViewProps> = ({
             คุณยืนยันพร้อมแล้ว รอเพื่อนคนอื่น ({readyCount}/{players.length} คน)
           </div>
         )}
+
+        <WaitingPlayersNotice
+          theme="dark"
+          waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+          totalCount={players.length}
+          completedLabel="กดพร้อมแล้ว"
+          waitingLabel="เหลือยังไม่กดพร้อม"
+          allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังเข้าเหมือง..."
+        />
 
         {isHost && (
           <button

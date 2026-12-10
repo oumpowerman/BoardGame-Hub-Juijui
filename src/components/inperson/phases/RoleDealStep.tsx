@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Eye, CheckCircle2, ChevronRight, FastForward } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../../firebase/tableService';
 import { getCheeseThiefRoleDetails } from './phaseUtils';
+import { WaitingPlayersNotice } from '../../common/WaitingPlayersNotice';
 
 interface RoleDealStepProps {
   currentRoom: FirestoreRoom;
@@ -122,15 +123,13 @@ export const RoleDealStep: React.FC<RoleDealStepProps> = ({
           </span>
           {!myPlayer?.roleAcknowledged && <ChevronRight className="w-4 h-4" />}
         </button>
-        <div className="text-xs text-slate-500 font-mono">
-          พร้อมไปทอยเต๋าแล้ว {players.filter((p) => p.roleAcknowledged).length}/
-          {players.length} คน
-          {unacknowledgedPlayers.length > 0 && (
-            <span className="block text-[11px] text-amber-700 mt-0.5">
-              รอ: {unacknowledgedPlayers.map((p) => p.name).join(', ')}
-            </span>
-          )}
-        </div>
+        <WaitingPlayersNotice
+          waitingPlayers={unacknowledgedPlayers}
+          totalCount={players.length}
+          completedLabel="พร้อมไปทอยเต๋าแล้ว"
+          waitingLabel="เหลือยังไม่กดพร้อม"
+          allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังไปทอยเต๋า..."
+        />
 
         {isHost && unacknowledgedPlayers.length > 0 && onForceAdvancePhase && (
           <div className="pt-1">

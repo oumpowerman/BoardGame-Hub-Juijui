@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { BaseModal } from '../ui/BaseModal';
-import { Share2, Copy, Check, QrCode, Smartphone, Sparkles, Send } from 'lucide-react';
+import { Share2, Copy, Check, QrCode, Smartphone, Sparkles, Send, Tablet } from 'lucide-react';
+import { getPluginBySlug } from '../../config/gameRegistry';
 
 interface ShareRoomModalProps {
   isOpen: boolean;
@@ -23,16 +24,21 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [localQrDataUrl, setLocalQrDataUrl] = useState<string>('');
+  const [shareTarget, setShareTarget] = useState<'player' | 'ipad'>('player');
+
+  const supportsIpadBoard = Boolean(getPluginBySlug(gameSlug)?.supportsIpadBoard);
+  const effectiveTarget = supportsIpadBoard ? shareTarget : 'player';
 
   const getJoinUrl = () => {
     const gameQuery = gameSlug
       ? `game=${encodeURIComponent(gameSlug)}&`
       : '';
+    const modeQuery = effectiveTarget === 'ipad' ? 'mode=board&' : '';
     if (typeof window !== 'undefined') {
       const origin = window.location.origin;
-      return `${origin}/?${gameQuery}room=${encodeURIComponent(roomId)}&code=${encodeURIComponent(roomCode)}`;
+      return `${origin}/?${gameQuery}${modeQuery}room=${encodeURIComponent(roomId)}&code=${encodeURIComponent(roomCode)}`;
     }
-    return `https://tabletopnexus.app/?${gameQuery}room=${roomId}&code=${roomCode}`;
+    return `https://tabletopnexus.app/?${gameQuery}${modeQuery}room=${roomId}&code=${roomCode}`;
   };
 
   const joinUrl = getJoinUrl();
@@ -134,8 +140,41 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
           </button>
         </div>
 
+        {supportsIpadBoard && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setShareTarget('player')}
+              className={`min-h-[40px] rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                effectiveTarget === 'player'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+              <span>สำหรับผู้เล่น (มือถือ)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShareTarget('ipad')}
+              className={`min-h-[40px] rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                effectiveTarget === 'ipad'
+                  ? 'bg-slate-900 text-amber-200 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <Tablet className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+              <span>จอกลาง iPad (ไม่นับที่นั่ง)</span>
+            </button>
+          </div>
+        )}
+
         {/* QR Code Container */}
-        <div className="bg-white border-2 border-amber-200/90 rounded-3xl p-5 shadow-inner flex flex-col items-center justify-center relative overflow-hidden">
+        <div className={`border-2 rounded-3xl p-5 shadow-inner flex flex-col items-center justify-center relative overflow-hidden ${
+          effectiveTarget === 'ipad'
+            ? 'bg-slate-950 border-amber-400/70'
+            : 'bg-white border-amber-200/90'
+        }`}>
           <div className="absolute top-2 right-2 text-amber-500">
             <Sparkles className="w-4 h-4 animate-pulse" />
           </div>
@@ -152,9 +191,20 @@ export const ShareRoomModal: React.FC<ShareRoomModalProps> = ({
               </div>
             )}
           </div>
-          <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-600">
-            <Smartphone className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>เพื่อนใช้กล้องมือถือสแกนเพื่อเข้าโต๊ะได้ทันที</span>
+          <div className={`mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold ${
+            effectiveTarget === 'ipad' ? 'text-amber-200' : 'text-slate-600'
+          }`}>
+            {effectiveTarget === 'ipad' ? (
+              <>
+                <Tablet className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>ใช้ iPad สแกน QR นี้เพื่อเปิดโหมดจอกลางทันที (ไม่แย่งที่นั่งผู้เล่น เข้าได้แม้โต๊ะเต็ม)</span>
+              </>
+            ) : (
+              <>
+                <Smartphone className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>เพื่อนใช้กล้องมือถือสแกนเพื่อเข้าโต๊ะได้ทันที</span>
+              </>
+            )}
           </div>
         </div>
 

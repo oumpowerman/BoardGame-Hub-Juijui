@@ -5,6 +5,7 @@ import {
   Bell,
   BellOff,
   BookOpen,
+  Box,
   ChevronDown,
   ChevronUp,
   Crown,
@@ -30,6 +31,7 @@ import { getDeadLastColorMeta } from '../../data/deadLastData';
 import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
 import { DeadLastCircularHeistArena } from './DeadLastCircularHeistArena';
 import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
+import { DeadLastIpad3DArena } from './three3d/DeadLastIpad3DArena';
 
 interface DeadLastIpadBoardViewProps {
   room: FirestoreRoom;
@@ -81,8 +83,12 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
     useState<boolean>(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState<boolean>(false);
   const [isPodiumMinimized, setIsPodiumMinimized] = useState<boolean>(false);
+  const [is3DTableMode, setIs3DTableMode] = useState<boolean>(true);
+  const [isCutsceneActive, setIsCutsceneActive] = useState<boolean>(false);
 
   const effectiveHudCollapsed = isHudCollapsed || isImmersiveMode;
+  const is3DLoopPaused =
+    isCutsceneActive || (room.status === 'dl_game_over' && !isPodiumMinimized);
 
   const handleEnterUnifiedFullscreen = async () => {
     setShowSettingsMenu(false);
@@ -150,7 +156,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: -24, opacity: 0 }}
               transition={{ duration: 0.22 }}
-              className="pointer-events-auto mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-[#0d0a14]/92 px-3.5 py-2 shadow-2xl backdrop-blur-md"
+              className="pointer-events-auto mx-auto flex max-w-7xl items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-[#0d0a14]/95 px-3.5 py-2 shadow-2xl"
             >
               {/* Left: Game Title, Room Code, Round, Alive Count & Default-Collapsed Circular Avatars */}
               <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 overflow-hidden">
@@ -174,7 +180,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsStandingsExpanded((v) => !v)}
-                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-zinc-900/90 px-2.5 text-[11px] font-black text-amber-200 hover:bg-zinc-800"
+                    className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-zinc-900/90 px-2.5 text-[11px] font-black text-amber-200 hover:bg-zinc-800 whitespace-nowrap shrink-0"
                   >
                     <Users className="h-3 w-3 text-amber-300" />
                     <span>คะแนน ({players.length})</span>
@@ -230,14 +236,14 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                 </div>
               </div>
 
-              {/* Right: Quick Phase Action CTA + Unified Settings Popover + Single Unified Fullscreen Button */}
+              {/* Right: Quick Phase Action CTA + 3D/2D Mode Switch + Unified Settings Popover + Single Unified Fullscreen Button */}
               <div className="flex shrink-0 items-center gap-1.5">
                 {room.status === 'dl_collusion' && onForceRevealVotes && (
                   <button
                     type="button"
                     disabled={isBusy}
                     onClick={onForceRevealVotes}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -253,7 +259,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onProceedAfterReveal}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -269,7 +275,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onAdvanceNextRound}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-emerald-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-emerald-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-emerald-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-emerald-300 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -284,7 +290,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsPodiumMinimized(false)}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30 whitespace-nowrap shrink-0"
                   >
                     <Trophy className="h-3.5 w-3.5 text-amber-300" />
                     <span>แท่นแชมป์</span>
@@ -296,12 +302,28 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     disabled={isBusy}
                     onClick={onResetToLobby}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-black text-zinc-950 shadow hover:bg-amber-300 disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>เริ่มเกมใหม่</span>
                   </button>
                 )}
+
+                {/* 3D / 2D Heist Vault Table Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => setIs3DTableMode((v) => !v)}
+                  aria-label="สลับมุมมองโต๊ะ 3 มิติ และ 2 มิติ"
+                  title="สลับมุมมองโต๊ะ 3 มิติ / 2 มิติ"
+                  className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-black whitespace-nowrap shrink-0 ${
+                    is3DTableMode
+                      ? 'border-amber-300 bg-amber-500/25 text-amber-200 hover:bg-amber-500/35'
+                      : 'border-zinc-700 bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <Box className="h-3.5 w-3.5 text-amber-300" />
+                  <span>{is3DTableMode ? '3D' : '2D'}</span>
+                </button>
 
                 {/* Unified Settings & Audio Popover */}
                 <div className="relative">
@@ -309,7 +331,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                     type="button"
                     onClick={() => setShowSettingsMenu((v) => !v)}
                     aria-label="ตั้งค่าโต๊ะและเสียง"
-                    className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold whitespace-nowrap shrink-0 ${
                       showSettingsMenu
                         ? 'border-amber-300 bg-amber-400 text-zinc-950 font-black'
                         : 'border-zinc-700 bg-zinc-900/90 text-zinc-200 hover:bg-zinc-800'
@@ -336,7 +358,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                         >
                           <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
                             <span className="text-xs font-black text-amber-300">
-                              ⚙️ ตั้งค่าเสียงพากย์ & กติกา Dead Last
+                              ⚙️ ตั้งค่าโต๊ะ 3D · เสียงพากย์ & กติกา
                             </span>
                             <button
                               type="button"
@@ -347,6 +369,25 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                               <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
+
+                          {/* 0. 3D / 2D Heist Vault Mode Selector */}
+                          <button
+                            type="button"
+                            onClick={() => setIs3DTableMode((v) => !v)}
+                            className={`flex h-9 w-full cursor-pointer items-center justify-between rounded-xl border px-3 text-xs font-black ${
+                              is3DTableMode
+                                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                                : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Box className="h-3.5 w-3.5 text-amber-300" />
+                              <span>มุมมองโต๊ะกลาง iPad</span>
+                            </span>
+                            <span>
+                              {is3DTableMode ? '🧊 โต๊ะ 3D (เปิด)' : '🗺️ โต๊ะ 2D'}
+                            </span>
+                          </button>
 
                           {/* 1. Audio & Speaker Output */}
                           <div className="grid grid-cols-2 gap-1.5">
@@ -441,7 +482,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleEnterUnifiedFullscreen()}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2 sm:px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-2 sm:px-2.5 text-xs font-black text-amber-200 hover:bg-amber-500/30 whitespace-nowrap shrink-0"
                   title="ขยายเต็มจอและซ่อนแถบด้านบน"
                   aria-label="ขยายเต็มจอ"
                 >
@@ -461,7 +502,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleExitUnifiedFullscreen()}
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/55 bg-[#0d0a14]/92 px-3 text-xs font-black text-amber-200 shadow-2xl backdrop-blur-md tabular-nums"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/55 bg-[#0d0a14]/95 px-3 text-xs font-black text-amber-200 shadow-2xl tabular-nums whitespace-nowrap shrink-0"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
                 <span>
@@ -488,16 +529,27 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
         )}
       </div>
 
-      {/* 2. 100% Fullscreen Circular Heist Arena with SVG Laser Beams & 2-Sided 3D Flips */}
-      <DeadLastCircularHeistArena
-        room={room}
-        players={players}
-        remainingSeconds={remainingSeconds}
-      />
+      {/* 2. 100% Fullscreen Heist Arena: Interactive 3D Vault Table (Default) or 2D Circular Arena */}
+      {is3DTableMode ? (
+        <DeadLastIpad3DArena
+          room={room}
+          players={players}
+          remainingSeconds={remainingSeconds}
+          isPaused={is3DLoopPaused}
+          topRightOffset={!effectiveHudCollapsed}
+          onWebGLError={() => setIs3DTableMode(false)}
+        />
+      ) : (
+        <DeadLastCircularHeistArena
+          room={room}
+          players={players}
+          remainingSeconds={remainingSeconds}
+        />
+      )}
 
       {/* 3. Subtle Bottom-Right Event Ticker Pill (Zero Collision with Bottom-Left IpadFullscreenViewport Dock) */}
       <div className="pointer-events-none absolute right-3 bottom-3 z-20 max-w-md sm:max-w-lg">
-        <div className="truncate rounded-xl border border-amber-500/35 bg-[#0d0a14]/88 px-3.5 py-1.5 text-[11px] font-semibold text-amber-100/95 shadow-lg backdrop-blur-md">
+        <div className="truncate rounded-xl border border-amber-500/35 bg-[#0d0a14]/94 px-3.5 py-1.5 text-[11px] font-semibold text-amber-100/95 shadow-lg">
           📢{' '}
           {room.dlLastEvent?.summaryTh ||
             'ส่งสายตาสมคบคิดและล็อกไพ่โหวตบนมือถือ!'}
@@ -683,6 +735,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
         room={room}
         players={players}
         variant="ipad-stage"
+        onActiveCutsceneChange={setIsCutsceneActive}
       />
     </div>
   );

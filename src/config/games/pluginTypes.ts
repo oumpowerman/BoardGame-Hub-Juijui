@@ -16,6 +16,7 @@ export interface GameScreenHostProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange: (room: FirestoreRoom | null) => void;
@@ -122,6 +123,7 @@ export const mapStandardScreenProps = (props: GameScreenHostProps) => ({
   roomInvites: props.roomInvites,
   rooms: props.rooms,
   initialRoomCode: props.initialRoomCode,
+  initialBoardMode: Boolean(props.initialBoardMode),
   onBackToCatalog: props.onBackToCatalog,
   onOpenFriendModal: props.onOpenFriendModal,
   onActiveRoomChange: props.onActiveRoomChange,

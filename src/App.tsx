@@ -187,6 +187,10 @@ export default function App() {
   const [forumGameFilter, setForumGameFilter] =
     useState<'all' | BoardGame['slug']>('all');
   const [initialRoomCode, setInitialRoomCode] = useState<string>('');
+  const [initialBoardMode, setInitialBoardMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'board';
+  });
   const [sceneTransition, setSceneTransition] = useState<{
     isVisible: boolean;
     direction: 'enter' | 'exit';
@@ -397,7 +401,11 @@ export default function App() {
   });
 
   // Unified Registry-Driven Game Launcher with Matching Scene Transition
-  const handleEnterGame = (slug: PlayableGameSlug, roomCode?: string) => {
+  const handleEnterGame = (
+    slug: PlayableGameSlug,
+    roomCode?: string,
+    asIpadBoard: boolean = false
+  ) => {
     const plugin = GAME_REGISTRY_BY_SLUG[slug];
     if (!plugin) return;
 
@@ -418,7 +426,12 @@ export default function App() {
     if (transitionTimerRef.current) {
       window.clearTimeout(transitionTimerRef.current);
     }
+    const effectiveBoardMode = Boolean(asIpadBoard && plugin.supportsIpadBoard);
     setInitialRoomCode(roomCode || '');
+    setInitialBoardMode(effectiveBoardMode);
+    if (effectiveBoardMode) {
+      setIsIpadBoardActive(true);
+    }
     setSceneTransition({
       isVisible: true,
       direction: 'enter',
@@ -441,7 +454,8 @@ export default function App() {
   const resolveAndEnterRoomByCodeOrId = async (
     roomOrCode: string,
     explicitGameSlug?: string | null,
-    fallbackCode?: string | null
+    fallbackCode?: string | null,
+    asIpadBoard: boolean = false
   ): Promise<void> => {
     const cleanPrimary = (roomOrCode || '').trim();
     const cleanFallback = (fallbackCode || '').trim();
@@ -461,6 +475,11 @@ export default function App() {
     if (matchedRoom && isPlayableGameSlug(matchedRoom.gameId)) {
       const targetSlug = matchedRoom.gameId;
       const plugin = GAME_REGISTRY_BY_SLUG[targetSlug];
+      if (asIpadBoard && !plugin.supportsIpadBoard) {
+        const noBoardMsg = `เกม ${plugin.navTitle} ไม่มีโหมดจอกลาง iPad แยก (เล่นบนมือถือได้เลย)`;
+        showLiveNotification(`ℹ️ ${noBoardMsg}`);
+        throw new Error(noBoardMsg);
+      }
       const launchCode = plugin.reconnectUseRoomId
         ? matchedRoom.id
         : matchedRoom.roomCode;
@@ -468,16 +487,26 @@ export default function App() {
       setIsSeatModalOpen(false);
       setLockedGameContext(null);
       setIsFriendModalOpen(false);
-      handleEnterGame(targetSlug, launchCode);
+      handleEnterGame(targetSlug, launchCode, asIpadBoard);
       return;
     }
 
     if (isPlayableGameSlug(explicitGameSlug)) {
+      const plugin = GAME_REGISTRY_BY_SLUG[explicitGameSlug];
+      if (asIpadBoard && !plugin.supportsIpadBoard) {
+        const noBoardMsg = `เกม ${plugin.navTitle} ไม่มีโหมดจอกลาง iPad แยก`;
+        showLiveNotification(`ℹ️ ${noBoardMsg}`);
+        throw new Error(noBoardMsg);
+      }
       setHasGuestRoomPass(true);
       setIsSeatModalOpen(false);
       setLockedGameContext(null);
       setIsFriendModalOpen(false);
-      handleEnterGame(explicitGameSlug, cleanFallback || cleanPrimary);
+      handleEnterGame(
+        explicitGameSlug,
+        cleanFallback || cleanPrimary,
+        asIpadBoard
+      );
       return;
     }
 
@@ -488,7 +517,13 @@ export default function App() {
   };
 
   const handleJoinRoomByCodeFromHub = async (code: string): Promise<void> => {
-    await resolveAndEnterRoomByCodeOrId(code, null, code);
+    await resolveAndEnterRoomByCodeOrId(code, null, code, false);
+  };
+
+  const handleJoinRoomAsIpadBoardFromHub = async (
+    code: string
+  ): Promise<void> => {
+    await resolveAndEnterRoomByCodeOrId(code, null, code, true);
   };
 
   const handleAcceptRoomInvite = async (
@@ -514,7 +549,7 @@ export default function App() {
     }
   };
 
-  // Check URL query parameters (?game=...&room=...&code=...) to auto-join friends into the exact game
+  // Check URL query parameters (?game=...&room=...&code=...&mode=board) to auto-join friends or iPad board into the exact game
   const hasHandledUrlJoinRef = useRef<boolean>(false);
   useEffect(() => {
     if (typeof window === 'undefined' || !currentUser || hasHandledUrlJoinRef.current) {
@@ -524,14 +559,22 @@ export default function App() {
     const roomParam = urlParams.get('room');
     const codeParam = urlParams.get('code');
     const gameParam = urlParams.get('game');
+    const isBoardParam = urlParams.get('mode') === 'board';
     const targetRoom = (roomParam || codeParam || '').trim();
     if (targetRoom) {
       hasHandledUrlJoinRef.current = true;
       setHasGuestRoomPass(true);
       setInitialRoomCode(codeParam?.trim() || targetRoom);
-      void resolveAndEnterRoomByCodeOrId(targetRoom, gameParam, codeParam).catch(
-        () => {}
-      );
+      setInitialBoardMode(isBoardParam);
+      if (isBoardParam) {
+        setIsIpadBoardActive(true);
+      }
+      void resolveAndEnterRoomByCodeOrId(
+        targetRoom,
+        gameParam,
+        codeParam,
+        isBoardParam
+      ).catch(() => {});
     }
   }, [currentUser]);
 
@@ -563,8 +606,11 @@ export default function App() {
     }
 
     const targetCode = matchedRoom.roomCode;
+    const reconnectAsBoard = Boolean(saved.isIpadBoard);
     showLiveNotification(
-      `🔄 เชื่อมต่อกลับเข้าโต๊ะเดิม #${targetCode} (${matchedRoom.roomName}) อัตโนมัติ`
+      reconnectAsBoard
+        ? `🖥️ เชื่อมต่อจอกลาง iPad กลับเข้าโต๊ะเดิม #${targetCode} อัตโนมัติ`
+        : `🔄 เชื่อมต่อกลับเข้าโต๊ะเดิม #${targetCode} (${matchedRoom.roomName}) อัตโนมัติ`
     );
 
     const targetSlug: PlayableGameSlug = isPlayableGameSlug(matchedRoom.gameId)
@@ -573,7 +619,8 @@ export default function App() {
     const plugin = GAME_REGISTRY_BY_SLUG[targetSlug];
     handleEnterGame(
       targetSlug,
-      plugin.reconnectUseRoomId ? matchedRoom.id : targetCode
+      plugin.reconnectUseRoomId ? matchedRoom.id : targetCode,
+      reconnectAsBoard
     );
   }, [currentUser, firestoreRooms]);
 
@@ -593,6 +640,7 @@ export default function App() {
 
     window.setTimeout(() => {
       setIsIpadBoardActive(false);
+      setInitialBoardMode(false);
       setActiveCheeseRoom(null);
       navigateToSection(targetSection);
       window.scrollTo(0, 0);
@@ -729,7 +777,12 @@ export default function App() {
       );
   } else {
     const isSuperAdmin = isSuperAdminUser(currentUser, commercialConfig);
-    const quotaStatus = computeSeatQuotaStatus(currentUser, commercialConfig, userLicenseDoc);
+    const quotaStatus = computeSeatQuotaStatus(
+      currentUser,
+      commercialConfig,
+      userLicenseDoc,
+      isIpadBoardActive || initialBoardMode
+    );
     const isGuestBypassingBaseQuota =
       hasGuestRoomPass && quotaStatus.reason === 'base_quota_full';
 
@@ -801,6 +854,7 @@ export default function App() {
                 roomInvites,
                 rooms: firestoreRooms,
                 initialRoomCode,
+                initialBoardMode,
                 onBackToCatalog: () => handleExitGameToSection('catalog', activeGamePlugin.slug),
                 onOpenFriendModal: () => setIsFriendModalOpen(true),
                 onActiveRoomChange: setActiveCheeseRoom,
@@ -895,6 +949,7 @@ export default function App() {
                         }}
                         roomInvites={roomInvites}
                         onJoinRoomByCode={handleJoinRoomByCodeFromHub}
+                        onJoinRoomAsIpadBoard={handleJoinRoomAsIpadBoardFromHub}
                         onAcceptRoomInvite={handleAcceptRoomInvite}
                         onDismissRoomInvite={handleDismissRoomInvite}
                       />

@@ -22,6 +22,7 @@ import { AvalonVoteHistoryModal } from './AvalonVoteHistoryModal';
 import { AvalonSecretPeekModal } from './AvalonSecretPeekModal';
 import { AvalonTeamVoteResultView } from './AvalonTeamVoteResultView';
 import { AvalonScoringView } from './AvalonScoringView';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 export interface AvalonPhasesProps {
   currentRoom: FirestoreRoom;
@@ -502,6 +503,16 @@ export const AvalonPhases: React.FC<AvalonPhasesProps> = ({
                   {Object.keys(currentRoom.avalonTeamVotes || {}).length} /{' '}
                   {players.length} คน
                 </div>
+
+                <WaitingPlayersNotice
+                  waitingPlayers={players.filter(
+                    (p) => !currentRoom.avalonTeamVotes?.[p.id]
+                  )}
+                  totalCount={players.length}
+                  completedLabel="ลงคะแนนโหวตทีมแล้ว"
+                  waitingLabel="เหลือยังไม่กดโหวตทีม"
+                  allReadyLabel="ทุกคนลงคะแนนโหวตทีมครบแล้ว!"
+                />
               </div>
             </div>
           </motion.div>
@@ -620,14 +631,21 @@ export const AvalonPhases: React.FC<AvalonPhasesProps> = ({
                     </button>
                   </div>
 
-                  <div className="text-xs font-mono font-bold text-slate-500 tabular-nums">
-                    ส่งการ์ดแล้ว{' '}
-                    {Object.keys(currentRoom.avalonQuestVotes || {}).length} /{' '}
-                    {currentRoom.avalonProposedTeamIds?.length || 0} คน
-                  </div>
+                  <WaitingPlayersNotice
+                    waitingPlayers={players.filter(
+                      (p) =>
+                        (currentRoom.avalonProposedTeamIds || []).includes(
+                          p.id
+                        ) && !currentRoom.avalonQuestVotes?.[p.id]
+                    )}
+                    totalCount={currentRoom.avalonProposedTeamIds?.length || 0}
+                    completedLabel="ส่งการ์ดภารกิจแล้ว"
+                    waitingLabel="สมาชิกทีมที่ยังไม่ส่งการ์ด"
+                    allReadyLabel="สมาชิกทีมส่งการ์ดครบทุกคนแล้ว!"
+                  />
                 </div>
               ) : (
-                <div className="p-5 bg-gradient-to-r from-emerald-50 to-amber-50 border border-emerald-200 rounded-2xl text-xs font-bold text-emerald-900 space-y-1.5">
+                <div className="p-5 bg-gradient-to-r from-emerald-50 to-amber-50 border border-emerald-200 rounded-2xl text-xs font-bold text-emerald-900 space-y-3">
                   <p className="text-sm inline-flex items-center justify-center gap-1.5">
                     {isAllBotQuestTeam && (
                       <Bot className="w-4 h-4 text-amber-700" />
@@ -638,11 +656,18 @@ export const AvalonPhases: React.FC<AvalonPhasesProps> = ({
                         : 'สมาชิกทีมกำลังส่งการ์ดภารกิจลับในมือถือ...'}
                     </span>
                   </p>
-                  <div className="text-slate-600 font-mono tabular-nums">
-                    ส่งการ์ดแล้ว{' '}
-                    {Object.keys(currentRoom.avalonQuestVotes || {}).length} /{' '}
-                    {currentRoom.avalonProposedTeamIds?.length || 0} คน
-                  </div>
+                  <WaitingPlayersNotice
+                    waitingPlayers={players.filter(
+                      (p) =>
+                        (currentRoom.avalonProposedTeamIds || []).includes(
+                          p.id
+                        ) && !currentRoom.avalonQuestVotes?.[p.id]
+                    )}
+                    totalCount={currentRoom.avalonProposedTeamIds?.length || 0}
+                    completedLabel="ส่งการ์ดภารกิจแล้ว"
+                    waitingLabel="สมาชิกทีมที่ยังไม่ส่งการ์ด"
+                    allReadyLabel="สมาชิกทีมส่งการ์ดครบทุกคนแล้ว!"
+                  />
                 </div>
               )}
             </div>

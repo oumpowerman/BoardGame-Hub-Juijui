@@ -66,7 +66,7 @@ export const NightTimelineStep: React.FC<NightTimelineStepProps> = ({
 }) => {
   const totalPlayers = players.length;
   const isHost = currentRoom.hostId === currentUid;
-  const currentDuration = currentRoom.cheeseNightDuration || 10;
+  const currentDuration = currentRoom.cheeseNightDuration || 15;
   const isNightPaused = Boolean(currentRoom.cheeseNightPaused);
   const currentHour = currentRoom.nightHour || 1;
   const hourName = HOUR_THAI_NAMES[currentHour] || `ตี ${currentHour}`;

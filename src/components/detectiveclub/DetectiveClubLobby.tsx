@@ -21,6 +21,7 @@ import {
   SeatQuickAddFriendButton,
 } from '../friends/SameRoomQuickFriendBar';
 import { CompactLobbyFriendPullBar } from '../friends/CompactFriendsSection';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 export interface DetectiveClubLobbyProps {
   currentRoom: FirestoreRoom;
@@ -312,6 +313,15 @@ export const DetectiveClubLobby: React.FC<DetectiveClubLobbyProps> = ({
             );
           })}
         </div>
+
+        {/* Waiting Players Ready Summary */}
+        <WaitingPlayersNotice
+          waitingPlayers={players.filter((p) => !p.isReady)}
+          totalCount={players.length}
+          completedLabel="กดพร้อมแล้ว"
+          waitingLabel="เหลือยังไม่กดพร้อม"
+          allReadyLabel="ทุกคนกดพร้อมครบแล้ว เริ่มเกมได้เลย!"
+        />
 
         {/* Bottom Actions Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-amber-100">

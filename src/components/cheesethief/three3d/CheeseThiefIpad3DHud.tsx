@@ -18,6 +18,7 @@ import {
   ProjectedHourLabel,
   ProjectedSeatLabel,
 } from './cheeseThiefArenaHelpers';
+import { WaitingPlayersNotice } from '../../common/WaitingPlayersNotice';
 
 interface CheeseThiefIpad3DHudProps {
   room: FirestoreRoom;
@@ -163,29 +164,51 @@ export const CheeseThiefIpad3DHud: React.FC<CheeseThiefIpad3DHudProps> = ({
           )}
 
           {(room.status === 'role_deal' || room.status === 'dice_roll') && (
-            <div className="rounded-2xl border-2 border-amber-400/55 bg-[#120d1d]/92 px-4 py-3 shadow-2xl flex flex-wrap items-center justify-between gap-3">
-              <div className="text-left">
-                <div className="text-[11px] font-black text-amber-300">
-                  {room.status === 'role_deal'
-                    ? 'STEP 2 · แอบดูการ์ดบทบาทในมือถือ'
-                    : 'STEP 3 · เขย่าถ้วยเต๋าในมือถือแล้วเลื่อนเข้าหาจานชีส!'}
+            <div className="rounded-2xl border-2 border-amber-400/55 bg-[#120d1d]/92 px-4 py-3 shadow-2xl space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-left">
+                  <div className="text-[11px] font-black text-amber-300">
+                    {room.status === 'role_deal'
+                      ? 'STEP 2 · แอบดูการ์ดบทบาทในมือถือ'
+                      : 'STEP 3 · เขย่าถ้วยเต๋าในมือถือแล้วเลื่อนเข้าหาจานชีส!'}
+                  </div>
+                  <div className="text-sm font-black text-white">
+                    {room.status === 'role_deal'
+                      ? `ยืนยันบทบาทแล้ว ${players.filter((p) => p.roleAcknowledged).length}/${players.length} คน`
+                      : `เลื่อนถ้วยเต๋าเข้าโต๊ะแล้ว ${players.filter((p) => (p.diceHour || 0) > 0).length}/${players.length} คน`}
+                  </div>
                 </div>
-                <div className="text-sm font-black text-white">
-                  {room.status === 'role_deal'
-                    ? `ยืนยันบทบาทแล้ว ${players.filter((p) => p.roleAcknowledged).length}/${players.length} คน`
-                    : `เลื่อนถ้วยเต๋าเข้าโต๊ะแล้ว ${players.filter((p) => (p.diceHour || 0) > 0).length}/${players.length} คน`}
-                </div>
+                {onForceAdvancePhase && (
+                  <button
+                    type="button"
+                    onClick={onForceAdvancePhase}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/20 px-3.5 py-2 text-xs font-black text-amber-200 hover:bg-amber-400/30"
+                  >
+                    <FastForward className="h-3.5 w-3.5" />
+                    <span>บังคับข้ามคนที่ค้าง</span>
+                  </button>
+                )}
               </div>
-              {onForceAdvancePhase && (
-                <button
-                  type="button"
-                  onClick={onForceAdvancePhase}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/20 px-3.5 py-2 text-xs font-black text-amber-200 hover:bg-amber-400/30"
-                >
-                  <FastForward className="h-3.5 w-3.5" />
-                  <span>บังคับข้ามคนที่ค้าง</span>
-                </button>
-              )}
+              <WaitingPlayersNotice
+                theme="dark"
+                compact
+                waitingPlayers={
+                  room.status === 'role_deal'
+                    ? players.filter((p) => !p.roleAcknowledged)
+                    : players.filter((p) => !((p.diceHour || 0) > 0))
+                }
+                totalCount={players.length}
+                completedLabel={
+                  room.status === 'role_deal'
+                    ? 'ยืนยันบทบาทแล้ว'
+                    : 'ทอยเต๋าแล้ว'
+                }
+                waitingLabel={
+                  room.status === 'role_deal'
+                    ? 'เหลือยังไม่กดยืนยันบทบาท'
+                    : 'เหลือยังไม่ทอยลูกเต๋า'
+                }
+              />
             </div>
           )}
 
@@ -212,10 +235,12 @@ export const CheeseThiefIpad3DHud: React.FC<CheeseThiefIpad3DHudProps> = ({
               {room.status === 'follower_phase' ? (
                 <div className="text-center py-1">
                   <div className="text-xs font-black text-rose-300">
-                    ช่วงลูกน้องจอมโจร (Follower Phase)
+                    ช่วงลูกสมุนจอมโจร (Follower Phase)
                   </div>
                   <div className="text-sm font-black text-white">
-                    จอมโจรชีสกำลังส่งสัญญาณหาลูกน้องในมือถือ...
+                    {(room.followerIds?.length || 0) > 0
+                      ? 'จอมโจรชีสเลือกลูกสมุนเรียบร้อยแล้ว · กำลังหลับตาและเข้าสู่ตอนเช้า...'
+                      : 'จอมโจรชีสกำลังลืมตาแตะเลือกลูกสมุนในมือถือ...'}
                   </div>
                 </div>
               ) : (
@@ -224,11 +249,41 @@ export const CheeseThiefIpad3DHud: React.FC<CheeseThiefIpad3DHudProps> = ({
                     <span className="text-sm font-black text-amber-300">
                       เช้าแล้ว! ชีสหายไปไหน?! ทุกคนร่วมกันสืบสวนเลย
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-amber-400 px-3 py-1 font-mono text-xs font-black text-amber-950 tabular-nums">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1 font-mono text-xs font-black tabular-nums ${
+                        debateSecondsLeft === 0
+                          ? 'animate-pulse bg-rose-600 text-white'
+                          : debateSecondsLeft <= 10
+                          ? 'animate-pulse bg-rose-500 text-white'
+                          : 'bg-amber-400 text-amber-950'
+                      }`}
+                    >
                       <Clock className="h-3.5 w-3.5" />
-                      <span>เวลาถกเถียง {debateSecondsLeft}s</span>
+                      <span>
+                        {debateSecondsLeft === 0
+                          ? '⏰ หมดเวลาพูดคุย! โหวตเลย!'
+                          : debateSecondsLeft <= 10
+                          ? `⚠️ เหลือเวลาคุย ${debateSecondsLeft}s สุดท้าย!`
+                          : `เวลาถกเถียง ${debateSecondsLeft}s`}
+                      </span>
                     </span>
                   </div>
+                  {debateSecondsLeft === 0 && (
+                    <div className="rounded-xl border border-rose-400 bg-rose-600/95 px-3 py-2 text-center text-white shadow">
+                      <div className="text-xs sm:text-sm font-black">
+                        ⏰ หมดเวลาพูดคุยแล้ว! กรุณาแตะเลือกผู้ต้องสงสัยและกดยืนยันโหวตในมือถือทันที ({players.filter((p) => p.voteTargetId).length}/{players.length} คน)
+                      </div>
+                    </div>
+                  )}
+                  <WaitingPlayersNotice
+                    theme="dark"
+                    compact
+                    waitingPlayers={players.filter((p) => !p.voteTargetId)}
+                    totalCount={players.length}
+                    completedLabel="โหวตชี้ตัวแล้ว"
+                    waitingLabel="เหลือยังไม่กดโหวต"
+                    allReadyLabel="ทุกคนโหวตครบแล้ว!"
+                  />
                   <CheeseThiefFamilyInterrogationBox compact />
                 </>
               )}

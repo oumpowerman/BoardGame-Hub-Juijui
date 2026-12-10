@@ -4,6 +4,7 @@ import {
   FirestoreRoom,
   FirestorePlayer,
   advanceNightHour,
+  confirmFollowerPhaseToMorning,
   resolveUnifiedSpeakerState,
 } from '../../firebase/tableService';
 import { tableAudio } from '../../utils/tableAudio';
@@ -32,18 +33,59 @@ export const CHEESE_THIEF_AUDIO_PACK: TabletopGameAudioPack = {
     const round = room.ctRoundNumber || 1;
     const phaseKey = `${room.id}_${room.status}_r${round}`;
 
-    if (room.status === 'follower_phase' && players.length >= 6) {
-      return {
-        phaseKey,
-        priority: 'CRITICAL_PHASE',
-        narration: {
-          kind: 'clip',
-          clipId: 'ct_follower_select',
-        },
-      };
+    if (room.status === 'follower_phase') {
+      const hasSelectedFollowers = (room.followerIds?.length || 0) > 0;
+
+      if (players.length >= 6 && !hasSelectedFollowers) {
+        return {
+          phaseKey: `${phaseKey}_select`,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playWakeChime(6),
+          narration: {
+            kind: 'text',
+            text: 'ช่วงเลือกลูกสมุน ทุกคนหลับตาไว้ก่อนครับ... จอมโจรชีส ลืมตาขึ้นมาแตะเลือกลูกสมุนบนหน้าจอมือถือได้เลยครับ',
+          },
+        };
+      }
+
+      if (players.length >= 6 && hasSelectedFollowers) {
+        return {
+          phaseKey: `${phaseKey}_done`,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playSleepChime(),
+          narration: {
+            kind: 'text',
+            text: 'จอมโจรชีสเลือกลูกสมุนเรียบร้อยแล้ว... จอมโจรชีส หลับตาลงครับ เตรียมตัวเข้าสู่เช้าวันใหม่',
+          },
+        };
+      }
+
+      if (players.length === 5) {
+        return {
+          phaseKey: `${phaseKey}_5p`,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playSleepChime(),
+          narration: {
+            kind: 'text',
+            text: 'พยานที่ตื่นมาเห็นจอมโจรขโมยชีส ได้กลายเป็นลูกสมุนของจอมโจรแล้ว... ทุกคนเตรียมตัวเข้าสู่เช้าวันใหม่ครับ',
+          },
+        };
+      }
     }
 
     if (room.status === 'voting') {
+      if (players.length >= 5) {
+        return {
+          phaseKey,
+          priority: 'CRITICAL_PHASE',
+          playSfx: () => tableAudio.playMorningGong(),
+          narration: {
+            kind: 'text',
+            text: 'ทุกคนลืมตา ตอนนี้เช้าแล้ว! ชีสก้อนทองกลางโต๊ะหายไปแล้ว! อย่าลืมเช็กหน้าจอมือถือของตัวเองว่าคุณถูกดึงเป็นลูกสมุนของจอมโจรชีสหรือไม่ แล้วเริ่มการถกเถียงจับตัวคนร้ายได้เลยครับ',
+          },
+        };
+      }
+
       return {
         phaseKey,
         priority: 'CRITICAL_PHASE',
@@ -63,10 +105,13 @@ export const CHEESE_THIEF_AUDIO_PACK: TabletopGameAudioPack = {
       return `ขณะนี้เวลาตี ${room.nightHour || 1} ครับ หนูที่มีแต้มตรงกับชั่วโมงนี้ลืมตาตรวจสอบชีสและเพื่อนร่วมชั่วโมงได้ครับ`;
     }
     if (room.status === 'follower_phase') {
-      return 'ช่วงหนูขโมยชีสเลือกลูกสมุน ทุกคนหลับตาไว้ก่อนนะครับ';
+      const hasSelected = (room.followerIds?.length || 0) > 0;
+      return hasSelected
+        ? 'จอมโจรชีสเลือกลูกสมุนเรียบร้อยแล้ว จอมโจรชีสหลับตา เตรียมตัวเข้าสู่เช้าวันใหม่ครับ'
+        : 'ช่วงหนูขโมยชีสเลือกลูกสมุน ทุกคนหลับตาไว้ก่อน จอมโจรชีสลืมตาแตะเลือกลูกสมุนในมือถือได้เลยครับ';
     }
     if (room.status === 'voting') {
-      return 'เช้าแล้วครับ ทุกคนลืมตาขึ้นได้ เริ่มพูดคุยจับผิดและโหวตหาตัวหนูขโมยชีสกันเลยครับ';
+      return 'เช้าแล้วครับ ทุกคนลืมตาขึ้นได้ เช็กหน้าจอมือถือของตัวเองว่าถูกเลือกเป็นลูกสมุนหรือไม่ แล้วเริ่มพูดคุยจับผิดและโหวตหาตัวหนูขโมยชีสกันเลยครับ';
     }
     return 'ยินดีต้อนรับสู่โต๊ะหนูขโมยชีส ระบบเสียงพากย์พร้อมใช้งานครับ';
   },
@@ -116,7 +161,7 @@ export function useCheeseThiefGameMaster({
     audioPack: CHEESE_THIEF_AUDIO_PACK,
   });
 
-  const nightDuration = activeRoom?.cheeseNightDuration || 10;
+  const nightDuration = activeRoom?.cheeseNightDuration || 15;
   const isNightPaused = Boolean(activeRoom?.cheeseNightPaused);
   const [hourSecondsLeft, setHourSecondsLeft] = useState<number>(nightDuration);
   const [debateSecondsLeft, setDebateSecondsLeft] = useState<number>(90);
@@ -151,7 +196,7 @@ export function useCheeseThiefGameMaster({
   // Moderator Auto-Timer per Night Hour (1:00 to 6:00 AM) + Chimes & Thai TTS Narration
   useEffect(() => {
     if (!activeRoom || activeRoom.status !== 'night_phases') {
-      setHourSecondsLeft(activeRoom?.cheeseNightDuration || 10);
+      setHourSecondsLeft(activeRoom?.cheeseNightDuration || 15);
       openingSpokenKeyRef.current = '';
       wakeSpokenKeyRef.current = '';
       if (timersRef.current.openingTimer) {
@@ -172,7 +217,7 @@ export function useCheeseThiefGameMaster({
     const isHost = activeRoom.hostId === currentUid;
     const isSpeakerDevice = audio.isDesignatedSpeaker;
     const currentHour = activeRoom.nightHour;
-    const duration = activeRoom.cheeseNightDuration || 10;
+    const duration = activeRoom.cheeseNightDuration || 15;
     const paused = Boolean(activeRoom.cheeseNightPaused);
     const roundNumber = activeRoom.ctRoundNumber || 1;
     const hourKey = `${activeRoom.id}_r${roundNumber}_h${currentHour}`;
@@ -313,6 +358,40 @@ export function useCheeseThiefGameMaster({
     isIpadBoardView,
   ]);
 
+  // Auto-transition from follower_phase to morning (voting) 5s after followers are selected
+  // so GM finishes saying "จอมโจรชีส หลับตาลงครับ" and Cheese Thief can put down their phone
+  useEffect(() => {
+    if (!activeRoom || activeRoom.status !== 'follower_phase') return;
+
+    const totalPlayers = playersRef.current.length;
+    const hasSelectedFollowers =
+      totalPlayers === 5 || (activeRoom.followerIds?.length || 0) > 0;
+    if (!hasSelectedFollowers) return;
+
+    const isHost = activeRoom.hostId === currentUid;
+    const myPlayer = playersRef.current.find((p) => p.id === currentUid);
+    const isThief = myPlayer?.role === 'cheese_thief';
+    const delayMs = isHost || isIpadBoardView || isThief ? 5200 : 7200;
+
+    const timer = window.setTimeout(() => {
+      const isTabVisible =
+        typeof document === 'undefined' ||
+        document.visibilityState === 'visible';
+      if (isTabVisible) {
+        void confirmFollowerPhaseToMorning(activeRoom.id);
+      }
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeRoom?.id,
+    activeRoom?.status,
+    activeRoom?.followerIds?.length,
+    activeRoom?.hostId,
+    currentUid,
+    isIpadBoardView,
+  ]);
+
   // Non-speaker morning gong chime when entering voting phase
   useEffect(() => {
     if (
@@ -324,17 +403,71 @@ export function useCheeseThiefGameMaster({
     }
   }, [activeRoom?.status, audio.isDesignatedSpeaker, audio.isSfxEnabled]);
 
-  // Morning Debate Countdown
+  const debateWarn10KeyRef = useRef<string>('');
+  const debateTimeUpKeyRef = useRef<string>('');
+
+  // Morning Debate Countdown + 10s Warning & 0s Time-Up GM Voice / Alarm
   useEffect(() => {
     if (activeRoom?.status !== 'voting') {
       setDebateSecondsLeft(90);
+      debateWarn10KeyRef.current = '';
+      debateTimeUpKeyRef.current = '';
       return;
     }
     const timer = window.setInterval(() => {
       setDebateSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [activeRoom?.status]);
+  }, [activeRoom?.status, activeRoom?.id, activeRoom?.ctRoundNumber]);
+
+  useEffect(() => {
+    if (!activeRoom || activeRoom.status !== 'voting') return;
+    const roundKey = `${activeRoom.id}_r${activeRoom.ctRoundNumber || 1}`;
+
+    if (
+      debateSecondsLeft === 10 &&
+      debateWarn10KeyRef.current !== `${roundKey}_10s`
+    ) {
+      debateWarn10KeyRef.current = `${roundKey}_10s`;
+      if (audio.isSfxEnabled) {
+        tableAudio.playWakeChime(6);
+      }
+      if (audio.isDesignatedSpeaker && audio.isVoiceEnabled) {
+        audio.dispatchNarration(
+          {
+            kind: 'text',
+            text: 'เหลือเวลาพูดคุยอีก 10 วินาทีสุดท้าย เตรียมตัดสินใจเลือกผู้ต้องสงสัยได้เลยครับ',
+          },
+          `ct_debate_10s_${roundKey}`,
+          'GAME_EVENT'
+        );
+      }
+    }
+
+    if (
+      debateSecondsLeft === 0 &&
+      debateTimeUpKeyRef.current !== `${roundKey}_0s`
+    ) {
+      debateTimeUpKeyRef.current = `${roundKey}_0s`;
+      if (audio.isSfxEnabled) {
+        tableAudio.playMorningGong();
+      }
+      if (audio.isDesignatedSpeaker && audio.isVoiceEnabled) {
+        audio.dispatchNarration(
+          {
+            kind: 'text',
+            text: 'หมดเวลาพูดคุยแล้วครับ! ถึงเวลาชี้ตัวโหวตจับจอมโจรชีสพร้อมกัน ทุกคนแตะเลือกผู้ต้องสงสัยและกดยืนยันโหวตบนหน้าจอได้เลยครับ',
+          },
+          `ct_debate_0s_${roundKey}`,
+          'CRITICAL_PHASE'
+        );
+      }
+    }
+  }, [
+    activeRoom,
+    debateSecondsLeft,
+    audio,
+  ]);
 
   // Game Over Fanfare & Confetti (once per round)
   useEffect(() => {

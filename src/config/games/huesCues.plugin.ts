@@ -80,6 +80,7 @@ const huesCuesPlugin: GamePluginManifest = {
     currentUser: props.currentUser,
     onBackToCatalog: props.onBackToCatalog,
     initialRoomId: props.initialRoomCode,
+    initialBoardMode: Boolean(props.initialBoardMode),
     rooms: props.rooms,
     friends: props.friends,
     roomInvites: props.roomInvites,

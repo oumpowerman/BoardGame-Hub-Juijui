@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Crown, ArrowUpRight, KeyRound, Sparkles, X, LogIn } from 'lucide-react';
+import { Crown, ArrowUpRight, KeyRound, Sparkles, X, LogIn, Tablet } from 'lucide-react';
 import { BoardGame, GameCategoryId } from '../types/boardgame';
 import { getPluginBySlug, PlayableGameSlug } from '../config/gameRegistry';
 import { RoomInviteDoc } from '../firebase/userService';
@@ -65,6 +65,7 @@ interface GameCatalogGridProps {
   onOpenUpgradeModal?: () => void;
   roomInvites?: RoomInviteDoc[];
   onJoinRoomByCode?: (code: string) => Promise<void> | void;
+  onJoinRoomAsIpadBoard?: (code: string) => Promise<void> | void;
   onAcceptRoomInvite?: (invite: RoomInviteDoc) => Promise<void> | void;
   onDismissRoomInvite?: (inviteId: string) => Promise<void> | void;
 }
@@ -80,6 +81,7 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   onOpenUpgradeModal,
   roomInvites = [],
   onJoinRoomByCode,
+  onJoinRoomAsIpadBoard,
   onAcceptRoomInvite,
   onDismissRoomInvite,
 }) => {
@@ -100,6 +102,19 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
     setIsJoiningByCode(true);
     try {
       await onJoinRoomByCode(cleaned);
+    } finally {
+      setIsJoiningByCode(false);
+    }
+  };
+
+  const handleQuickJoinAsIpadBoard = async () => {
+    const cleaned = quickRoomCodeInput.trim().toUpperCase();
+    if (cleaned.length !== 4 || !onJoinRoomAsIpadBoard) return;
+    setIsJoiningByCode(true);
+    try {
+      await onJoinRoomAsIpadBoard(cleaned);
+    } catch {
+      // Notification already displayed by App
     } finally {
       setIsJoiningByCode(false);
     }
@@ -296,7 +311,7 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
 
           <form
             onSubmit={(e) => void handleQuickJoinSubmit(e)}
-            className="flex items-center gap-2 shrink-0"
+            className="flex flex-wrap items-center gap-2 shrink-0"
           >
             <input
               type="text"
@@ -320,6 +335,18 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
               <LogIn className="w-3.5 h-3.5 shrink-0" />
               <span>{isJoiningByCode ? 'กำลังค้นหา...' : 'เข้าโต๊ะ'}</span>
             </button>
+            {onJoinRoomAsIpadBoard && (
+              <button
+                type="button"
+                disabled={quickRoomCodeInput.trim().length !== 4 || isJoiningByCode}
+                onClick={() => void handleQuickJoinAsIpadBoard()}
+                title="เข้าโหมดจอกลาง iPad โดยไม่นับเป็นที่นั่งผู้เล่น (เข้าได้แม้โต๊ะเต็มแล้ว)"
+                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 disabled:opacity-40 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Tablet className="w-3.5 h-3.5 shrink-0" />
+                <span>จอกลาง iPad</span>
+              </button>
+            )}
           </form>
         </div>
       )}

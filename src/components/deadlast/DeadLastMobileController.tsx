@@ -24,6 +24,7 @@ import {
   DeadLastShowdownFanDeck,
   DeadLastVoteFanDeck,
 } from './DeadLastFanDeckHand';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface DeadLastMobileControllerProps {
   room: FirestoreRoom;
@@ -282,6 +283,16 @@ export const DeadLastMobileController: React.FC<
             </>
           )}
 
+          <WaitingPlayersNotice
+            theme="dark"
+            compact
+            waitingPlayers={livingPlayers.filter((p) => !p.dlVoteTargetId)}
+            totalCount={livingPlayers.length}
+            completedLabel="ล็อกไพ่โหวตแล้ว"
+            waitingLabel="เหลือยังไม่ล็อกไพ่โหวต"
+            allReadyLabel="ผู้รอดชีวิตทุกคนล็อกไพ่ครบแล้ว!"
+          />
+
           {isHost && (
             <button
               type="button"
@@ -525,6 +536,16 @@ export const DeadLastMobileController: React.FC<
               </button>
             </div>
           )}
+
+          <WaitingPlayersNotice
+            theme="dark"
+            compact
+            waitingPlayers={livingPlayers.filter((p) => !p.dlShowdownChoice)}
+            totalCount={livingPlayers.length}
+            completedLabel="ล็อกไพ่วัดใจแล้ว"
+            waitingLabel="เหลือยังไม่ล็อกไพ่วัดใจ"
+            allReadyLabel="ทั้งสองฝ่ายล็อกไพ่วัดใจครบแล้ว!"
+          />
           </motion.div>
         )}
       </AnimatePresence>

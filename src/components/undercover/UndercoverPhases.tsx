@@ -22,6 +22,7 @@ import {
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
 import { UndercoverRoundVerdictCard } from './UndercoverRoundVerdictCard';
 import { UndercoverGameOverStep } from './UndercoverGameOverStep';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface UndercoverPhasesProps {
   currentRoom: FirestoreRoom;
@@ -319,11 +320,14 @@ export const UndercoverPhases: React.FC<UndercoverPhasesProps> = ({
               </div>
 
               {/* Players Readiness Grid */}
-              <div className="pt-4 border-t border-violet-100">
-                <div className="text-xs text-slate-500 mb-2 font-bold">
-                  สถานะการเปิดดูการ์ด ({players.filter((p) => p.roleAcknowledged).length}/
-                  {players.length})
-                </div>
+              <div className="pt-4 border-t border-violet-100 space-y-3">
+                <WaitingPlayersNotice
+                  waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+                  totalCount={players.length}
+                  completedLabel="เปิดดูการ์ดและกดพร้อมแล้ว"
+                  waitingLabel="เหลือยังไม่กดพร้อม"
+                  allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังเริ่มรอบบอกคำใบ้..."
+                />
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   {players.map((p) => (
                     <span
@@ -661,6 +665,15 @@ export const UndercoverPhases: React.FC<UndercoverPhasesProps> = ({
                       : 'ยืนยันโหวตคัดผู้เล่นนี้ออก'}
                   </span>
                 </button>
+
+                <WaitingPlayersNotice
+                  className="mt-3"
+                  waitingPlayers={alivePlayers.filter((p) => !p.voteTargetId)}
+                  totalCount={alivePlayers.length}
+                  completedLabel="โหวตแล้ว"
+                  waitingLabel="เหลือยังไม่โหวต"
+                  allReadyLabel="ทุกคนโหวตครบแล้ว กำลังสรุปผล..."
+                />
               </div>
             </div>
           )}

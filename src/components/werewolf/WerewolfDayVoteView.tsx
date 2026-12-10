@@ -20,6 +20,7 @@ import {
   getWerewolfStateFromRoom,
 } from '../../firebase/tableService';
 import { WEREWOLF_ROLE_META, WerewolfRoleId } from '../../data/werewolfData';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface WerewolfDayVoteViewProps {
   room: FirestoreRoom;
@@ -310,7 +311,18 @@ export const WerewolfDayVoteView: React.FC<WerewolfDayVoteViewProps> = ({
           )}
 
           {/* Live Vote Lock Status */}
-          <div className="pt-3 border-t border-slate-800 space-y-2">
+          <div className="pt-3 border-t border-slate-800 space-y-2.5">
+            <WaitingPlayersNotice
+              theme="dark"
+              compact
+              waitingPlayers={seats
+                .filter((s) => !ww.votes[s.playerId])
+                .map((s) => ({ id: s.playerId, name: s.playerName }))}
+              totalCount={seats.length}
+              completedLabel="ลงคะแนนแล้ว"
+              waitingLabel="เหลือยังไม่กดโหวต"
+              allReadyLabel="ทุกคนลงคะแนนครบแล้ว!"
+            />
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-slate-400 font-bold">สถานะการลงคะแนน</span>
               {isHost && votedCount > 0 && votedCount < seats.length && (

@@ -8,6 +8,7 @@ import {
   AvalonManualRoleValidation,
 } from '../../firebase/table/avalonService';
 import { AvalonRoleIcon } from './AvalonRoleIcon';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 export interface AvalonRoleCard3DProps {
   myPlayer: FirestorePlayer | undefined;
@@ -374,6 +375,15 @@ export const AvalonRoleCard3D: React.FC<AvalonRoleCard3DProps> = ({
             );
           })}
         </div>
+
+        <WaitingPlayersNotice
+          waitingPlayers={waitingPlayers}
+          totalCount={players.length}
+          completedCount={readyCount}
+          completedLabel="ยืนยันพร้อมแล้ว"
+          waitingLabel="เหลือยังไม่กดพร้อม"
+          allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังเข้าสู่เกม..."
+        />
 
         <button
           type="button"

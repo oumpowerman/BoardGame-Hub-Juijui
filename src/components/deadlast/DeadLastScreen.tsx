@@ -48,6 +48,7 @@ export interface DeadLastScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -107,6 +108,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -114,7 +116,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
 
   const audio = useDeadLastGameMaster({
     activeRoom,
@@ -139,6 +141,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
       friends={friends}
       rooms={rooms}
       initialRoomCode={initialRoomCode}
+      initialBoardMode={initialBoardMode}
       hubConfig={DEAD_LAST_HUB_CONFIG}
       activeRoom={activeRoom}
       setActiveRoom={setActiveRoom}

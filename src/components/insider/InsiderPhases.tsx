@@ -24,6 +24,7 @@ import {
 import { InsiderWordSelector } from './InsiderWordSelector';
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
 import { InsiderVoteAndResultPhases } from './InsiderVoteAndResultPhases';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface InsiderPhasesProps {
   currentRoom: FirestoreRoom;
@@ -254,9 +255,14 @@ export const InsiderPhases: React.FC<InsiderPhasesProps> = ({
                 </span>
                 {!myPlayer?.roleAcknowledged && <ChevronRight className="w-4 h-4" />}
               </button>
-              <div className="text-xs text-slate-500 font-mono pt-2">
-                พร้อมแล้ว {players.filter((p) => p.roleAcknowledged).length}/{players.length} คน
-              </div>
+              <WaitingPlayersNotice
+                className="mt-3"
+                waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+                totalCount={players.length}
+                completedLabel="กดพร้อมแล้ว"
+                waitingLabel="เหลือยังไม่กดพร้อม"
+                allReadyLabel="ทุกคนพร้อมครบแล้ว กำลังไปช่วงดูคำศัพท์ลับ..."
+              />
               {isMasterOrHost &&
                 onForceAcknowledgeRoles &&
                 players.some((p) => !p.roleAcknowledged) && (

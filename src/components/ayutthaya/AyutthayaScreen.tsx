@@ -51,6 +51,7 @@ export interface AyutthayaScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -98,6 +99,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -105,7 +107,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
 
   const audio = useAyutthayaGameMaster({
     activeRoom,
@@ -130,6 +132,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
       friends={friends}
       rooms={rooms}
       initialRoomCode={initialRoomCode}
+      initialBoardMode={initialBoardMode}
       hubConfig={AYUTTHAYA_HUB_CONFIG}
       activeRoom={activeRoom}
       setActiveRoom={setActiveRoom}

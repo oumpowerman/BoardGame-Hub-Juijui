@@ -28,6 +28,7 @@ import {
 } from '../friends/SameRoomQuickFriendBar';
 import { CompactLobbyFriendPullBar } from '../friends/CompactFriendsSection';
 import { CollapsibleLobbyDrawer } from '../common/CollapsibleLobbyDrawer';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface InPersonLobbyProps {
   currentRoom: FirestoreRoom | null;
@@ -252,7 +253,7 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
 
   const ruleInfo = getPlayerCountRuleDescription(players.length);
 
-  const currentDuration = currentRoom.cheeseNightDuration || 10;
+  const currentDuration = currentRoom.cheeseNightDuration || 15;
   const fallMouseEnabled = Boolean(
     currentRoom.enableFallMouse && players.length >= 6
   );
@@ -627,6 +628,15 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Waiting Players Ready Summary */}
+      <WaitingPlayersNotice
+        waitingPlayers={players.filter((p) => !p.isReady)}
+        totalCount={players.length}
+        completedLabel="กดพร้อมแล้ว"
+        waitingLabel="เหลือยังไม่กดพร้อม"
+        allReadyLabel="ทุกคนกดพร้อมครบแล้ว เริ่มเกมได้เลย!"
+      />
 
       {/* Lobby Step Progression Actions */}
       <div className="flex flex-col sm:flex-row gap-3 pt-1">

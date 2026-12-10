@@ -47,6 +47,7 @@ export interface WerewolfScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -102,6 +103,7 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -109,7 +111,7 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
 
   const audio = useWerewolfGameMaster({
     activeRoom,
@@ -134,6 +136,7 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
       friends={friends}
       rooms={rooms}
       initialRoomCode={initialRoomCode}
+      initialBoardMode={initialBoardMode}
       hubConfig={WEREWOLF_HUB_CONFIG}
       activeRoom={activeRoom}
       setActiveRoom={setActiveRoom}

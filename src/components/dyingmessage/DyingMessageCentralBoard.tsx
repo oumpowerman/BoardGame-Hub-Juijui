@@ -25,6 +25,7 @@ import { DYING_MESSAGE_ROLES } from '../../data/dyingMessageCards';
 import { tableAudio } from '../../utils/tableAudio';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 import {
   DyingMessageCinematicCutscenes,
   DyingMessageSirenHeartbeatBar,
@@ -942,20 +943,30 @@ export const DyingMessageCentralBoard: React.FC<
               )}
 
               {room.status === 'dm_role_deal' && (
-                <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/55 bg-slate-950/92 px-4 py-2.5 shadow-2xl">
-                  <span className="text-xs font-black text-white tabular-nums sm:text-sm">
-                    กำลังแจกบัตรประจำตัวลับให้นักสืบทุกคน... ({acknowledgedCount}/
-                    {players.length} คน)
-                  </span>
-                  {onForceAcknowledgeRoles && hasUnacknowledgedPlayers && (
-                    <button
-                      type="button"
-                      onClick={onForceAcknowledgeRoles}
-                      className="shrink-0 cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300"
-                    >
-                      ⚡ ข้ามคนที่ค้าง → เข้าสู่คืนเกิดเหตุ
-                    </button>
-                  )}
+                <div className="pointer-events-auto space-y-2 rounded-2xl border border-amber-400/55 bg-slate-950/92 px-4 py-2.5 shadow-2xl">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs font-black text-white tabular-nums sm:text-sm">
+                      กำลังแจกบัตรประจำตัวลับให้นักสืบทุกคน... ({acknowledgedCount}/
+                      {players.length} คน)
+                    </span>
+                    {onForceAcknowledgeRoles && hasUnacknowledgedPlayers && (
+                      <button
+                        type="button"
+                        onClick={onForceAcknowledgeRoles}
+                        className="shrink-0 cursor-pointer rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                      >
+                        ⚡ ข้ามคนที่ค้าง → เข้าสู่คืนเกิดเหตุ
+                      </button>
+                    )}
+                  </div>
+                  <WaitingPlayersNotice
+                    theme="dark"
+                    compact
+                    waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
+                    totalCount={players.length}
+                    completedLabel="ยืนยันบัตรแล้ว"
+                    waitingLabel="เหลือยังไม่กดรับทราบบทบาท"
+                  />
                 </div>
               )}
 

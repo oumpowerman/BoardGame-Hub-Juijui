@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Check, Dices, FastForward, Sparkles } from 'lucide-react';
 import { FirestorePlayer } from '../../../firebase/tableService';
 import { LazyDiceRoll3DStage } from '../../cheesethief/three3d/CheeseThief3DLazy';
+import { WaitingPlayersNotice } from '../../common/WaitingPlayersNotice';
 
 const CUP_ACCENT_PALETTE = [
   '#E07A5F',
@@ -423,16 +424,13 @@ export const DiceRollStep: React.FC<DiceRollStepProps> = ({
       )}
 
       <div className="space-y-2">
-        <div className="font-mono text-xs text-slate-500">
-          เลื่อนถ้วยเต๋าพร้อมแล้ว{' '}
-          {players.filter((p) => (p.diceHour || 0) > 0).length}/{players.length}{' '}
-          คน
-          {unrolledPlayers.length > 0 && (
-            <span className="mt-0.5 block text-[11px] text-amber-700">
-              รอทอยเต๋า: {unrolledPlayers.map((p) => p.name).join(', ')}
-            </span>
-          )}
-        </div>
+        <WaitingPlayersNotice
+          waitingPlayers={unrolledPlayers}
+          totalCount={players.length}
+          completedLabel="ยืนยันถ้วยเต๋าแล้ว"
+          waitingLabel="เหลือยังไม่ทอยเต๋า"
+          allReadyLabel="ทุกคนทอยเต๋าครบแล้ว กำลังเข้าสู่กลางคืน..."
+        />
 
         {isHost && unrolledPlayers.length > 0 && onForceAdvancePhase && (
           <div>

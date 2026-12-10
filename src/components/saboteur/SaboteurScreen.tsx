@@ -51,6 +51,7 @@ export interface SaboteurScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -102,6 +103,7 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -109,7 +111,7 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
 
   const audio = useSaboteurGameMaster({
     activeRoom,
@@ -134,6 +136,7 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
       friends={friends}
       rooms={rooms}
       initialRoomCode={initialRoomCode}
+      initialBoardMode={initialBoardMode}
       hubConfig={SABOTEUR_HUB_CONFIG}
       activeRoom={activeRoom}
       setActiveRoom={setActiveRoom}

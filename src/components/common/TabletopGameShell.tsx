@@ -37,6 +37,7 @@ import {
 import { UserProfile } from '../../firebase/userService';
 import {
   clearActiveRoomSession,
+  getActiveRoomSession,
   saveActiveRoomSession,
 } from '../../utils/activeRoomPersistence';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
@@ -178,6 +179,9 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [quickJoinCode, setQuickJoinCode] = useState<string>(initialRoomCode);
+  const [fullRoomFallbackCode, setFullRoomFallbackCode] = useState<
+    string | null
+  >(null);
   const [isShareModalOpen, setIsShareModalOpen] = useState<boolean>(false);
   const [isDisbandModalOpen, setIsDisbandModalOpen] = useState<boolean>(false);
   const [isGuideModalOpen, setIsGuideModalOpen] = useState<boolean>(false);
@@ -211,9 +215,20 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search)
         : null;
-    const isBoardMode = params?.get('mode') === 'board' || initialBoardMode;
     const roomFromUrl = params?.get('room') || params?.get('code') || '';
     const targetCode = (initialRoomCode || roomFromUrl).trim();
+    const savedSession = getActiveRoomSession();
+    const isSavedBoardForTarget =
+      Boolean(savedSession?.isIpadBoard) &&
+      savedSession?.gameId === gameSlug &&
+      (!targetCode ||
+        savedSession.roomCode === targetCode.toUpperCase() ||
+        savedSession.roomId === targetCode);
+    const isBoardMode =
+      supportsIpadBoard &&
+      (params?.get('mode') === 'board' ||
+        initialBoardMode ||
+        isSavedBoardForTarget);
 
     if (isBoardMode) {
       setIsIpadBoardView(true);
@@ -241,6 +256,12 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
               setIsIpadBoardView(true);
               await detachPlayerSeatForIpadMode(found.id);
               await onRegisterIpadBoard(found.id);
+              saveActiveRoomSession({
+                roomId: found.id,
+                roomCode: found.roomCode,
+                gameId: gameSlug,
+                isIpadBoard: true,
+              });
               setSelectedRoomId(found.id);
               showToast(`เชื่อมต่อจอกลาง iPad กับโต๊ะ #${found.roomCode} สำเร็จ!`);
             } else {
@@ -255,6 +276,11 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
         } catch (err) {
           if (err instanceof Error && err.message) {
             setErrorMessage(err.message);
+            if (err.name === 'RoomCapacityGateError' && supportsIpadBoard) {
+              setFullRoomFallbackCode(
+                params?.get('code')?.trim().toUpperCase() || targetCode
+              );
+            }
           }
         }
       })();
@@ -268,6 +294,7 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
     selectedRoomId,
     gameSlug,
     rooms,
+    supportsIpadBoard,
     onRegisterIpadBoard,
     setIsIpadBoardView,
     showToast,
@@ -357,6 +384,7 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
       return;
     }
     setErrorMessage(null);
+    setFullRoomFallbackCode(null);
     setIsLoading(true);
     try {
       const joined = await runJoinRoomTransition(clean, async () => {
@@ -378,8 +406,64 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
         setSelectedRoomId(joined.id);
       }
     } catch (err) {
+      if (
+        err instanceof Error &&
+        err.name === 'RoomCapacityGateError' &&
+        supportsIpadBoard
+      ) {
+        setFullRoomFallbackCode(clean);
+      }
       setErrorMessage(
         err instanceof Error ? err.message : 'ไม่สามารถเข้าร่วมโต๊ะได้'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Dedicated iPad Central Board Join — NEVER calls joinTableRoom, NEVER counts as a player seat, works even when table is 8/8 full!
+  const handleJoinAsIpadBoard = async (codeOrRoomId: string) => {
+    const clean = codeOrRoomId.trim();
+    if (!clean) {
+      setErrorMessage('กรุณากรอกรหัสโต๊ะ 4 หลัก');
+      return;
+    }
+    setErrorMessage(null);
+    setFullRoomFallbackCode(null);
+    setIsLoading(true);
+    thaiGameMaster.unlockFromUserGesture();
+    try {
+      const displayCode = clean.length === 4 ? clean.toUpperCase() : clean;
+      const joined = await runJoinRoomTransition(displayCode, async () => {
+        const found = await findRoomByIdOrCode(clean, clean.length === 4 ? displayCode : undefined);
+        if (!found) {
+          throw new Error(`ไม่พบโต๊ะรหัส #${displayCode}`);
+        }
+        if (found.gameId !== gameSlug) {
+          throw new Error(wrongGameErrorText(found.roomCode || displayCode));
+        }
+        await detachPlayerSeatForIpadMode(found.id);
+        await onRegisterIpadBoard(found.id);
+        return found;
+      });
+      if (joined) {
+        setIsIpadBoardView(true);
+        saveActiveRoomSession({
+          roomId: joined.id,
+          roomCode: joined.roomCode,
+          gameId: gameSlug,
+          isIpadBoard: true,
+        });
+        setSelectedRoomId(joined.id);
+        showToast(
+          `เชื่อมต่อจอกลาง iPad กับโต๊ะ #${joined.roomCode} สำเร็จ! (ไม่นับเป็นที่นั่งผู้เล่น)`
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถเชื่อมต่อเป็นจอกลาง iPad ได้'
       );
     } finally {
       setIsLoading(false);
@@ -412,6 +496,9 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
         await leaveOrCloseTableRoom(activeRoom.id, activeRoom.hostId);
       }
       clearActiveRoomSession();
+      if (typeof window !== 'undefined' && window.location.search) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
       setSelectedRoomId(null);
       setActiveRoom(null);
       setIsIpadBoardView(false);
@@ -516,19 +603,37 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
         </div>
 
         {errorMessage && (
-          <div className="w-full max-w-2xl mx-auto p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-bold flex items-center justify-between gap-2 min-w-0">
-            <span className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span className="break-words">{errorMessage}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="p-1 cursor-pointer shrink-0"
-              aria-label="ปิดข้อผิดพลาด"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="w-full max-w-2xl mx-auto p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-bold space-y-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <span className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="break-words">{errorMessage}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMessage(null);
+                  setFullRoomFallbackCode(null);
+                }}
+                className="p-1 cursor-pointer shrink-0"
+                aria-label="ปิดข้อผิดพลาด"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {supportsIpadBoard && fullRoomFallbackCode && (
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => void handleJoinAsIpadBoard(fullRoomFallbackCode)}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-200 font-black text-xs inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              >
+                <Tablet className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  กำลังใช้ iPad อยู่ใช่ไหม? กดที่นี่เพื่อเข้าเป็นจอกลางแทน (ไม่นับที่นั่งผู้เล่น)
+                </span>
+              </button>
+            )}
           </div>
         )}
 
@@ -549,13 +654,20 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
           quickJoinCode={quickJoinCode}
           isLoading={isLoading}
           isCodeInputError={isCodeInputError}
+          supportsIpadBoard={supportsIpadBoard}
           onQuickJoinCodeChange={(v) => {
             setQuickJoinCode(v);
             clearCodeInputError();
             setErrorMessage(null);
+            setFullRoomFallbackCode(null);
           }}
           onCreateRoom={() => void handleCreateRoom()}
           onJoinByCode={(code) => void handleJoinByCode(code)}
+          onJoinAsIpadBoard={
+            supportsIpadBoard
+              ? (code) => void handleJoinAsIpadBoard(code)
+              : undefined
+          }
           onSelectAndJoinRoom={(r) => void handleJoinByCode(r.roomCode)}
           onDeleteRoom={async (roomId, e) => {
             e.stopPropagation();

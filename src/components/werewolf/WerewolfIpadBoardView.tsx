@@ -23,6 +23,7 @@ import {
 import { WEREWOLF_ROLE_META } from '../../data/werewolfData';
 import { getActiveNightStepRole } from '../../utils/werewolfEngine';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface WerewolfIpadBoardViewProps {
   room: FirestoreRoom;
@@ -219,6 +220,19 @@ export const WerewolfIpadBoardView: React.FC<WerewolfIpadBoardViewProps> = ({
               </p>
             </div>
 
+            <div className="max-w-3xl mx-auto">
+              <WaitingPlayersNotice
+                theme="dark"
+                waitingPlayers={seats
+                  .filter((s) => !s.hasPeekedDeal)
+                  .map((s) => ({ id: s.playerId, name: s.playerName }))}
+                totalCount={seats.length}
+                completedLabel="พร้อมหลับตาแล้ว"
+                waitingLabel="เหลือยังไม่กดพร้อมหลับตา"
+                allReadyLabel="ทุกคนพร้อมหลับตาครบแล้ว!"
+              />
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 max-w-3xl mx-auto">
               {seats.map((s) => (
                 <div
@@ -376,6 +390,19 @@ export const WerewolfIpadBoardView: React.FC<WerewolfIpadBoardViewProps> = ({
                 ลงคะแนนแล้ว {Object.keys(ww.votes).length}/{seats.length} คน
               </p>
             </div>
+            <div className="max-w-4xl mx-auto">
+              <WaitingPlayersNotice
+                theme="dark"
+                waitingPlayers={seats
+                  .filter((s) => !ww.votes[s.playerId])
+                  .map((s) => ({ id: s.playerId, name: s.playerName }))}
+                totalCount={seats.length}
+                completedLabel="ลงคะแนนแล้ว"
+                waitingLabel="เหลือยังไม่กดโหวต"
+                allReadyLabel="ทุกคนลงคะแนนครบแล้ว!"
+              />
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 max-w-4xl mx-auto">
               {seats.map((s) => {
                 const locked = Boolean(ww.votes[s.playerId]);

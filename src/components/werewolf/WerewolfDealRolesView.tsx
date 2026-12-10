@@ -14,6 +14,7 @@ import {
   getWerewolfStateFromRoom,
 } from '../../firebase/tableService';
 import { WEREWOLF_ROLE_META } from '../../data/werewolfData';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 interface WerewolfDealRolesViewProps {
   room: FirestoreRoom;
@@ -186,6 +187,17 @@ export const WerewolfDealRolesView: React.FC<WerewolfDealRolesViewProps> = ({
               </button>
             )}
           </div>
+          <WaitingPlayersNotice
+            theme="dark"
+            waitingPlayers={seats
+              .filter((s) => !s.hasPeekedDeal)
+              .map((s) => ({ id: s.playerId, name: s.playerName }))}
+            totalCount={seats.length}
+            completedCount={readyCount}
+            completedLabel="พร้อมหลับตาแล้ว"
+            waitingLabel="เหลือยังไม่กดพร้อม"
+            allReadyLabel="ทุกคนพร้อมหลับตาครบแล้ว กำลังเข้าสู่ค่ำคืน..."
+          />
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {seats.map((s) => (
               <div

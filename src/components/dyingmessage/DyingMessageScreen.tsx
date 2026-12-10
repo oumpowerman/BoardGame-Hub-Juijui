@@ -54,6 +54,7 @@ export interface DyingMessageScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -121,6 +122,7 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -128,7 +130,7 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
   const [isBoardShareModalOpen, setIsBoardShareModalOpen] =
     useState<boolean>(false);
 
@@ -139,7 +141,9 @@ export const DyingMessageScreen: React.FC<DyingMessageScreenProps> = ({
 
   const effectiveInitialCode =
     initialRoomCode || savedSession?.roomCode || '';
-  const effectiveInitialBoardMode = Boolean(savedSession?.isIpadBoard);
+  const effectiveInitialBoardMode = Boolean(
+    initialBoardMode || savedSession?.isIpadBoard
+  );
 
   const {
     audio,

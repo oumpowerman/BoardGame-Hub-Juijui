@@ -760,7 +760,7 @@ export const DyingMessageEvidenceInspectModal: React.FC<{
                 : `${inspectedCard.pastelBg} ${inspectedCard.pastelBorder}`
             }`}
           >
-            <Evidence3DPropTurntable card={inspectedCard} showCrimeCrowbarPair />
+            <Evidence3DPropTurntable card={inspectedCard} />
 
             <div className="space-y-1.5 relative z-10 pt-0.5">
               <div className="inline-flex items-center gap-2 text-xl font-black text-slate-800">

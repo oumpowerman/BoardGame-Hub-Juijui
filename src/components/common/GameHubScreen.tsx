@@ -8,6 +8,7 @@ import {
   UserPlus,
   AlertCircle,
   RotateCcw,
+  Tablet,
 } from 'lucide-react';
 import { FirestoreRoom, GamePhase } from '../../firebase/tableService';
 import { UserProfile } from '../../firebase/userService';
@@ -34,9 +35,11 @@ export interface GameHubScreenProps {
   isLoading: boolean;
   isCodeInputError: boolean;
   allowAlphanumericCode?: boolean;
+  supportsIpadBoard?: boolean;
   onQuickJoinCodeChange: (value: string) => void;
   onCreateRoom: () => void;
   onJoinByCode: (code: string) => void;
+  onJoinAsIpadBoard?: (code: string) => void;
   onSelectAndJoinRoom: (room: FirestoreRoom) => void;
   onDeleteRoom: (roomId: string, e: React.MouseEvent) => void;
   onOpenFriendModal: () => void;
@@ -60,9 +63,11 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
   isLoading,
   isCodeInputError,
   allowAlphanumericCode = false,
+  supportsIpadBoard = false,
   onQuickJoinCodeChange,
   onCreateRoom,
   onJoinByCode,
+  onJoinAsIpadBoard,
   onSelectAndJoinRoom,
   onDeleteRoom,
   onOpenFriendModal,
@@ -114,11 +119,33 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onSelectAndJoinRoom(reconnectingRoom)}
+            onClick={() => {
+              const shouldReconnectAsBoard =
+                supportsIpadBoard &&
+                Boolean(onJoinAsIpadBoard) &&
+                (Boolean(savedSession?.isIpadBoard) ||
+                  reconnectingRoom.ctIpadUid === currentUid);
+              if (shouldReconnectAsBoard && onJoinAsIpadBoard) {
+                onJoinAsIpadBoard(reconnectingRoom.roomCode);
+              } else {
+                onSelectAndJoinRoom(reconnectingRoom);
+              }
+            }}
             className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-emerald-950 font-black text-xs sm:text-sm shadow-sm transition-all cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
           >
-            <RotateCcw className="w-4 h-4 shrink-0" />
-            <span>กลับเข้าโต๊ะเดิมทันที</span>
+            {supportsIpadBoard &&
+            (Boolean(savedSession?.isIpadBoard) ||
+              reconnectingRoom.ctIpadUid === currentUid) ? (
+              <>
+                <Tablet className="w-4 h-4 shrink-0" />
+                <span>เปิดจอกลาง iPad กลับเข้าโต๊ะเดิม</span>
+              </>
+            ) : (
+              <>
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span>กลับเข้าโต๊ะเดิมทันที</span>
+              </>
+            )}
           </button>
         </div>
       )}
@@ -214,6 +241,20 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
               เข้าห้อง
             </button>
           </motion.form>
+
+          {supportsIpadBoard && onJoinAsIpadBoard && (
+            <button
+              type="button"
+              disabled={quickJoinCode.trim().length !== 4 || isLoading}
+              onClick={() => onJoinAsIpadBoard(quickJoinCode.trim())}
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-200 border border-slate-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <Tablet className="w-4 h-4 shrink-0 text-amber-400" />
+              <span>
+                เข้าเป็นจอกลาง iPad ด้วยรหัสนี้ (ไม่นับที่นั่งผู้เล่น · เข้าได้แม้โต๊ะเต็ม)
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -291,10 +332,24 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                     <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-xl">
                       {room.playerCount || 1}/{room.maxPlayers || 8} คน
                     </span>
+                    {supportsIpadBoard && onJoinAsIpadBoard && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onJoinAsIpadBoard(room.roomCode);
+                        }}
+                        title="เชื่อมต่อเครื่องนี้เป็นจอกลาง iPad (ไม่นับเป็นที่นั่งผู้เล่น)"
+                        className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-200 font-bold text-xs rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Tablet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>จอกลาง</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {

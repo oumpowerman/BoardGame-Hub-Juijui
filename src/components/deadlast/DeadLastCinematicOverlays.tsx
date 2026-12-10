@@ -22,6 +22,7 @@ export interface DeadLastCinematicOverlaysProps {
   room: FirestoreRoom;
   players: FirestorePlayer[];
   variant?: 'ipad-stage' | 'mobile-compact';
+  onActiveCutsceneChange?: (isActive: boolean) => void;
 }
 
 type ActiveCutsceneType =
@@ -34,7 +35,7 @@ type ActiveCutsceneType =
 
 export const DeadLastCinematicOverlays: React.FC<
   DeadLastCinematicOverlaysProps
-> = ({ room, players, variant = 'ipad-stage' }) => {
+> = ({ room, players, variant = 'ipad-stage', onActiveCutsceneChange }) => {
   const [activeCutscene, setActiveCutscene] =
     useState<ActiveCutsceneType>(null);
   const [cachedAmbusherNames, setCachedAmbusherNames] = useState<string>('');
@@ -46,6 +47,10 @@ export const DeadLastCinematicOverlays: React.FC<
   const victoryConfettiRef = useRef<boolean>(false);
 
   const dismissCutscene = () => setActiveCutscene(null);
+
+  useEffect(() => {
+    onActiveCutsceneChange?.(Boolean(activeCutscene));
+  }, [activeCutscene, onActiveCutsceneChange]);
 
   // Unified Cutscene State Machine across all Dead Last phases
   useEffect(() => {

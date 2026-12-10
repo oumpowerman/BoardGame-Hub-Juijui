@@ -130,47 +130,36 @@ export const FollowerStep: React.FC<FollowerStepProps> = ({
         ) : (
           /* Followers have been determined: Show private Follower status to each player */
           <div className="space-y-3">
-            {myPlayer?.isFollower ? (
+            {myPlayer?.isFollower ||
+            currentRoom.followerIds?.includes(currentUid) ? (
               <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl space-y-2 text-rose-950">
                 <div className="text-3xl">🕵️</div>
                 <div className="text-base sm:text-lg font-black">
-                  คุณกลายเป็น &ldquo;ลูกน้อง (Follower)&rdquo; ของจอมโจรชีสแล้ว!
+                  คุณกลายเป็น &ldquo;ลูกสมุน (Follower)&rdquo; ของจอมโจรชีสแล้ว!
                 </div>
-                {totalPlayers === 7 ? (
-                  <p className="text-xs leading-relaxed">
-                    กติกา 7 คน: ลูกน้องทั้ง 2 คนลืมตามารู้จักกันเอง
-                    (เพื่อนลูกน้องของคุณคือ{' '}
-                    <strong>
-                      {followersList
+                <p className="text-xs leading-relaxed">
+                  จอมโจรชีสตัวจริงที่คุณต้องช่วยปกป้องคือ{' '}
+                  <strong className="underline text-rose-700">
+                    {thiefPlayer?.name || 'จอมโจรชีส'}
+                  </strong>
+                  {followersList.filter((f) => f.id !== currentUid).length > 0
+                    ? ` และเพื่อนลูกสมุนของคุณคือ ${followersList
                         .filter((f) => f.id !== currentUid)
                         .map((f) => f.name)
-                        .join(', ') || 'ไม่มี'}
-                    </strong>
-                    ) แต่ลูกน้องจะไม่รู้ว่าใครคือจอมโจรชีส!
-                  </p>
-                ) : (
-                  <p className="text-xs leading-relaxed">
-                    จอมโจรชีสตัวจริงคือ{' '}
-                    <strong className="underline">{thiefPlayer?.name}</strong>
-                    {followersList.length > 1
-                      ? ` และเพื่อนลูกน้องของคุณคือ ${followersList
-                          .filter((f) => f.id !== currentUid)
-                          .map((f) => f.name)
-                          .join(', ')}`
-                      : ''}{' '}
-                    · กติกาสำคัญ: ลูกน้องห้ามบอกข้อมูลเต๋าช่วงกลางคืน
-                    และต้องช่วยปั้นแพะให้จอมโจรชีสรอดจากการถูกโหวต!
-                  </p>
-                )}
+                        .join(', ')}`
+                    : ''}{' '}
+                  · กติกาสำคัญ: ลูกสมุนห้ามบอกข้อมูลเต๋าช่วงกลางคืน
+                  และต้องช่วยปั้นแพะให้จอมโจรชีสรอดจากการถูกโหวต!
+                </p>
               </div>
             ) : myPlayer?.role === 'cheese_thief' ? (
               <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl space-y-1.5 text-amber-950">
                 <div className="font-extrabold text-sm">
-                  🧀 สรุปลูกน้องของคุณในคืนนี้:
+                  🧀 เลือกลูกสมุนเรียบร้อยแล้ว! กรุณาวางมือถือและหลับตาลง
                 </div>
                 <p className="text-xs">
                   {followersList.length > 0
-                    ? `ลูกน้องที่อยู่ฝั่งเดียวกับคุณคือ: ${followersList
+                    ? `ลูกสมุนที่อยู่ฝั่งเดียวกับคุณคือ: ${followersList
                         .map((f) => f.name)
                         .join(', ')}`
                     : 'ไม่มีหนูตัวใดตื่นมาเห็นตอนคุณขโมยชีสในคืนนี้ (คุณลุยเดี่ยว!)'}
@@ -179,14 +168,18 @@ export const FollowerStep: React.FC<FollowerStepProps> = ({
             ) : (
               <div className="p-4 bg-sky-50 border border-sky-200 rounded-2xl space-y-1.5 text-sky-950">
                 <div className="font-extrabold text-sm">
-                  🐭 คุณยังคงเป็นฝ่ายหนูขี้เซา (ไม่ได้ถูกเลือกเป็นลูกน้อง)
+                  🐭 คุณยังคงเป็นฝ่ายหนูขี้เซา (ไม่ได้ถูกเลือกเป็นลูกสมุน)
                 </div>
                 <p className="text-xs text-slate-600">
                   ระวังให้ดี!
-                  ตอนนี้ในโต๊ะมีผู้เล่นที่กลายเป็นลูกน้องคอยช่วยปั้นแพะปกป้องจอมโจรชีสอยู่
+                  ตอนนี้ในโต๊ะมีผู้เล่นที่กลายเป็นลูกสมุนคอยช่วยปั้นแพะปกป้องจอมโจรชีสอยู่
                 </p>
               </div>
             )}
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+              🌙 เสียงพากย์ GM กำลังสั่งให้จอมโจรชีสหลับตา · ระบบจะตัดเข้าสู่ตอนเช้าอัตโนมัติในอีกสักครู่...
+            </div>
 
             <button
               type="button"
@@ -194,7 +187,7 @@ export const FollowerStep: React.FC<FollowerStepProps> = ({
               className="w-full py-3.5 px-5 bg-amber-400 hover:bg-amber-300 text-amber-950 font-extrabold text-sm rounded-2xl shadow-xs cursor-pointer flex items-center justify-center gap-2"
             >
               <Sun className="w-4 h-4" />
-              <span>เข้าสู่ตอนเช้า: ถกเถียง & โหวตจับจอมโจรชีส →</span>
+              <span>เข้าสู่ตอนเช้าทันที: ถกเถียง & โหวตจับจอมโจรชีส →</span>
             </button>
           </div>
         )}

@@ -58,6 +58,7 @@ export interface CheeseThiefScreenProps {
   roomInvites: RoomInviteDoc[];
   rooms: FirestoreRoom[];
   initialRoomCode?: string;
+  initialBoardMode?: boolean;
   onBackToCatalog: () => void;
   onOpenFriendModal: () => void;
   onActiveRoomChange?: (room: FirestoreRoom | null) => void;
@@ -115,6 +116,7 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
   friends,
   rooms,
   initialRoomCode = '',
+  initialBoardMode = false,
   onBackToCatalog,
   onOpenFriendModal,
   onActiveRoomChange,
@@ -122,7 +124,7 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
 }) => {
   const [activeRoom, setActiveRoom] = useState<FirestoreRoom | null>(null);
   const [players, setPlayers] = useState<FirestorePlayer[]>([]);
-  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(false);
+  const [isIpadBoardView, setIsIpadBoardView] = useState<boolean>(initialBoardMode);
   const [isScoreModalOpen, setIsScoreModalOpen] = useState<boolean>(false);
   const [isBoardShareModalOpen, setIsBoardShareModalOpen] =
     useState<boolean>(false);
@@ -141,7 +143,9 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
 
   const effectiveInitialCode =
     initialRoomCode || savedSession?.roomCode || '';
-  const effectiveInitialBoardMode = Boolean(savedSession?.isIpadBoard);
+  const effectiveInitialBoardMode = Boolean(
+    initialBoardMode || savedSession?.isIpadBoard
+  );
 
   // Custom Hook: Game Master TTS Narration, SFX Orchestrator, Night Timer, 90s Debate Countdown
   const {

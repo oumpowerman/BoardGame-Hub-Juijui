@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/tableService';
 import { InGameRolePrivacyBar } from '../common/InGameRolePrivacyBar';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 import {
   CompactVerdictHeader,
   CompactVerdictRoster,
@@ -182,17 +183,17 @@ export const InsiderVoteAndResultPhases: React.FC<
               </div>
             )}
 
-            <div className="text-xs font-mono text-slate-500 pt-2">
-              ลงมติขั้นที่ 1 แล้ว{' '}
-              {
-                players.filter(
-                  (p) =>
-                    p.id !== currentRoom.guesserPlayerId &&
-                    Boolean(p.guesserJudgmentVote)
-                ).length
-              }
-              /{Math.max(1, players.length - 1)} คน
-            </div>
+            <WaitingPlayersNotice
+              waitingPlayers={players.filter(
+                (p) =>
+                  p.id !== currentRoom.guesserPlayerId &&
+                  !p.guesserJudgmentVote
+              )}
+              totalCount={Math.max(1, players.length - 1)}
+              completedLabel="ลงมติขั้นที่ 1 แล้ว"
+              waitingLabel="เหลือยังไม่กดลงมติ"
+              allReadyLabel="ทุกคนลงมติขั้นที่ 1 ครบแล้ว!"
+            />
           </div>
         </motion.div>
       )}
@@ -301,10 +302,13 @@ export const InsiderVoteAndResultPhases: React.FC<
             </span>
           </button>
 
-          <div className="text-center text-xs font-mono text-slate-500">
-            โหวตชี้ตัวแล้ว {players.filter((p) => Boolean(p.voteTargetId)).length}
-            /{players.length} คน
-          </div>
+          <WaitingPlayersNotice
+            waitingPlayers={players.filter((p) => !p.voteTargetId)}
+            totalCount={players.length}
+            completedLabel="โหวตชี้ตัวแล้ว"
+            waitingLabel="เหลือยังไม่กดโหวต"
+            allReadyLabel="ทุกคนโหวตชี้ตัวครบแล้ว!"
+          />
         </motion.div>
       )}
 

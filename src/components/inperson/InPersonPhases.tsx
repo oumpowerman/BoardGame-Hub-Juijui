@@ -393,9 +393,12 @@ export const InPersonPhases: React.FC<InPersonPhasesProps> = ({
         {/* STEP 5: MORNING DEBATE & SIMULTANEOUS VOTE */}
         {currentRoom.status === 'voting' && (
           <MorningVoteStep
+            currentRoom={currentRoom}
             players={players}
             currentUid={currentUid}
             myPlayer={myPlayer}
+            thiefPlayer={thiefPlayer}
+            followersList={followersList}
             myWakeHour={myWakeHour}
             mySecondHour={mySecondHour}
             coAwakeInMyPrimaryHour={coAwakeInMyPrimaryHour}

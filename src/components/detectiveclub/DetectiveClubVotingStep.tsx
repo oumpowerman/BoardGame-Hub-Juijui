@@ -5,6 +5,7 @@ import {
   FirestorePlayer,
   isDetectiveBotPlayer,
 } from '../../firebase/tableService';
+import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
 
 export interface DetectiveClubVotingStepProps {
   currentRoom: FirestoreRoom;
@@ -184,7 +185,15 @@ export const DetectiveClubVotingStep: React.FC<
       )}
 
       {/* Live Voter Progress Strip */}
-      <div className="p-4 bg-white border border-amber-200 rounded-2xl space-y-2">
+      <div className="p-4 bg-white border border-amber-200 rounded-2xl space-y-2.5">
+        <WaitingPlayersNotice
+          compact
+          waitingPlayers={requiredVoters.filter((v) => !votes[v.id])}
+          totalCount={requiredVoters.length}
+          completedLabel="โหวตชี้ตัวแล้ว"
+          waitingLabel="เหลือยังไม่กดโหวต"
+          allReadyLabel="ทุกคนโหวตชี้ตัวครบแล้ว!"
+        />
         <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
           <span>สถานะการโหวตของผู้เล่นในโต๊ะ</span>
           <span className="font-mono text-amber-800">
