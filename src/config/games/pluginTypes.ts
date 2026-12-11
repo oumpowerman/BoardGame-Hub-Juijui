@@ -64,6 +64,40 @@ export interface GameHubTheme {
   enterTableBtn: string;
   friendRow: string;
   addFriendBtn: string;
+  // Optional dark/custom hub surface & typography overrides
+  pageBg?: string;
+  headerBg?: string;
+  backBtn?: string;
+  guideBtn?: string;
+  guideBtnIcon?: string;
+  titleText?: string;
+  descriptionText?: string;
+  dividerText?: string;
+  mutedText?: string;
+  inputBg?: string;
+  inputText?: string;
+  joinBtnDisabled?: string;
+  ipadJoinBtn?: string;
+  ipadJoinIcon?: string;
+  tableCardBg?: string;
+  tableTitleText?: string;
+  tableSubtitleText?: string;
+  tableEmptyTitleText?: string;
+  tableEmptySubText?: string;
+  tableRowTitleText?: string;
+  tableRowMetaText?: string;
+  tableHostText?: string;
+  playerCountBadge?: string;
+  friendsCardClass?: string;
+  friendsTitleText?: string;
+  friendsMutedText?: string;
+  friendsIconClass?: string;
+  friendsSecondaryBtn?: string;
+  friendsManageLink?: string;
+  friendsEmptyBox?: string;
+  friendsAvatarFallback?: string;
+  friendsReadyText?: string;
+  friendsAllBtn?: string;
 }
 
 export interface GamePluginManifest {

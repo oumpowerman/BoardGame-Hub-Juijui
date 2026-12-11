@@ -128,14 +128,14 @@ export const OutbreakLobby: React.FC<OutbreakLobbyProps> = ({
       }
       renderRuleSettings={() => (
         <div className="space-y-3">
-          <div className="p-3.5 rounded-2xl bg-[#0B1018] border border-slate-800 space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-[#162232] border border-slate-700/85 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4" />
                 เลือกระดับความเข้มข้นและขนาดแผนที่
               </span>
               {!isHost && (
-                <span className="text-[11px] text-slate-400">(ปรับโดยโฮสต์)</span>
+                <span className="text-[11px] text-slate-200">(ปรับโดยโฮสต์)</span>
               )}
             </div>
 
@@ -169,20 +169,20 @@ export const OutbreakLobby: React.FC<OutbreakLobbyProps> = ({
                     onClick={() => onSelectMode(opt.id)}
                     className={`p-3 rounded-xl border text-left cursor-pointer disabled:cursor-default space-y-1 ${
                       selected
-                        ? 'bg-emerald-500/15 border-emerald-400 text-white'
-                        : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-600'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                        : 'bg-[#0F1722] border-slate-700 text-slate-100 hover:border-slate-500'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black flex items-center gap-1.5">
+                      <span className="text-xs font-black flex items-center gap-1.5 text-white">
                         <Icon className="w-3.5 h-3.5 text-emerald-400" />
                         {opt.title}
                       </span>
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-amber-300">
+                    <div className="text-[11px] font-mono tabular-nums text-amber-300 font-bold">
                       {opt.meta}
                     </div>
-                    <div className="text-[11px] text-slate-400 leading-snug">
+                    <div className="text-[11px] text-slate-300 leading-snug">
                       {opt.detail}
                     </div>
                   </button>
@@ -190,7 +190,7 @@ export const OutbreakLobby: React.FC<OutbreakLobbyProps> = ({
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-300 border-t border-slate-800/80 font-mono tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 text-[11px] text-slate-200 border-t border-slate-700/80 font-mono tabular-nums">
               <span>ที่นั่งหลบหนี (รถ/ฮ.): {cfg.escapeSeats} ที่นั่ง</span>
               <span>ซอมบี้บุกสี่แยกกลางเมืองตั้งแต่วันที่ 2</span>
             </div>
@@ -201,7 +201,7 @@ export const OutbreakLobby: React.FC<OutbreakLobbyProps> = ({
               type="button"
               onClick={onAutoFillBots}
               disabled={isLoading}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-300 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#162232] hover:bg-[#1C2C40] border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
             >
               <Bot className="w-4 h-4" />
               เติมบอท AI อัตโนมัติให้ครบ 4 คนเพื่อเริ่มทันที

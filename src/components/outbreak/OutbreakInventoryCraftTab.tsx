@@ -37,13 +37,13 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
   return (
     <div className="space-y-4">
       {/* Smart Crafting Panel */}
-      <div className="rounded-2xl bg-[#121B28] border border-amber-500/35 p-3.5 space-y-2.5">
+      <div className="rounded-2xl bg-[#152030] border border-amber-400/45 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-black text-amber-300 flex items-center gap-1.5">
             <Hammer className="w-4 h-4" />
             Smart Crafting ({craftableRecipes.length} สูตรพร้อมทำ)
           </h3>
-          <span className="text-[11px] font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-slate-200">
             {myPlayer.characterId === 'mechanic' ? 'ช่าง: 0 AP!' : 'ใช้ 1 AP'}
           </span>
         </div>
@@ -58,7 +58,7 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
               return (
                 <div
                   key={r.id}
-                  className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-400/60 flex items-center justify-between gap-2"
+                  className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-400/65 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-black text-white truncate">
@@ -72,7 +72,7 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
                     type="button"
                     disabled={!canAfford}
                     onClick={() => onCraft(r.id)}
-                    className="shrink-0 min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
+                    className="shrink-0 min-h-[40px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-black text-xs cursor-pointer"
                   >
                     คราฟต์!
                   </button>
@@ -81,20 +81,20 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
             })}
           </div>
         ) : (
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-200">
             ยังไม่มีคู่ไอเทมครบสูตรในมือ — ดูสูตรทั้งหมด 8 แบบด้านล่างเพื่อวางแผนค้นหาหรือแลกเปลี่ยน
           </p>
         )}
 
-        <details className="text-[11px] text-slate-400 pt-1">
-          <summary className="cursor-pointer font-bold text-slate-300">
+        <details className="text-[11px] text-slate-200 pt-1">
+          <summary className="cursor-pointer font-bold text-emerald-300">
             ดูสูตรคราฟต์ทั้งหมด (8 สูตร)
           </summary>
           <div className="grid grid-cols-1 gap-1.5 mt-2">
             {OUTBREAK_CRAFTING_RECIPES.map((r) => (
               <div
                 key={r.id}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-2"
+                className="px-2.5 py-1.5 rounded-lg bg-[#0E1622] border border-slate-700/80 flex items-center justify-between gap-2 text-slate-100"
               >
                 <span className="truncate">
                   {OUTBREAK_ITEMS[r.ingredients[0]].nameTh} +{' '}
@@ -119,7 +119,7 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
         </div>
 
         {myPlayer.hand.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-[#121B28] border border-slate-800 text-center text-xs text-slate-400">
+          <div className="p-4 rounded-2xl bg-[#152030] border border-slate-700 text-center text-xs text-slate-200">
             กระเป๋าว่างเปล่า — ไปค้นหาของตามสถานที่ต่าง ๆ บนแผนที่!
           </div>
         ) : (
@@ -144,8 +144,8 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
                   key={item.instanceId}
                   className={`p-3 rounded-xl border space-y-2 ${
                     item.usedThisRound
-                      ? 'bg-slate-950/70 border-slate-800 opacity-60'
-                      : 'bg-[#121B28] border-slate-700/80'
+                      ? 'bg-[#0E1520] border-slate-700/80 opacity-80'
+                      : 'bg-[#152030] border-slate-600/80'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -154,12 +154,12 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
                         <span>{def.emoji}</span>
                         <span className="truncate">{def.nameTh}</span>
                         {item.usedThisRound && (
-                          <span className="text-[10px] text-rose-400 font-mono">
+                          <span className="text-[10px] text-rose-300 font-mono">
                             (ใช้แล้ววันนี้)
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                      <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
                         {def.shortDescTh}
                       </p>
                     </div>
@@ -247,8 +247,8 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
                       )}
                       {(item.itemId === 'handcuffs' || item.itemId === 'shotgun') &&
                         (isPanicBlocked ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                            <Lock className="w-3 h-3" />
+                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-200">
+                            <Lock className="w-3 h-3 text-amber-300" />
                             {currentTileDef.noPvp
                               ? 'โบสถ์ห้าม PvP'
                               : 'ปลดล็อกช่วง Panic'}

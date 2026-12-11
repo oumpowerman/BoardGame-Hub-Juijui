@@ -346,12 +346,26 @@ export const AllFriendsQuickModal: React.FC<AllFriendsQuickModalProps> = ({
 // ============================================================================
 // 1. COMPACT HUB FRIENDS CARD (สำหรับหน้า GameHubScreen ก่อนเข้าโต๊ะ)
 // ============================================================================
+export interface CompactHubFriendsThemeOverrides {
+  cardClass?: string;
+  titleText?: string;
+  mutedText?: string;
+  iconClass?: string;
+  secondaryBtn?: string;
+  manageLink?: string;
+  emptyBox?: string;
+  avatarFallback?: string;
+  readyText?: string;
+  allBtn?: string;
+}
+
 export interface CompactHubFriendsCardProps {
   friends: UserProfile[];
   onOpenFriendModal: () => void;
   accent?: FriendThemeAccent;
   addFriendBtnClass?: string;
   friendRowClass?: string;
+  themeOverrides?: CompactHubFriendsThemeOverrides;
 }
 
 export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
@@ -360,6 +374,7 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
   accent = 'rose',
   addFriendBtnClass = 'bg-rose-500 hover:bg-rose-600 text-white',
   friendRowClass = 'bg-rose-50/40 border-rose-100',
+  themeOverrides,
 }) => {
   const [isAllModalOpen, setIsAllModalOpen] = useState(false);
   const { topFriends, remainingCount, getFriendStat } = useSortedFriends(
@@ -369,17 +384,33 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
   );
 
   return (
-    <div className="w-full min-w-0 overflow-hidden bg-white border border-rose-100 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
+    <div
+      className={`w-full min-w-0 overflow-hidden rounded-3xl p-5 sm:p-6 shadow-xs space-y-3 border ${
+        themeOverrides?.cardClass || 'bg-white border-rose-100'
+      }`}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
         <div className="min-w-0 sm:flex-1">
-          <span className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-rose-500 shrink-0" />
+          <span
+            className={`text-xs sm:text-sm font-extrabold flex items-center gap-1.5 ${
+              themeOverrides?.titleText || 'text-slate-900'
+            }`}
+          >
+            <Users
+              className={`w-4 h-4 shrink-0 ${
+                themeOverrides?.iconClass || 'text-rose-500'
+              }`}
+            />
             <span className="truncate">
               รายชื่อเพื่อนของคุณ ({friends.length})
             </span>
           </span>
           {friends.length > 0 && (
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p
+              className={`text-[11px] mt-0.5 ${
+                themeOverrides?.mutedText || 'text-slate-500'
+              }`}
+            >
               แสดง 5 คนแรกที่เล่นด้วยกันล่าสุดและบ่อยที่สุด
             </p>
           )}
@@ -391,7 +422,10 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
               <button
                 type="button"
                 onClick={() => setIsAllModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  themeOverrides?.secondaryBtn ||
+                  'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>ดูทั้งหมด ({friends.length})</span>
@@ -399,7 +433,9 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
               <button
                 type="button"
                 onClick={onOpenFriendModal}
-                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 hover:text-rose-800 cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center gap-1 text-xs font-bold cursor-pointer whitespace-nowrap ${
+                  themeOverrides?.manageLink || 'text-rose-600 hover:text-rose-800'
+                }`}
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>จัดการเพื่อน</span>
@@ -410,8 +446,16 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
       </div>
 
       {friends.length === 0 ? (
-        <div className="p-4 bg-rose-50/40 border border-dashed border-rose-200 rounded-2xl text-center space-y-2.5">
-          <p className="text-xs text-slate-600">
+        <div
+          className={`p-4 border border-dashed rounded-2xl text-center space-y-2.5 ${
+            themeOverrides?.emptyBox || 'bg-rose-50/40 border-rose-200'
+          }`}
+        >
+          <p
+            className={`text-xs ${
+              themeOverrides?.mutedText || 'text-slate-600'
+            }`}
+          >
             แอดเพื่อนด้วยชื่อ Account หรือรหัสเพื่อนเพื่อชวนเข้าโต๊ะเกมได้ทันที
           </p>
           <button
@@ -435,7 +479,12 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
                   className={`p-2.5 ${friendRowClass} border rounded-xl flex items-center justify-between gap-2`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-[11px] font-extrabold text-slate-700 shrink-0 overflow-hidden">
+                    <div
+                      className={`w-8 h-8 rounded-full border flex items-center justify-center text-[11px] font-extrabold shrink-0 overflow-hidden ${
+                        themeOverrides?.avatarFallback ||
+                        'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
                       {friend.avatarUrl ? (
                         <img
                           src={friend.avatarUrl}
@@ -448,15 +497,27 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 truncate">
+                      <div
+                        className={`text-xs font-bold truncate ${
+                          themeOverrides?.titleText || 'text-slate-900'
+                        }`}
+                      >
                         {friend.accountName}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500 truncate">
+                      <div
+                        className={`flex items-center gap-1.5 text-[10px] truncate ${
+                          themeOverrides?.mutedText || 'text-slate-500'
+                        }`}
+                      >
                         <span className="font-mono">#{friend.friendCode}</span>
                         {stat && stat.playCount > 0 && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="font-semibold text-slate-700 tabular-nums">
+                            <span
+                              className={`font-semibold tabular-nums ${
+                                themeOverrides?.titleText || 'text-slate-700'
+                              }`}
+                            >
                               เล่น {stat.playCount} ครั้ง
                             </span>
                           </>
@@ -470,7 +531,11 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
                       </div>
                     </div>
                   </div>
-                  <span className="text-[10px] font-semibold text-emerald-700 shrink-0">
+                  <span
+                    className={`text-[10px] font-semibold shrink-0 ${
+                      themeOverrides?.readyText || 'text-emerald-700'
+                    }`}
+                  >
                     พร้อมชวนเข้าโต๊ะ
                   </span>
                 </div>
@@ -482,9 +547,16 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
             <button
               type="button"
               onClick={() => setIsAllModalOpen(true)}
-              className="w-full py-2.5 px-4 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className={`w-full py-2.5 px-4 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                themeOverrides?.allBtn ||
+                'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+              }`}
             >
-              <Users className="w-3.5 h-3.5 text-rose-500" />
+              <Users
+                className={`w-3.5 h-3.5 ${
+                  themeOverrides?.iconClass || 'text-rose-500'
+                }`}
+              />
               <span>
                 ดูรายชื่อเพื่อนทั้งหมด (+อีก {remainingCount} คน) และค้นหาเพื่อน
               </span>

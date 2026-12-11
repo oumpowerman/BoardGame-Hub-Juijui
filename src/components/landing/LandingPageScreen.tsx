@@ -23,6 +23,7 @@ const LazyLandingPurchaseModal = lazy(() =>
 );
 import { LandingHowToPlayShowcase } from './LandingHowToPlayShowcase';
 import { LandingRetroBackground } from './LandingRetroBackground';
+import { HeroTabletop3DShowcase } from './hero3d/HeroTabletop3DShowcase';
 import {
   CountUpNumber,
   LANDING_EASE,
@@ -269,25 +270,28 @@ export const LandingPageScreen: React.FC<LandingPageScreenProps> = ({
           ref={heroSectionRef}
           className="py-12 sm:py-16 lg:py-20 overflow-x-clip"
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+          <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-stretch">
               {/* Left Copy & Conversion Column with Luminous Frosted-Fade Surface */}
-              <div className="pointer-events-auto lg:col-span-6 flex flex-col justify-between p-6 sm:p-8 rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_64px_20px_rgba(255,252,245,0.92)]">
+              <div className="pointer-events-auto lg:col-span-6 flex flex-col justify-between px-4 py-5 sm:p-8 rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_64px_20px_rgba(255,252,245,0.92)]">
                 <div>
                   <ScrollReveal delay={0} yOffset={16} amount={0.1}>
-                    <p className="text-xs font-mono uppercase tracking-[0.14em] text-amber-800 font-semibold mb-4">
+                    <p className="text-[11px] sm:text-xs font-mono uppercase tracking-[0.12em] text-amber-800 font-semibold mb-3 sm:mb-4">
                       Thai Party Board Games · Browser &amp; iPad Tabletop
                     </p>
                     <h1
-                      className="text-[clamp(2.15rem,3.8vw,3.4rem)] font-extrabold text-slate-900 leading-[1.12] tracking-tight"
+                      className="w-full text-[clamp(1.5rem,4.55vw,2.85rem)] font-extrabold text-slate-900 leading-[1.16] tracking-tight"
                       style={{ textWrap: 'balance' }}
                     >
-                      ยกโต๊ะบอร์ดเกมคาเฟ่มาไว้บนมือถือและ iPad ของแก๊งเพื่อน
+                      รวมโต๊ะบอร์ดเกมคาเฟ่ ไว้ในมือถือและ iPad แก๊งเพื่อน
                     </h1>
                   </ScrollReveal>
 
+                  {/* Interactive 3D Tabletop Props Morphing Into "Boardgame ฮับ" Smartphone */}
+                  <HeroTabletop3DShowcase />
+
                   <ScrollReveal delay={0.08} yOffset={16} amount={0.1}>
-                    <p className="mt-5 text-base sm:text-lg text-stone-600 leading-relaxed max-w-xl">
+                    <p className="mt-4 text-base sm:text-lg text-stone-600 leading-relaxed max-w-xl">
                       รวม {TOTAL_GAMES} ปาร์ตี้บอร์ดเกมภาษาไทยครบทั้งสายบลัฟ สืบสวน และหักเหลี่ยม
                       เปิดห้องด้วยรหัส 4 หลักแล้วเล่นพร้อมกันได้ทันที — โฮสต์ปลดล็อกคนเดียว เพื่อนร่วมโต๊ะเล่นฟรีทุกคน
                     </p>

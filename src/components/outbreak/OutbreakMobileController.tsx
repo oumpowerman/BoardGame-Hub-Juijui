@@ -181,7 +181,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
 
   if (!myPlayer || !currentTile || !currentTileDef || !charDef) {
     return (
-      <div className="p-6 text-center text-sm text-slate-400">
+      <div className="p-6 text-center text-sm text-slate-200">
         กำลังซิงค์ข้อมูลผู้รอดชีวิตของคุณ...
       </div>
     );
@@ -304,8 +304,8 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
           <div
             className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
               isMyActionTurn
-                ? 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200'
-                : 'bg-[#121B28] border-slate-800 text-slate-400'
+                ? 'bg-emerald-500/15 border-emerald-400/75 text-emerald-100'
+                : 'bg-[#152030] border-slate-700 text-slate-200'
             }`}
           >
             <span className="truncate">
@@ -371,16 +371,16 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
             )}
 
             {/* Current Tile Tactical Card */}
-            <div className="p-3 rounded-2xl bg-[#121B28] border border-slate-800 space-y-1.5">
+            <div className="p-3 rounded-2xl bg-[#152030] border border-slate-700/85 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-black text-white truncate">
                   {currentTileDef.emoji} {currentTileDef.nameTh}
                 </span>
-                <span className="text-xs font-mono tabular-nums text-amber-300 shrink-0">
+                <span className="text-xs font-mono tabular-nums text-amber-300 shrink-0 font-bold">
                   ของเหลือ {currentTile.lootRemaining} · 🧟 {currentTile.zombies + currentTile.tankHp}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 leading-snug">
+              <p className="text-[11px] text-slate-300 leading-snug">
                 {currentTileDef.shortRuleTh}
               </p>
 
@@ -390,7 +390,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
                   type="button"
                   disabled={!canLoot}
                   onClick={onLoot}
-                  className="min-h-[46px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-[46px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-300 disabled:border disabled:border-slate-600/80 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <PackageSearch className="w-4 h-4" />
                   ค้นหาของ (1 AP)
@@ -406,7 +406,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
                     );
                     setIsTradeOpen(true);
                   }}
-                  className="min-h-[46px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="min-h-[46px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-60 disabled:text-slate-300 border border-slate-600/80 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ArrowLeftRight className="w-4 h-4 text-amber-300" />
                   แลกเปลี่ยน (1 AP)
@@ -478,28 +478,28 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
         {activeTab === 'secret' && (
           <div className="space-y-4">
             {/* Character Card */}
-            <div className="rounded-2xl bg-[#121B28] border border-emerald-500/35 p-4 space-y-3">
+            <div className="rounded-2xl bg-[#152030] border border-emerald-500/45 p-4 space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-2xl shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-slate-800 border border-slate-600/80 flex items-center justify-center text-2xl shrink-0">
                   {charDef.emoji}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] font-mono text-emerald-400">
+                  <div className="text-[11px] font-mono text-emerald-300 font-bold">
                     บทบาทประจำตัวของคุณ
                   </div>
                   <h3 className="text-base font-black text-white truncate">
                     {charDef.nameTh}
                   </h3>
-                  <div className="text-xs text-slate-400">{charDef.titleTh}</div>
+                  <div className="text-xs text-slate-300">{charDef.titleTh}</div>
                 </div>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-950/75 border border-slate-800 space-y-1">
+              <div className="p-3 rounded-xl bg-[#0C131D] border border-slate-700/80 space-y-1">
                 <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   {charDef.skillNameTh}
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-200 leading-relaxed">
                   {charDef.skillDescTh}
                 </p>
               </div>
@@ -508,11 +508,11 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
               {charDef.hasActiveSkill && isMyActionTurn && (
                 <div>
                   {gameState.blackoutActive ? (
-                    <div className="text-xs text-amber-300">
+                    <div className="text-xs text-amber-300 font-semibold">
                       🌑 ไฟดับทั้งเมือง — ใช้สกิลกดใช้งานไม่ได้ชั่วคราว
                     </div>
                   ) : myPlayer.skillUsedOnDay >= gameState.day ? (
-                    <div className="text-xs text-slate-400">
+                    <div className="text-xs text-slate-200">
                       ใช้สกิลประจำวันนี้ไปแล้ว (รีเซ็ตวันถัดไป)
                     </div>
                   ) : myPlayer.characterId === 'local_student' ? (
@@ -587,13 +587,13 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
             </div>
 
             {/* Hold-to-Reveal Secret Infection Privacy Shield */}
-            <div className="rounded-2xl bg-[#161018] border border-rose-500/45 p-4 space-y-3">
+            <div className="rounded-2xl bg-[#1B111A] border border-rose-500/50 p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-black text-rose-300 flex items-center gap-1.5">
+                <h3 className="text-xs font-black text-rose-200 flex items-center gap-1.5">
                   {isHoldingSecret ? (
-                    <Eye className="w-4 h-4 text-emerald-400" />
+                    <Eye className="w-4 h-4 text-emerald-300" />
                   ) : (
-                    <EyeOff className="w-4 h-4 text-rose-400" />
+                    <EyeOff className="w-4 h-4 text-rose-300" />
                   )}
                   สถานะติดเชื้อลับ (ป้องกันคนข้าง ๆ แอบมอง)
                 </h3>
@@ -602,13 +602,13 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
               <div
                 className={`rounded-xl border p-4 text-center transition-none ${
                   isHoldingSecret
-                    ? 'bg-slate-950 border-emerald-500/50'
-                    : 'bg-slate-950/90 border-slate-800'
+                    ? 'bg-[#0B1119] border-emerald-400/60'
+                    : 'bg-[#0B1119] border-slate-700'
                 }`}
               >
                 <div
                   className={`space-y-1.5 ${
-                    isHoldingSecret ? 'blur-none' : 'blur-md select-none opacity-40'
+                    isHoldingSecret ? 'blur-none' : 'blur-md select-none opacity-35'
                   }`}
                 >
                   <div className="text-2xl">
@@ -631,7 +631,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
                       ? 'แค่แผลถลอก (ปลอดภัย)'
                       : 'ยังไม่เคยถูกกัด (ปกติ)'}
                   </div>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-slate-200">
                     {myPlayer.infectionStatus === 'carrier'
                       ? `แอบแพร่เชื้อสำเร็จแล้ว ${myPlayer.carrierInfectedIds.length}/2 คน (ผ่านการแลกเปลี่ยนหรืออยู่ช่องเดียวกันตอนจบวัน)`
                       : myPlayer.infectionStatus === 'infected'
@@ -660,7 +660,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
       {/* Fixed Bottom 3-Tab Thumb Navigation (<= 15% Sticky Cap) */}
       <nav
         aria-label="แถบควบคุมผู้เล่น"
-        className="fixed bottom-0 left-0 right-0 z-30 bg-[#0D141F]/95 backdrop-blur-md border-t border-slate-800 pb-[env(safe-area-inset-bottom)]"
+        className="fixed bottom-0 left-0 right-0 z-30 bg-[#0D141F]/95 backdrop-blur-md border-t border-slate-700/85 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="max-w-2xl mx-auto grid grid-cols-3 h-16">
           {(
@@ -685,7 +685,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
                 type="button"
                 onClick={() => setActiveTab(tabItem.id)}
                 className={`min-h-[48px] flex flex-col items-center justify-center gap-1 cursor-pointer ${
-                  active ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
+                  active ? 'text-emerald-300' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 <Icon className="w-5 h-5" />

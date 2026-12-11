@@ -91,8 +91,8 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
                 key={pid}
                 className={`px-3 py-2 rounded-xl border flex items-center justify-between text-xs ${
                   isWin
-                    ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-400'
+                    ? 'bg-emerald-500/20 border-emerald-400/65 text-white'
+                    : 'bg-[#152030] border-slate-700 text-slate-200'
                 }`}
               >
                 <span className="font-bold truncate">
@@ -222,7 +222,7 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
         </div>
 
         {!isMyAlphaTurn ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-200">
             รอเข้าสู่ช่วงฝูงซอมบี้ (Phase 2) เพื่อใช้ 2 Zombie AP ไล่ล่าผู้รอดชีวิต
           </p>
         ) : (
@@ -271,7 +271,7 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] text-slate-200">
                       <span>เลือกช่องปลายทาง:</span>
                       <button
                         type="button"
@@ -453,7 +453,7 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
               เลือกอาวุธที่ยังไม่ถูกใช้ในรอบนี้เพื่อช่วยกันต้านฝูง (จอกลางจะไม่บอกว่าใครลงอาวุธอะไร!)
             </p>
             {usableWeapons.length === 0 ? (
-              <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-400">
+              <div className="p-2.5 rounded-xl bg-[#152030] border border-slate-700 text-xs text-slate-200">
                 ไม่มีอาวุธพร้อมใช้งานในมือรอบนี้
               </div>
             ) : (
@@ -470,14 +470,14 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
                       className={`w-full min-h-[48px] px-3 py-2 rounded-xl border flex items-center justify-between text-left cursor-pointer ${
                         checked
                           ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                          : 'bg-slate-900/90 border-slate-800 text-slate-300'
+                          : 'bg-[#152030] border-slate-700 text-slate-100'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-black truncate">
                           {def.emoji} {def.nameTh}
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-slate-300">
                           {def.loud && myPlayer.characterId !== 'veteran'
                             ? 'เสียงดัง (+1 ซอมบี้รอบหน้า)'
                             : 'เงียบสนิท'}

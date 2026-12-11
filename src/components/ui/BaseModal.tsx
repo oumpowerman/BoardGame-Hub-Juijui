@@ -28,6 +28,7 @@ export interface BaseModalProps {
   closeOnEscape?: boolean;
   preventScroll?: boolean;
   ariaLabelledBy?: string;
+  tone?: 'light' | 'dark';
 }
 
 const MAX_WIDTH_CLASSES: Record<NonNullable<BaseModalProps['maxWidth']>, string> = {
@@ -59,8 +60,8 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   maxWidthClass,
   accentBarClass,
   headerClassName = '',
-  panelBorderClass = 'border-amber-200/85',
-  footerClassName = 'bg-white/95',
+  panelBorderClass,
+  footerClassName,
   className = '',
   showCloseButton = true,
   showGrabHandle = true,
@@ -68,7 +69,13 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   closeOnEscape = true,
   preventScroll = true,
   ariaLabelledBy = 'base-modal-title',
+  tone = 'light',
 }) => {
+  const isDark = tone === 'dark';
+  const resolvedPanelBorder =
+    panelBorderClass ?? (isDark ? 'border-slate-700/80' : 'border-amber-200/85');
+  const resolvedFooterClass =
+    footerClassName ?? (isDark ? 'bg-[#121C2B]' : 'bg-white/95');
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [mounted, setMounted] = useState(false);
   const [isMobile, setIsMobile] = useState<boolean>(detectIsMobile);
@@ -159,7 +166,11 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                 : { duration: 0.22, ease: MODAL_EASE }
             }
             onClick={(e) => e.stopPropagation()}
-            className={`relative w-full ${resolvedMaxWidth} max-h-[90dvh] sm:max-h-[86dvh] flex flex-col bg-gradient-to-b from-[#FFFDF8] via-[#FFFBF2] to-[#FFF6E5] border ${panelBorderClass} rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-[0_28px_70px_-14px_rgba(15,23,42,0.5)] text-slate-800 ${className}`}
+            className={`relative w-full ${resolvedMaxWidth} max-h-[90dvh] sm:max-h-[86dvh] flex flex-col ${
+              isDark
+                ? 'bg-[#0E1520] text-slate-100'
+                : 'bg-gradient-to-b from-[#FFFDF8] via-[#FFFBF2] to-[#FFF6E5] text-slate-800'
+            } border ${resolvedPanelBorder} rounded-t-2xl sm:rounded-2xl overflow-hidden shadow-[0_28px_70px_-14px_rgba(15,23,42,0.5)] ${className}`}
           >
             {resolvedAccentBar && (
               <div
@@ -173,13 +184,19 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                 aria-hidden="true"
                 className={`sm:hidden flex justify-center pt-2 pb-0.5 shrink-0 ${headerClassName}`}
               >
-                <span className="w-9 h-1 rounded-full bg-amber-300/85" />
+                <span
+                  className={`w-9 h-1 rounded-full ${
+                    isDark ? 'bg-slate-600' : 'bg-amber-300/85'
+                  }`}
+                />
               </div>
             )}
 
             {showHeader && (
               <div
-                className={`shrink-0 px-4 sm:px-5 py-2.5 sm:py-3 border-b border-amber-200/70 flex items-center justify-between gap-2.5 min-w-0 ${headerClassName}`}
+                className={`shrink-0 px-4 sm:px-5 py-2.5 sm:py-3 border-b ${
+                  isDark ? 'border-slate-700/80 bg-[#121C2B]' : 'border-amber-200/70'
+                } flex items-center justify-between gap-2.5 min-w-0 ${headerClassName}`}
               >
                 {headerContent ? (
                   headerContent
@@ -188,26 +205,42 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                     {headerLeading ? (
                       <div className="shrink-0">{headerLeading}</div>
                     ) : icon ? (
-                      <span className="p-2 rounded-xl bg-amber-400 text-amber-950 font-bold shadow-xs flex items-center justify-center shrink-0">
+                      <span
+                        className={`p-2 rounded-xl font-bold shadow-xs flex items-center justify-center shrink-0 ${
+                          isDark
+                            ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+                            : 'bg-amber-400 text-amber-950'
+                        }`}
+                      >
                         {icon}
                       </span>
                     ) : null}
                     <div className="min-w-0 flex-1">
                       {subtitle && typeof subtitle === 'string' && !headerLeading && (
-                        <span className="text-[10px] font-mono tracking-wider font-bold text-amber-800 uppercase block truncate">
+                        <span
+                          className={`text-[10px] font-mono tracking-wider font-bold uppercase block truncate ${
+                            isDark ? 'text-emerald-300' : 'text-amber-800'
+                          }`}
+                        >
                           {subtitle}
                         </span>
                       )}
                       {title && (
                         <h3
                           id={ariaLabelledBy}
-                          className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug line-clamp-2"
+                          className={`text-sm sm:text-base font-extrabold leading-snug line-clamp-2 ${
+                            isDark ? 'text-white' : 'text-slate-900'
+                          }`}
                         >
                           {title}
                         </h3>
                       )}
                       {subtitle && (typeof subtitle !== 'string' || Boolean(headerLeading)) && (
-                        <div className="text-xs font-medium text-stone-600 truncate mt-0.5 tabular-nums">
+                        <div
+                          className={`text-xs font-medium truncate mt-0.5 tabular-nums ${
+                            isDark ? 'text-slate-300' : 'text-stone-600'
+                          }`}
+                        >
                           {subtitle}
                         </div>
                       )}
@@ -221,7 +254,11 @@ export const BaseModal: React.FC<BaseModalProps> = ({
                     onClick={onClose}
                     title="ปิดหน้าต่าง"
                     aria-label="ปิดหน้าต่าง"
-                    className="inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-stone-500 hover:text-rose-700 hover:bg-rose-50/90 cursor-pointer shrink-0"
+                    className={`inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-xl cursor-pointer shrink-0 ${
+                      isDark
+                        ? 'text-slate-300 hover:text-white hover:bg-slate-800'
+                        : 'text-stone-500 hover:text-rose-700 hover:bg-rose-50/90'
+                    }`}
                   >
                     <X className="w-5 h-5 sm:w-4 sm:h-4" />
                   </button>
@@ -235,7 +272,9 @@ export const BaseModal: React.FC<BaseModalProps> = ({
 
             {footer && (
               <div
-                className={`shrink-0 px-4 sm:px-5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-stone-200/80 flex items-center justify-between gap-3 ${footerClassName}`}
+                className={`shrink-0 px-4 sm:px-5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t ${
+                  isDark ? 'border-slate-700/80' : 'border-stone-200/80'
+                } flex items-center justify-between gap-3 ${resolvedFooterClass}`}
               >
                 {footer}
               </div>

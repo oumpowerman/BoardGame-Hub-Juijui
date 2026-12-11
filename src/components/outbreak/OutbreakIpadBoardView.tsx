@@ -126,8 +126,8 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
             ☣️
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-              <span className="font-black text-emerald-400">
+            <div className="flex items-center gap-2 text-xs text-slate-200 font-mono tabular-nums">
+              <span className="font-black text-emerald-300">
                 #{room.roomCode}
               </span>
               <span aria-hidden="true">·</span>
@@ -135,7 +135,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                 วันที่ {gameState.day}/{gameState.maxDays}
               </span>
               <span aria-hidden="true">·</span>
-              <span className={isPanic ? 'text-rose-400 font-black' : 'text-emerald-300 font-bold'}>
+              <span className={isPanic ? 'text-rose-300 font-black' : 'text-emerald-300 font-bold'}>
                 {isPanic ? 'โหมดหักหลัง (PANIC)' : 'โหมดร่วมมือ (CO-OP)'}
               </span>
             </div>
@@ -147,7 +147,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
 
         {/* Center Metrics: Escape Seats, Helicopter & Countdown Timer */}
         <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-          <div className="hidden md:flex items-center gap-4 text-xs font-mono tabular-nums text-slate-300">
+          <div className="hidden md:flex items-center gap-4 text-xs font-mono tabular-nums text-slate-200">
             <span>
               ที่นั่งหลบหนี:{' '}
               <strong className="text-emerald-300">
@@ -249,10 +249,10 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
               transition={{ duration: 0.22 }}
               className={`shrink-0 rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 ${
                 gameState.subPhase === 'game_over'
-                  ? 'bg-emerald-950/80 border-emerald-500/70'
+                  ? 'bg-emerald-950/85 border-emerald-500/70'
                   : isPanic || gameState.subPhase === 'horde_event' || gameState.subPhase === 'scapegoat_vote'
-                  ? 'bg-rose-950/70 border-rose-500/60'
-                  : 'bg-[#121C29] border-slate-700'
+                  ? 'bg-rose-950/75 border-rose-500/60'
+                  : 'bg-[#152030] border-slate-600/80'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
@@ -357,7 +357,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                               <span
                                 key={pid}
                                 className={`inline-flex items-center gap-1 text-xs font-bold ${
-                                  locked ? 'text-emerald-400' : 'text-slate-400'
+                                  locked ? 'text-emerald-300' : 'text-slate-200'
                                 }`}
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -405,15 +405,15 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
         </section>
 
         {/* Right Tactical Column: Player Roster + Live Activity Feed */}
-        <aside className="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-800 bg-[#0D141F] flex flex-col max-h-[34dvh] lg:max-h-none overflow-hidden">
+        <aside className="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-700/80 bg-[#0F1724] flex flex-col max-h-[34dvh] lg:max-h-none overflow-hidden">
           {/* Player Roster */}
-          <div className="p-3 border-b border-slate-800 shrink-0">
+          <div className="p-3 border-b border-slate-700/80 shrink-0">
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs font-black text-slate-200 flex items-center gap-1.5">
+              <h2 className="text-xs font-black text-white flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
                 รายชื่อผู้รอดชีวิต ({orderedPlayers.length})
               </h2>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
+              <span className="text-[11px] font-mono tabular-nums text-slate-300">
                 ซ่อนผลติดเชื้อลับ
               </span>
             </div>
@@ -437,12 +437,12 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                     key={p.id}
                     className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 ${
                       p.isAlphaZombie
-                        ? 'bg-[#131F10] border-lime-500/45'
+                        ? 'bg-[#162512] border-lime-500/50'
                         : p.escaped
-                        ? 'bg-emerald-950/50 border-emerald-500/50'
+                        ? 'bg-emerald-950/60 border-emerald-500/55'
                         : isTurn
-                        ? 'bg-amber-500/15 border-amber-400/70'
-                        : 'bg-[#121B28] border-slate-800'
+                        ? 'bg-amber-500/20 border-amber-400/80'
+                        : 'bg-[#162232] border-slate-700/80'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -453,15 +453,15 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                         <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
                           <span className="truncate">{p.name}</span>
                           {p.bittenThisRound && !p.isAlphaZombie && (
-                            <span className="text-[10px] text-rose-400 font-black shrink-0">
+                            <span className="text-[10px] text-rose-300 font-black shrink-0">
                               ถูกกัด
                             </span>
                           )}
                           {defenseLocked && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate">
+                        <div className="text-[10px] text-slate-300 truncate">
                           {p.isAlphaZombie
                             ? 'Alpha Zombie (บัญชาการฝูง)'
                             : p.escaped
@@ -477,7 +477,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                       ) : p.escaped ? (
                         <span className="text-emerald-300 font-black">รอด</span>
                       ) : (
-                        <span className="inline-flex items-center gap-0.5 text-rose-400 font-black">
+                        <span className="inline-flex items-center gap-0.5 text-rose-300 font-black">
                           <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
                           {p.hp}/{p.maxHp}
                         </span>
@@ -491,7 +491,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
 
           {/* Live Activity Feed */}
           <div className="flex-1 min-h-0 flex flex-col p-3 overflow-hidden">
-            <h2 className="text-xs font-black text-slate-200 flex items-center gap-1.5 mb-2 shrink-0">
+            <h2 className="text-xs font-black text-white flex items-center gap-1.5 mb-2 shrink-0">
               <AlertOctagon className="w-3.5 h-3.5 text-amber-400" />
               บันทึกเหตุการณ์สด
             </h2>
@@ -501,17 +501,17 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                   key={entry.id}
                   className={`p-2 rounded-lg border text-[11px] leading-relaxed ${
                     entry.tone === 'danger'
-                      ? 'bg-rose-950/50 border-rose-500/35 text-rose-100'
+                      ? 'bg-rose-950/60 border-rose-500/45 text-rose-100'
                       : entry.tone === 'zombie'
-                      ? 'bg-lime-950/40 border-lime-500/35 text-lime-200'
+                      ? 'bg-lime-950/45 border-lime-500/40 text-lime-100'
                       : entry.tone === 'success'
-                      ? 'bg-emerald-950/45 border-emerald-500/35 text-emerald-100'
+                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-100'
                       : entry.tone === 'warn'
-                      ? 'bg-amber-950/45 border-amber-500/35 text-amber-100'
-                      : 'bg-slate-900/80 border-slate-800 text-slate-300'
+                      ? 'bg-amber-950/50 border-amber-500/40 text-amber-100'
+                      : 'bg-[#162232] border-slate-700/80 text-slate-100'
                   }`}
                 >
-                  <span className="font-mono tabular-nums text-[10px] opacity-70 mr-1.5">
+                  <span className="font-mono tabular-nums text-[10px] text-slate-300 mr-1.5">
                     D{entry.day}
                   </span>
                   <span>{entry.textTh}</span>

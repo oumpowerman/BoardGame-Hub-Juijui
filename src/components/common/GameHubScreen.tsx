@@ -166,10 +166,18 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
           >
             <span className="break-words">{tagText}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight break-words">
+          <h1
+            className={`text-2xl sm:text-3xl font-extrabold tracking-tight break-words ${
+              theme.titleText || 'text-slate-900'
+            }`}
+          >
             {title}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          <p
+            className={`text-xs sm:text-sm leading-relaxed ${
+              theme.descriptionText || 'text-slate-600'
+            }`}
+          >
             {description}
           </p>
         </div>
@@ -189,7 +197,11 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
           {/* Divider */}
           <div className="flex items-center gap-3 py-1 min-w-0">
             <div className={`h-px ${theme.dividerLine} flex-1`} />
-            <span className="text-xs font-bold text-slate-400 shrink-0">
+            <span
+              className={`text-xs font-bold shrink-0 ${
+                theme.dividerText || 'text-slate-400'
+              }`}
+            >
               หรือเข้าร่วมด้วยรหัส 4 หลัก
             </span>
             <div className={`h-px ${theme.dividerLine} flex-1`} />
@@ -207,9 +219,13 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
               e.preventDefault();
               onJoinByCode(quickJoinCode.trim());
             }}
-            className={`w-full min-w-0 flex gap-2 items-center bg-white border-2 rounded-2xl p-1.5 shadow-2xs transition-colors ${
+            className={`w-full min-w-0 flex gap-2 items-center ${
+              theme.inputBg || 'bg-white'
+            } border-2 rounded-2xl p-1.5 shadow-2xs transition-colors ${
               isCodeInputError
-                ? 'border-rose-400 bg-rose-50/30'
+                ? theme.inputBg
+                  ? 'border-rose-500 bg-rose-950/40'
+                  : 'border-rose-400 bg-rose-50/30'
                 : theme.inputBorder
             }`}
           >
@@ -231,12 +247,18 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                 onQuickJoinCodeChange(cleaned);
               }}
               placeholder="กรอกรหัสห้อง 4 หลัก"
-              className="w-0 flex-1 min-w-0 px-2 py-2 text-sm sm:text-base font-mono font-bold text-slate-900 focus:outline-none bg-transparent uppercase"
+              className={`w-0 flex-1 min-w-0 px-2 py-2 text-sm sm:text-base font-mono font-bold focus:outline-none bg-transparent uppercase tabular-nums ${
+                theme.inputText || 'text-slate-900 placeholder:text-slate-400'
+              }`}
             />
             <button
               type="submit"
               disabled={!quickJoinCode.trim() || isLoading}
-              className={`px-4 sm:px-5 py-2.5 ${theme.joinBtn} disabled:opacity-40 text-xs sm:text-sm font-extrabold rounded-xl transition-all cursor-pointer min-h-[40px] shrink-0`}
+              className={`px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold rounded-xl transition-all cursor-pointer min-h-[40px] shrink-0 ${
+                !quickJoinCode.trim() || isLoading
+                  ? theme.joinBtnDisabled || `${theme.joinBtn} opacity-40`
+                  : theme.joinBtn
+              }`}
             >
               เข้าห้อง
             </button>
@@ -248,12 +270,23 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                 type="button"
                 disabled={quickJoinCode.trim().length !== 4 || isLoading}
                 onClick={() => onJoinAsIpadBoard(quickJoinCode.trim())}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-200 border border-slate-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+                className={`w-full min-h-[44px] px-4 py-2.5 rounded-2xl border text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-55 ${
+                  theme.ipadJoinBtn ||
+                  'bg-slate-900 hover:bg-slate-800 text-amber-200 border-slate-700'
+                }`}
               >
-                <Tablet className="w-4 h-4 shrink-0 text-amber-400" />
+                <Tablet
+                  className={`w-4 h-4 shrink-0 ${
+                    theme.ipadJoinIcon || 'text-amber-400'
+                  }`}
+                />
                 <span className="truncate">เข้าเป็นจอกลาง iPad ด้วยรหัสนี้</span>
               </button>
-              <p className="text-[11px] font-medium text-slate-500 text-center leading-relaxed">
+              <p
+                className={`text-[11px] font-medium text-center leading-relaxed ${
+                  theme.mutedText || 'text-slate-500'
+                }`}
+              >
                 ไม่นับที่นั่งผู้เล่น · เข้าได้แม้โต๊ะเต็ม
               </p>
             </div>
@@ -263,28 +296,48 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
 
       {/* 2. Active Tables Card */}
       <div
-        className={`w-full min-w-0 overflow-hidden bg-white border ${theme.tableCardBorder} rounded-3xl p-5 sm:p-6 shadow-xs space-y-4`}
+        className={`w-full min-w-0 overflow-hidden ${
+          theme.tableCardBg || 'bg-white'
+        } border ${theme.tableCardBorder} rounded-3xl p-5 sm:p-6 shadow-xs space-y-4`}
       >
         <div
           className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-2.5 border-b min-w-0 ${theme.tableHeaderBorder}`}
         >
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 break-words">
+            <h2
+              className={`text-sm sm:text-base font-extrabold break-words ${
+                theme.tableTitleText || 'text-slate-900'
+              }`}
+            >
               {activeRoomsTitle} ({rooms.length} ห้อง)
             </h2>
           </div>
-          <span className="text-xs text-slate-500">แตะเพื่อเข้าร่วมหรือกลับเข้าเกม</span>
+          <span
+            className={`text-xs ${
+              theme.tableSubtitleText || 'text-slate-500'
+            }`}
+          >
+            แตะเพื่อเข้าร่วมหรือกลับเข้าเกม
+          </span>
         </div>
 
         {rooms.length === 0 ? (
           <div
             className={`py-8 px-4 text-center ${theme.emptyBox} border border-dashed rounded-2xl space-y-2`}
           >
-            <p className="text-xs sm:text-sm font-bold text-slate-700">
+            <p
+              className={`text-xs sm:text-sm font-bold ${
+                theme.tableEmptyTitleText || 'text-slate-700'
+              }`}
+            >
               {emptyRoomsTitle}
             </p>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            <p
+              className={`text-xs max-w-sm mx-auto ${
+                theme.tableEmptySubText || 'text-slate-500'
+              }`}
+            >
               {emptyRoomsSubtitle}
             </p>
           </div>
@@ -326,17 +379,33 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate mt-1">
+                    <div
+                      className={`text-xs sm:text-sm font-extrabold truncate mt-1 ${
+                        theme.tableRowTitleText || 'text-slate-900'
+                      }`}
+                    >
                       {room.roomName || `โต๊ะของ ${room.hostName}`}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div
+                      className={`text-[11px] ${
+                        theme.tableRowMetaText || 'text-slate-500'
+                      }`}
+                    >
                       โฮสต์:{' '}
-                      <strong className="text-slate-700">{room.hostName}</strong>
+                      <strong
+                        className={theme.tableHostText || 'text-slate-700'}
+                      >
+                        {room.hostName}
+                      </strong>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto shrink-0">
-                    <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-xl">
+                    <span
+                      className={`text-xs font-mono font-bold px-2.5 py-1 rounded-xl tabular-nums ${
+                        theme.playerCountBadge || 'text-slate-700 bg-slate-100'
+                      }`}
+                    >
                       {room.playerCount || 1}/{room.maxPlayers || 8} คน
                     </span>
                     {supportsIpadBoard && onJoinAsIpadBoard && (
@@ -347,7 +416,7 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                           onJoinAsIpadBoard(room.roomCode);
                         }}
                         title="เชื่อมต่อเครื่องนี้เป็นจอกลาง iPad (ไม่นับเป็นที่นั่งผู้เล่น)"
-                        className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-200 font-bold text-xs rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-200 border border-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer inline-flex items-center gap-1"
                       >
                         <Tablet className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         <span>จอกลาง</span>
@@ -376,7 +445,7 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                         type="button"
                         onClick={(e) => onDeleteRoom(room.id, e)}
                         title="ลบห้องนี้"
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                        className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -393,8 +462,25 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
       <CompactHubFriendsCard
         friends={friends}
         onOpenFriendModal={onOpenFriendModal}
+        accent={theme.pageBg ? 'emerald' : 'rose'}
         addFriendBtnClass={theme.addFriendBtn}
         friendRowClass={theme.friendRow}
+        themeOverrides={
+          theme.friendsCardClass
+            ? {
+                cardClass: theme.friendsCardClass,
+                titleText: theme.friendsTitleText,
+                mutedText: theme.friendsMutedText,
+                iconClass: theme.friendsIconClass,
+                secondaryBtn: theme.friendsSecondaryBtn,
+                manageLink: theme.friendsManageLink,
+                emptyBox: theme.friendsEmptyBox,
+                avatarFallback: theme.friendsAvatarFallback,
+                readyText: theme.friendsReadyText,
+                allBtn: theme.friendsAllBtn,
+              }
+            : undefined
+        }
       />
     </motion.div>
   );

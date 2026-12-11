@@ -76,10 +76,8 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
         title="เสนอแลกเปลี่ยนไอเทม (1 AP)"
         subtitle="แลกได้เฉพาะผู้เล่นที่อยู่ในช่องเดียวกัน"
         maxWidth="md"
-        className="!bg-[#0E1520] !text-slate-100"
-        panelBorderClass="border-amber-500/40"
-        headerClassName="!bg-[#121C2B] !border-slate-800"
-        footerClassName="!bg-[#121C2B] !border-slate-800"
+        tone="dark"
+        panelBorderClass="border-amber-500/45"
         footer={
           <div className="flex gap-2 w-full">
             <button
@@ -123,7 +121,7 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
                   className={`min-h-[44px] px-3 rounded-xl border font-bold cursor-pointer ${
                     selectedTradePartner?.id === ally.id
                       ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                      : 'bg-[#152030] border-slate-700 text-slate-200'
                   }`}
                 >
                   {ally.name} ({ally.hand.length} ชิ้น)
@@ -133,7 +131,7 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
           </div>
 
           <div>
-            <div className="font-bold text-slate-300 mb-1.5">2. ของที่คุณจะให้:</div>
+            <div className="font-bold text-slate-200 mb-1.5">2. ของที่คุณจะให้:</div>
             <div className="grid grid-cols-2 gap-1.5">
               {myPlayer.hand.map((h) => (
                 <button
@@ -143,7 +141,7 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
                   className={`min-h-[42px] px-2.5 rounded-xl border text-left truncate cursor-pointer ${
                     tradeMyItemId === h.instanceId
                       ? 'bg-amber-500/20 border-amber-400 text-white font-bold'
-                      : 'bg-slate-900 border-slate-800 text-slate-300'
+                      : 'bg-[#152030] border-slate-700 text-slate-200'
                   }`}
                 >
                   {OUTBREAK_ITEMS[h.itemId].emoji} {OUTBREAK_ITEMS[h.itemId].nameTh}
@@ -154,11 +152,11 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
 
           {selectedTradePartner && (
             <div>
-              <div className="font-bold text-slate-300 mb-1.5">
+              <div className="font-bold text-slate-200 mb-1.5">
                 3. ของที่อยากได้จาก {selectedTradePartner.name}:
               </div>
               {selectedTradePartner.hand.length === 0 ? (
-                <div className="text-slate-500">เพื่อนคนนี้ไม่มีของในกระเป๋า</div>
+                <div className="text-slate-300">เพื่อนคนนี้ไม่มีของในกระเป๋า</div>
               ) : (
                 <div className="grid grid-cols-2 gap-1.5">
                   {selectedTradePartner.hand.map((h) => (
@@ -169,7 +167,7 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
                       className={`min-h-[42px] px-2.5 rounded-xl border text-left truncate cursor-pointer ${
                         tradePartnerItemId === h.instanceId
                           ? 'bg-emerald-500/20 border-emerald-400 text-white font-bold'
-                          : 'bg-slate-900 border-slate-800 text-slate-300'
+                          : 'bg-[#152030] border-slate-700 text-slate-200'
                       }`}
                     >
                       {OUTBREAK_ITEMS[h.itemId].emoji}{' '}
@@ -189,9 +187,8 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
         onClose={onCloseTargetAction}
         title="เลือกเป้าหมาย"
         maxWidth="sm"
-        className="!bg-[#0E1520] !text-slate-100"
-        panelBorderClass="border-emerald-500/40"
-        headerClassName="!bg-[#121C2B] !border-slate-800"
+        tone="dark"
+        panelBorderClass="border-emerald-500/45"
       >
         <div className="space-y-2 text-xs">
           {(targetActionMode?.kind === 'handcuffs' ||

@@ -109,24 +109,24 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
               } ${
                 !tile.revealed
                   ? isHighlight
-                    ? 'bg-[#132030] border-emerald-400 ring-1 ring-emerald-400/60'
-                    : 'bg-[#101823]/95 border-slate-800 text-slate-500'
+                    ? 'bg-[#132A2E] border-emerald-400 ring-1 ring-emerald-400/70'
+                    : 'bg-[#141F2E] border-slate-700/90 text-slate-200'
                   : isContested
-                  ? 'bg-[#221118] border-rose-500/80 ring-1 ring-rose-500/40'
+                  ? 'bg-[#2C131C] border-rose-500/85 ring-1 ring-rose-500/45'
                   : isSelected
-                  ? 'bg-[#162736] border-amber-400 ring-1 ring-amber-400/70'
+                  ? 'bg-[#1D3146] border-amber-400 ring-1 ring-amber-400/70'
                   : isHighlight
-                  ? 'bg-[#122624] border-emerald-400 ring-1 ring-emerald-400/60'
+                  ? 'bg-[#152E2A] border-emerald-400 ring-1 ring-emerald-400/70'
                   : def.isEscape
-                  ? 'bg-[#102424] border-emerald-500/60'
+                  ? 'bg-[#112A2A] border-emerald-400/70'
                   : def.isStart
-                  ? 'bg-[#191D29] border-amber-500/50'
-                  : 'bg-[#141E2B] border-slate-700/80'
+                  ? 'bg-[#1F2536] border-amber-400/60'
+                  : 'bg-[#1A283A] border-slate-600/80'
               }`}
             >
               {/* Top Row: Coordinate + Threat / Status Icons */}
               <div className="flex items-center justify-between gap-1 w-full">
-                <span className="text-[10px] font-mono tabular-nums font-bold text-slate-400">
+                <span className="text-[10px] font-mono tabular-nums font-bold text-slate-300">
                   {coordLabel}
                 </span>
 
@@ -134,7 +134,7 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                   {isLocked && (
                     <span
                       title="ประตูล็อก"
-                      className="inline-flex items-center text-amber-400"
+                      className="inline-flex items-center text-amber-300"
                     >
                       <Lock className="w-3 h-3" />
                     </span>
@@ -142,7 +142,7 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                   {tile.rubbleBlocked && (
                     <span
                       title="ซากประตูขวาง (2 AP หรือชะแลง)"
-                      className="inline-flex items-center text-orange-400"
+                      className="inline-flex items-center text-orange-300"
                     >
                       <TriangleAlert className="w-3 h-3" />
                     </span>
@@ -150,17 +150,17 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                   {tile.trapCharges > 0 && (
                     <span
                       title={`กับดักประตูเหลือ ${tile.trapCharges}`}
-                      className="inline-flex items-center text-sky-400 text-[10px] font-mono tabular-nums font-bold"
+                      className="inline-flex items-center text-sky-300 text-[10px] font-mono tabular-nums font-bold"
                     >
                       <Shield className="w-3 h-3 mr-0.5" />
                       {tile.trapCharges}
                     </span>
                   )}
                   {tile.exploded && (
-                    <Flame className="w-3 h-3 text-orange-500" />
+                    <Flame className="w-3 h-3 text-orange-400" />
                   )}
                   {(tile.zombies > 0 || tile.tankHp > 0) && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600/90 text-white text-[10px] font-mono tabular-nums font-black">
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono tabular-nums font-black">
                       <Skull className="w-2.5 h-2.5" />
                       {tile.zombies + tile.tankHp}
                     </span>
@@ -171,8 +171,14 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
               {/* Center: Fog or Revealed Tile Identity */}
               {!tile.revealed ? (
                 <div className="my-auto py-1 text-center">
-                  <div className="text-base sm:text-lg opacity-55">🌫️</div>
-                  <div className="text-[10px] font-semibold text-slate-400 truncate">
+                  <div className="text-base sm:text-lg opacity-75">🌫️</div>
+                  <div
+                    className={`text-[10px] truncate ${
+                      isHighlight
+                        ? 'font-bold text-emerald-200'
+                        : 'font-semibold text-slate-300'
+                    }`}
+                  >
                     {isHighlight ? 'แตะเปิดหมอก' : 'เขตหมอก'}
                   </div>
                 </div>
@@ -183,7 +189,7 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                       {def.emoji}
                     </span>
                     <span
-                      className={`font-bold text-slate-100 truncate ${
+                      className={`font-bold text-white truncate ${
                         isIpad ? 'text-xs sm:text-sm' : 'text-[11px]'
                       }`}
                     >
@@ -191,9 +197,9 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                     </span>
                   </div>
                   {isIpad && (
-                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-400 font-mono tabular-nums">
+                    <div className="flex items-center gap-2 mt-0.5 text-[10px] text-slate-200 font-mono tabular-nums">
                       <span className="inline-flex items-center gap-0.5">
-                        <Package className="w-2.5 h-2.5 text-amber-400" />
+                        <Package className="w-2.5 h-2.5 text-amber-300" />
                         {tile.lootRemaining}
                       </span>
                       {tile.tankHp > 0 && (
@@ -233,8 +239,8 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
                           isActiveTurn
                             ? 'bg-amber-400 text-slate-950 border-amber-200'
                             : isMe
-                            ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/70'
-                            : 'bg-slate-900/90 text-slate-200 border-slate-600/80'
+                            ? 'bg-emerald-500/25 text-emerald-100 border-emerald-400/75'
+                            : 'bg-slate-800 text-white border-slate-500/85'
                         }`}
                       >
                         <span>{charDef.emoji}</span>
