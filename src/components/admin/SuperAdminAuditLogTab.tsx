@@ -37,6 +37,7 @@ const ACTION_LABELS: Record<string, { label: string; toneClass: string }> = {
   ADMIN_AUTH: { label: 'สิทธิ์แอดมิน', toneClass: 'text-indigo-700' },
   FIRESTORE_MIGRATED: { label: 'ย้ายข้อมูล Firestore', toneClass: 'text-teal-700' },
   MAINTENANCE_TOGGLED: { label: 'ปิด/เปิดปรับปรุงเซิร์ฟเวอร์', toneClass: 'text-rose-700' },
+  APP_BRANDING_UPDATED: { label: 'ไอคอนแอป & PWA', toneClass: 'text-amber-700' },
 };
 
 function formatThaiTimestamp(iso: string): string {
@@ -293,6 +294,7 @@ export const SuperAdminAuditLogTab: React.FC<SuperAdminAuditLogTabProps> = ({
             <option value="USER_BANNED">แบนผู้ใช้</option>
             <option value="USER_UNBANNED">ปลดแบนผู้ใช้</option>
             <option value="STOREFRONT_UPDATED">ตั้งค่าหน้าร้าน</option>
+            <option value="APP_BRANDING_UPDATED">ไอคอนแอป &amp; PWA</option>
             <option value="ADMIN_AUTH">สิทธิ์แอดมิน</option>
             <option value="FIRESTORE_MIGRATED">ย้ายข้อมูล Firestore</option>
           </select>

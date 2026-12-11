@@ -24,6 +24,11 @@ import {
   GM_VOICE_STYLE_DEFAULT,
 } from './src/data/gmVoiceManifest';
 import { createEnterpriseRouter } from './server/enterprise/enterpriseRouter.ts';
+import { getAppBrandingPublicMeta } from './server/enterprise/commercial/appBrandingStore.ts';
+import {
+  injectBrandingIntoHtml,
+  registerPwaRoutes,
+} from './server/pwa/pwaRoutes.ts';
 import { enterpriseWsHub } from './server/enterprise/wsHub.ts';
 import {
   loadMasterStore,
@@ -44,6 +49,7 @@ async function startServer() {
   const wss = new WebSocketServer({ server });
   enterpriseWsHub.attach(wss);
   app.use('/api/enterprise', createEnterpriseRouter());
+  registerPwaRoutes(app);
 
   const store = loadMasterStore(DATA_FILE);
 
@@ -854,8 +860,10 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
+    const distIndexPath = path.join(distPath, 'index.html');
     app.use(
       express.static(distPath, {
+        index: false,
         setHeaders(res, filePath) {
           if (
             filePath.endsWith('version.json') ||
@@ -867,9 +875,16 @@ async function startServer() {
         },
       })
     );
-    app.get('*', (_req, res) => {
+    app.get('*', async (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.sendFile(path.join(distPath, 'index.html'));
+      try {
+        const template = fs.readFileSync(distIndexPath, 'utf8');
+        const brandingMeta = await getAppBrandingPublicMeta();
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(injectBrandingIntoHtml(template, brandingMeta));
+      } catch {
+        res.sendFile(distIndexPath);
+      }
     });
   }
 

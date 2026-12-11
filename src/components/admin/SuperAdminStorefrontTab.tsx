@@ -15,6 +15,7 @@ import {
   buildPromptPayQrPayload,
   parsePromptPayTarget,
 } from '../../utils/promptpayQr';
+import { SuperAdminAppBrandingCard } from './SuperAdminAppBrandingCard';
 import { SuperAdminHowToPlayCardsEditor } from './SuperAdminHowToPlayCardsEditor';
 import { SuperAdminSlipOkSection } from './SuperAdminSlipOkSection';
 
@@ -353,6 +354,9 @@ export const SuperAdminStorefrontTab: React.FC<
           </div>
         </section>
       </div>
+
+      {/* BRAND ICON & PWA INSTALL STUDIO */}
+      <SuperAdminAppBrandingCard config={config} notify={notify} />
 
       {/* SLIPOK AUTO-VERIFY & VERIFIED SLIPS FILE LEDGER */}
       <SuperAdminSlipOkSection notify={notify} />

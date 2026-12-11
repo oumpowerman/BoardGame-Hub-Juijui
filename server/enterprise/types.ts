@@ -7,6 +7,10 @@ import {
   DEFAULT_HOW_TO_PLAY_CARDS,
   type HowToPlayMediaCard,
 } from '../../src/utils/howToPlayMedia.ts';
+import {
+  type AppBrandingPublicMeta,
+  buildDefaultAppBrandingMeta,
+} from '../../src/types/appBranding.ts';
 
 export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 
@@ -14,6 +18,7 @@ export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
 export const COMMERCIAL_CONFIG_ID = 'commercial_config';
 export const LANDING_MEDIA_CONFIG_ID = 'landing_how_to_play_media';
 export const MAINTENANCE_CONFIG_ID = 'server_maintenance_config';
+export const APP_BRANDING_CONFIG_ID = 'app_branding_config';
 
 export const DEFAULT_MAINTENANCE_TITLE = 'กำลังปิดปรับปรุงเซิร์ฟเวอร์ชั่วคราว';
 export const DEFAULT_MAINTENANCE_MESSAGE =
@@ -114,6 +119,7 @@ export interface EnterpriseCommercialConfig {
   maintenanceMessage?: string;
   maintenanceEstimatedReturn?: string;
   maintenanceUpdatedAt?: string;
+  appBranding?: AppBrandingPublicMeta;
   updatedAt: string;
   hasPinConfigured?: boolean;
   pinManagedByEnv?: boolean;
@@ -218,7 +224,8 @@ export type AuditActionType =
   | 'ROOM_DELETED'
   | 'FIRESTORE_MIGRATED'
   | 'SLIP_VERIFIED'
-  | 'MAINTENANCE_TOGGLED';
+  | 'MAINTENANCE_TOGGLED'
+  | 'APP_BRANDING_UPDATED';
 
 export interface AuditLogEntry {
   id: string;
@@ -445,6 +452,7 @@ export function buildDefaultCommercialConfig(): EnterpriseCommercialConfig {
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
     maintenanceEstimatedReturn: '',
     maintenanceUpdatedAt: '',
+    appBranding: buildDefaultAppBrandingMeta(),
     updatedAt: new Date().toISOString(),
   };
 }

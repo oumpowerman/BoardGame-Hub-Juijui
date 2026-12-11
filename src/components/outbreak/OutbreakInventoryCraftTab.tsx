@@ -255,7 +255,9 @@ export const OutbreakInventoryCraftTab: React.FC<OutbreakInventoryCraftTabProps>
                           </span>
                         ) : (
                           myPlayer.ap >= 1 &&
-                          sameTileAllies.length > 0 && (
+                          (item.itemId === 'shotgun'
+                            ? sameTileAllies.some((a) => a.hand.length > 0)
+                            : sameTileAllies.length > 0) && (
                             <button
                               type="button"
                               onClick={() =>

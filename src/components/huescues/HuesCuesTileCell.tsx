@@ -54,18 +54,18 @@ export const HuesCuesTileCell = React.memo<HuesCuesTileCellProps>(
           onTileClick(tile.id);
         }}
         style={{ backgroundColor: tile.hex }}
-        className={`relative aspect-square rounded-[3px] sm:rounded-md cursor-pointer border select-none transition-transform duration-150 will-change-transform ${
+        className={`relative aspect-square rounded-[3px] sm:rounded-md cursor-pointer select-none transition-transform duration-150 will-change-transform ${
           canInteract ? 'active:scale-95 hover:scale-110 hover:z-25' : ''
         } ${
           isBullseye
-            ? 'ring-4 ring-rose-600 border-2 border-white z-30 scale-110 shadow-lg'
+            ? 'ring-4 ring-rose-600 ring-offset-1 ring-offset-white z-30 scale-110 shadow-lg'
             : isInnerFrame
-            ? 'ring-2 ring-amber-400 border-2 border-white z-20'
+            ? 'ring-2 ring-amber-400 ring-offset-1 ring-offset-white z-20'
             : isOuterFrame
-            ? 'ring-1 ring-white/90 border border-dashed border-slate-900/60 z-10'
+            ? 'ring-1 ring-slate-900/50 border border-dashed border-white z-10'
             : isMyGuess
-            ? 'ring-2 ring-slate-950 border-2 border-white z-20 scale-105 shadow-md'
-            : 'border-black/10 hover:border-white'
+            ? 'ring-2 ring-slate-950 ring-offset-1 ring-offset-white z-20 scale-105 shadow-md'
+            : 'border border-black/5 hover:ring-2 hover:ring-slate-900/40'
         }`}
         title={`ช่อง ${tile.id}`}
       >

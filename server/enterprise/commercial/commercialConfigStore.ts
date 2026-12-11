@@ -11,6 +11,7 @@ import {
   updatePromptPayServerSettings,
 } from '../slipRepository.ts';
 import { getSupabaseAdmin } from '../supabaseClient.ts';
+import { getAppBrandingPublicMeta } from './appBrandingStore.ts';
 import {
   type ActorContext,
   type AuditActionType,
@@ -98,9 +99,10 @@ export async function getCommercialConfig(
       cfgRow?.package_tiers || DEFAULT_PACKAGE_TIERS
     );
 
-    const [ppSettings, slipOkReady] = await Promise.all([
+    const [ppSettings, slipOkReady, appBranding] = await Promise.all([
       getPromptPayServerSettings(),
       isSlipOkReadyForPublicPayments(),
+      getAppBrandingPublicMeta(),
     ]);
 
     const maintenance = sanitizeMaintenanceSettings(
@@ -144,6 +146,7 @@ export async function getCommercialConfig(
       maintenanceUpdatedAt:
         maintenance.maintenanceUpdatedAt ||
         String(maintenanceRow?.updated_at || ''),
+      appBranding,
       updatedAt: String(cfgRow?.updated_at || defaults.updatedAt),
       hasPinConfigured:
         isEnvPinConfigured() || Boolean(fallbackState.adminPinHash),
@@ -165,9 +168,10 @@ export async function getCommercialConfig(
   fallbackState.config.leaderUid = effectiveLeader;
   fallbackState.config.enforceGlobalQuota = false;
 
-  const [ppSettings, slipOkReady] = await Promise.all([
+  const [ppSettings, slipOkReady, appBranding] = await Promise.all([
     getPromptPayServerSettings(),
     isSlipOkReadyForPublicPayments(),
+    getAppBrandingPublicMeta(),
   ]);
 
   const fallbackMaintenance = sanitizeMaintenanceSettings(fallbackState.config);
@@ -187,6 +191,7 @@ export async function getCommercialConfig(
     maintenanceMessage: fallbackMaintenance.maintenanceMessage,
     maintenanceEstimatedReturn: fallbackMaintenance.maintenanceEstimatedReturn,
     maintenanceUpdatedAt: fallbackMaintenance.maintenanceUpdatedAt,
+    appBranding,
     activeSeatCount: uids.length,
     hasPinConfigured:
       isEnvPinConfigured() || Boolean(fallbackState.adminPinHash),

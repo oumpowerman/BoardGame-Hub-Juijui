@@ -156,7 +156,15 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
           <button
             type="button"
             onClick={() => onInspectTierGames(tier.id)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200/90 text-[11px] font-bold text-amber-900 transition-colors cursor-pointer whitespace-nowrap"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              coreId === 'plus'
+                ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'
+                : coreId === 'pro'
+                ? 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800'
+                : coreId === 'ultra'
+                ? 'bg-orange-50 hover:bg-orange-100 border-orange-200 text-orange-800'
+                : 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800'
+            }`}
           >
             <Eye className="w-3 h-3 shrink-0" />
             <span>ดูรายชื่อเกม</span>
@@ -180,27 +188,33 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
       yOffset={18}
       delay={0.05}
       amount={0.08}
-      className="bg-white border-2 border-amber-700/25 rounded-3xl overflow-hidden shadow-[0_24px_60px_-20px_rgba(30,41,59,0.12)]"
+      className="bg-white border border-stone-200/90 rounded-3xl overflow-hidden shadow-[0_24px_60px_-20px_rgba(30,41,59,0.12)]"
     >
+      {/* Top 4-Accent Hairline Bar */}
+      <div
+        aria-hidden="true"
+        className="h-1 w-full bg-gradient-to-r from-emerald-500 via-indigo-500 via-55% to-orange-500"
+      />
+
       {/* Unified Matrix Title Bar */}
-      <div className="px-5 sm:px-7 py-5 border-b border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-[#FAF5EB] via-white to-[#FAF5EB]">
+      <div className="px-5 sm:px-7 py-5 border-b border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-orange-50/45 via-white to-indigo-50/40">
         <div>
-          <span className="text-[11px] font-mono uppercase tracking-[0.14em] font-bold text-amber-800 block">
-            All-In-One SVG Comparison Matrix
+          <span className="text-xs font-semibold text-indigo-700 block">
+            ตารางเทียบครบจบในที่เดียว
           </span>
-          <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 mt-0.5">
             ตารางเปรียบเทียบสิทธิ์และราคาทั้ง {tiers.length} แพ็กเกจ
           </h3>
           <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
             ดูจำนวนที่นั่งรอบโต๊ะ รายชื่อบอร์ดเกมที่ปลดล็อก และราคาหารต่อคนครบจบในตารางเดียว
           </p>
         </div>
-        <span className="text-xs font-semibold text-amber-900 whitespace-nowrap shrink-0">
+        <span className="text-xs font-semibold text-orange-700 whitespace-nowrap shrink-0">
           กด “ดูรายชื่อเกม” เพื่อเช็กเกมในแต่ละแพ็กเกจได้ทันที
         </span>
       </div>
 
-      {/* Desktop & Tablet Full 4-Column SVG Interactive Grid */}
+      {/* Desktop & Tablet Full 4-Column Equal-Width SVG Interactive Grid */}
       <div
         className="hidden lg:block relative"
         onMouseLeave={() => {
@@ -211,7 +225,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
         {/* Gliding Full-Height Column Spotlight Backdrop */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))]"
+          className="pointer-events-none absolute inset-0 grid grid-cols-[minmax(260px,1.45fr)_repeat(4,minmax(0,1fr))]"
         >
           <div />
           {tiers.map((tier) => {
@@ -226,7 +240,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                         ? { duration: 0 }
                         : { type: 'spring', stiffness: 360, damping: 32 }
                     }
-                    className="absolute inset-0 bg-[#FAF5EB]/85 border-x border-amber-300/70"
+                    className="absolute inset-0 bg-orange-50/55 border-x border-orange-200/80"
                   />
                 )}
               </div>
@@ -235,9 +249,9 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
         </div>
 
         {/* Tier Column Header Row */}
-        <div className="relative z-10 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] border-b border-stone-200 bg-stone-50/40">
+        <div className="relative z-10 grid grid-cols-[minmax(260px,1.45fr)_repeat(4,minmax(0,1fr))] items-stretch border-b border-stone-200 bg-stone-50/40">
           <div className="py-5 px-6 flex flex-col justify-end">
-            <span className="text-xs font-mono uppercase tracking-[0.12em] text-stone-500 font-semibold">
+            <span className="text-xs font-semibold text-stone-600">
               สิทธิ์และอุปกรณ์ในโต๊ะ
             </span>
             <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -252,11 +266,20 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
             const splitLabel = computePerPersonCostLabel(tier);
             const audienceLabel = getTierAudienceShort(coreId, tier);
 
+            const splitTextColor =
+              coreId === 'plus'
+                ? 'text-emerald-700'
+                : coreId === 'pro'
+                ? 'text-indigo-700'
+                : coreId === 'ultra'
+                ? 'text-orange-600'
+                : 'text-rose-700';
+
             return (
               <div
                 key={`head-${tier.id}`}
                 onMouseEnter={() => setHoveredTierId(tier.id)}
-                className="py-5 px-3 text-center flex flex-col items-center justify-end cursor-default"
+                className="py-5 px-3 text-center flex flex-col items-center justify-between cursor-default min-w-0"
               >
                 <TierCrestSvg
                   tierId={coreId}
@@ -264,7 +287,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                   isRecommended={isRecommended}
                 />
                 <div className="mt-2.5 flex items-center justify-center gap-1.5">
-                  <span className="text-base sm:text-lg font-extrabold text-slate-900">
+                  <span className="font-display text-base sm:text-lg font-extrabold text-slate-900 truncate">
                     {tier.name}
                   </span>
                 </div>
@@ -275,7 +298,9 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                     delayMs={idx * 60}
                   />
                 </div>
-                <div className="mt-1 text-[11px] font-mono tabular-nums font-bold text-amber-800 whitespace-nowrap">
+                <div
+                  className={`mt-1 text-[11px] font-mono tabular-nums font-bold whitespace-nowrap ${splitTextColor}`}
+                >
                   {splitLabel}
                 </div>
                 <div
@@ -297,7 +322,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
               <div
                 key={row.key}
                 onMouseEnter={() => setHoveredRowKey(row.key)}
-                className={`grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] items-center ${
+                className={`grid grid-cols-[minmax(260px,1.45fr)_repeat(4,minmax(0,1fr))] items-center ${
                   isRowHovered ? 'bg-stone-50/60' : ''
                 }`}
               >
@@ -321,7 +346,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                     <div
                       key={`${row.key}-${tier.id}`}
                       onMouseEnter={() => setHoveredTierId(tier.id)}
-                      className="py-4 px-3 flex items-center justify-center"
+                      className="py-4 px-3 flex items-center justify-center min-w-0"
                     >
                       {renderCellGraphic(row, colIdx, tier, isActive)}
                     </div>
@@ -333,7 +358,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
         </div>
 
         {/* Footer Direct Selection CTA Row (Preserved at Bottom) */}
-        <div className="relative z-10 grid grid-cols-[minmax(280px,1.5fr)_repeat(4,minmax(135px,1fr))] border-t border-stone-200 bg-stone-50/45 items-center">
+        <div className="relative z-10 grid grid-cols-[minmax(260px,1.45fr)_repeat(4,minmax(0,1fr))] border-t border-stone-200 bg-stone-50/45 items-center">
           <div className="py-4 px-6 text-xs text-stone-500 leading-relaxed">
             เริ่มเล่นฟรีได้ทันที หรือเลือกแพ็กเกจเพื่อรับรหัสคูปองเปิดสิทธิ์โฮสต์
           </div>
@@ -342,7 +367,6 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
             const coreId = normalizeCoreTierId(tier.id);
             const isFree = coreId === 'plus';
             const isRecommended = coreId === 'ultra' || Boolean(tier.highlight);
-            const isActive = activeDesktopTierId === tier.id;
 
             return (
               <div
@@ -357,12 +381,12 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                   whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
                   className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isRecommended
-                      ? 'bg-amber-800 text-white hover:bg-amber-900'
+                      ? 'bg-gradient-to-r from-orange-600 to-rose-600 text-white hover:from-orange-500 hover:to-rose-500 shadow-xs'
                       : isFree
-                      ? 'bg-white text-slate-900 border border-stone-300 hover:bg-stone-100'
-                      : isActive
-                      ? 'bg-slate-900 text-white hover:bg-slate-800'
-                      : 'bg-slate-900/90 text-white hover:bg-slate-900'
+                      ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100'
+                      : coreId === 'pro'
+                      ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                      : 'bg-slate-900 text-white hover:bg-rose-600'
                   }`}
                 >
                   <span>{getTierCtaLabel(coreId, tier.name)}</span>
@@ -378,8 +402,8 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
       <div className="lg:hidden p-4 sm:p-5 space-y-5">
         <div className="grid grid-cols-2 gap-3">
           {/* Slot A Selector */}
-          <div className="space-y-1.5">
-            <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-500 font-semibold">
+          <div className="space-y-1.5 min-w-0">
+            <span className="block text-xs font-semibold text-stone-600">
               เทียบแพ็กเกจซ้าย
             </span>
             <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-xl">
@@ -390,7 +414,7 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                     key={`m-left-${tier.id}`}
                     type="button"
                     onClick={() => handlePickMobileLeft(tier.id)}
-                    className={`min-h-[38px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[44px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
                       selected
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-stone-600'
@@ -404,11 +428,11 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
           </div>
 
           {/* Slot B Selector */}
-          <div className="space-y-1.5">
-            <span className="block text-[11px] font-mono uppercase tracking-wider text-amber-800 font-semibold">
+          <div className="space-y-1.5 min-w-0">
+            <span className="block text-xs font-semibold text-orange-700">
               เทียบแพ็กเกจขวา
             </span>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-amber-50/90 border border-amber-200/70 rounded-xl">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-orange-50/90 border border-orange-200/80 rounded-xl">
               {tiers.map((tier) => {
                 const selected = mobileRightTier?.id === tier.id;
                 return (
@@ -416,10 +440,10 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                     key={`m-right-${tier.id}`}
                     type="button"
                     onClick={() => handlePickMobileRight(tier.id)}
-                    className={`min-h-[38px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    className={`min-h-[44px] px-2 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
                       selected
-                        ? 'bg-amber-800 text-white'
-                        : 'text-amber-900/75'
+                        ? 'bg-gradient-to-r from-orange-600 to-rose-600 text-white shadow-xs'
+                        : 'text-orange-900/75'
                     }`}
                   >
                     {tier.name}
@@ -439,16 +463,25 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
             className="border border-stone-200 rounded-xl overflow-hidden divide-y divide-stone-200/75"
           >
             {/* Mobile Side-by-Side Header Crests */}
-            <div className="grid grid-cols-2 bg-stone-50/70 divide-x divide-stone-200/80">
+            <div className="grid grid-cols-2 items-stretch bg-stone-50/70 divide-x divide-stone-200/80">
               {[mobileLeftTier, mobileRightTier].map((tier, idx) => {
                 const coreId = normalizeCoreTierId(tier.id);
                 const isRecommended =
                   coreId === 'ultra' || Boolean(tier.highlight);
+                const splitTextColor =
+                  coreId === 'plus'
+                    ? 'text-emerald-700'
+                    : coreId === 'pro'
+                    ? 'text-indigo-700'
+                    : coreId === 'ultra'
+                    ? 'text-orange-600'
+                    : 'text-rose-700';
+
                 return (
                   <div
                     key={`m-head-${tier.id}-${idx}`}
-                    className={`p-4 text-center ${
-                      idx === 1 ? 'bg-[#FAF5EB]/90' : ''
+                    className={`p-4 text-center flex flex-col items-center justify-between min-w-0 ${
+                      idx === 1 ? 'bg-orange-50/55' : ''
                     }`}
                   >
                     <TierCrestSvg
@@ -456,13 +489,15 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                       isActive={idx === 1}
                       isRecommended={isRecommended}
                     />
-                    <div className="text-sm font-extrabold text-slate-900 mt-2">
+                    <div className="font-display text-sm font-extrabold text-slate-900 mt-2 truncate max-w-full">
                       {tier.name}
                     </div>
-                    <div className="text-xs font-mono tabular-nums text-slate-800 font-bold mt-0.5">
+                    <div className="text-xs font-mono tabular-nums text-slate-900 font-extrabold mt-0.5 whitespace-nowrap">
                       {tier.priceLabel}
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-amber-800 font-semibold mt-0.5">
+                    <div
+                      className={`text-[11px] font-mono tabular-nums font-bold mt-0.5 whitespace-nowrap ${splitTextColor}`}
+                    >
                       {computePerPersonCostLabel(tier)}
                     </div>
                   </div>
@@ -486,11 +521,11 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
                     </span>
                   </div>
                   <div className="grid grid-cols-2 divide-x divide-stone-200/70">
-                    <div className="py-3.5 px-2 flex items-center justify-center">
+                    <div className="py-3.5 px-2 flex items-center justify-center min-w-0">
                       {leftIdx >= 0 &&
                         renderCellGraphic(row, leftIdx, mobileLeftTier, false)}
                     </div>
-                    <div className="py-3.5 px-2 flex items-center justify-center bg-[#FAF5EB]/45">
+                    <div className="py-3.5 px-2 flex items-center justify-center bg-orange-50/40 min-w-0">
                       {rightIdx >= 0 &&
                         renderCellGraphic(row, rightIdx, mobileRightTier, true)}
                     </div>
@@ -504,17 +539,21 @@ export const PricingComparisonMatrix: React.FC<PricingComparisonMatrixProps> = (
               {[mobileLeftTier, mobileRightTier].map((tier, idx) => {
                 const coreId = normalizeCoreTierId(tier.id);
                 const isFree = coreId === 'plus';
+                const isRecommended =
+                  coreId === 'ultra' || Boolean(tier.highlight);
                 return (
                   <button
                     key={`m-cta-${tier.id}-${idx}`}
                     type="button"
                     onClick={() => onSelectTier(tier)}
                     className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                      idx === 1 && !isFree
-                        ? 'bg-amber-800 text-white hover:bg-amber-900'
+                      isRecommended
+                        ? 'bg-gradient-to-r from-orange-600 to-rose-600 text-white hover:from-orange-500 hover:to-rose-500 shadow-xs'
                         : isFree
-                        ? 'bg-white text-slate-900 border border-stone-300 hover:bg-stone-100'
-                        : 'bg-slate-900 text-white hover:bg-slate-800'
+                        ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100'
+                        : coreId === 'pro'
+                        ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                        : 'bg-slate-900 text-white hover:bg-rose-600'
                     }`}
                   >
                     <span>{getTierCtaLabel(coreId, tier.name)}</span>

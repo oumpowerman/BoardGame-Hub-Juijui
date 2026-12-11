@@ -8,7 +8,9 @@ import {
   evaluateOutbreakVictory,
   getAdjacentTileIndices,
   getPlayersOnTile,
+  nextEventId,
   pushActivity,
+  spawnZombiesOnTile,
 } from './outbreakMapAndSetup';
 import { endOutbreakActionTurn } from './outbreakActionEngine';
 
@@ -67,13 +69,19 @@ export function useOutbreakItemOrSkill(
     const moved = Math.min(2, state.tiles[srcIdx].zombies);
     const nextTiles = [...state.tiles];
     nextTiles[srcIdx] = { ...nextTiles[srcIdx], zombies: nextTiles[srcIdx].zombies - moved };
-    nextTiles[dstIdx] = { ...nextTiles[dstIdx], zombies: nextTiles[dstIdx].zombies + moved };
-    const summaryTh = `${player.name} เปิดหอกระจายข่าวล่อซอมบี้ ${moved} ตัวไปยัง [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!`;
+    const spawnRes = spawnZombiesOnTile(nextTiles[dstIdx], moved);
+    nextTiles[dstIdx] = spawnRes.tile;
+    const trapNote =
+      spawnRes.trappedKilled > 0
+        ? ` (กับดักประตูสังหาร ${spawnRes.trappedKilled} ตัว!)`
+        : '';
+    const summaryTh = `${player.name} เปิดหอกระจายข่าวล่อซอมบี้ ${moved} ตัวไปยัง [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!${trapNote}`;
     return {
       ...state,
       tiles: nextTiles,
       players: { ...state.players, [playerId]: { ...player, ap: player.ap - 1 } },
       activityFeed: pushActivity(state.activityFeed, state.day, 'warn', summaryTh),
+      lastEventId: nextEventId('broadcast_lure'),
       lastEventSummaryTh: summaryTh,
     };
   }
@@ -157,8 +165,11 @@ export function useOutbreakItemOrSkill(
       }
       const nextTiles = [...state.tiles];
       nextTiles[srcIdx] = { ...nextTiles[srcIdx], zombies: nextTiles[srcIdx].zombies - 1 };
-      nextTiles[dstIdx] = { ...nextTiles[dstIdx], zombies: nextTiles[dstIdx].zombies + 1 };
-      const summaryTh = `${player.name} (ยูทูบเบอร์) เปิดไลฟ์สดล่อซอมบี้ 1 ตัวไปที่ [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!`;
+      const spawnRes = spawnZombiesOnTile(nextTiles[dstIdx], 1);
+      nextTiles[dstIdx] = spawnRes.tile;
+      const trapNote =
+        spawnRes.trappedKilled > 0 ? ' (กับดักประตูสังหารทันที!)' : '';
+      const summaryTh = `${player.name} (ยูทูบเบอร์) เปิดไลฟ์สดล่อซอมบี้ 1 ตัวไปที่ [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!${trapNote}`;
       return {
         ...state,
         tiles: nextTiles,
@@ -167,6 +178,7 @@ export function useOutbreakItemOrSkill(
           [playerId]: { ...player, ap: player.ap - 1, skillUsedOnDay: state.day },
         },
         activityFeed: pushActivity(state.activityFeed, state.day, 'warn', summaryTh),
+        lastEventId: nextEventId('livestream_lure'),
         lastEventSummaryTh: summaryTh,
       };
     }
@@ -226,6 +238,11 @@ export function useOutbreakItemOrSkill(
     // Antivirus & Immunity Serum (0 AP)
     if (item.itemId === 'antivirus' || item.itemId === 'immunity_serum') {
       const isSerum = item.itemId === 'immunity_serum';
+      const nextInfectionStatus = isSerum
+        ? ('immune' as const)
+        : player.infectionStatus === 'carrier'
+        ? ('carrier' as const)
+        : ('safe' as const);
       const summaryTh = isSerum
         ? `${player.name} ฉีด [เซรุ่มภูมิคุ้มกัน] ป้องกันไวรัสถาวรตลอดเกม!`
         : `${player.name} ใช้ [ยาต้านไวรัส] ยับยั้งเชื้อได้ทันเวลา!`;
@@ -235,12 +252,13 @@ export function useOutbreakItemOrSkill(
           ...state.players,
           [playerId]: {
             ...player,
-            infectionStatus: isSerum ? 'immune' : 'safe',
+            infectionStatus: nextInfectionStatus,
             infectionCountdown: null,
             hand: removeItemFromHand(player.hand),
           },
         },
         activityFeed: pushActivity(state.activityFeed, state.day, 'success', summaryTh),
+        lastEventId: nextEventId('cure'),
         lastEventSummaryTh: summaryTh,
       };
     }
@@ -287,21 +305,24 @@ export function useOutbreakItemOrSkill(
       return {
         ...state,
         tiles: nextTiles,
+        pendingLoudSpawns:
+          state.pendingLoudSpawns + (player.characterId === 'veteran' ? 0 : 1),
         players: {
           ...state.players,
           [playerId]: { ...player, ap: player.ap - 1, hand: removeItemFromHand(player.hand) },
         },
         activityFeed: pushActivity(state.activityFeed, state.day, 'danger', summaryTh),
-        lastEventId: `lurebomb_${Date.now().toString(36)}`,
+        lastEventId: nextEventId('lurebomb'),
         lastEventType: 'explosion',
         lastEventSummaryTh: summaryTh,
       };
     }
 
-    // Whistle / Flare (1 AP: pull 1 zombie from adjacent tile to target tile)
+    // Whistle / Flare (1 AP: pull 1 zombie from adjacent tiles to target tile)
     if (item.itemId === 'whistle_flare') {
       if (player.ap < 1 || payload.targetTileIndex === undefined) return state;
       const dstIdx = payload.targetTileIndex;
+      if (!state.tiles[dstIdx]) return state;
       const adjToDst = getAdjacentTileIndices(dstIdx, state.gridRows, state.gridCols);
       const nextTiles = [...state.tiles];
       let moved = 0;
@@ -311,8 +332,14 @@ export function useOutbreakItemOrSkill(
           moved += 1;
         }
       });
-      nextTiles[dstIdx] = { ...nextTiles[dstIdx], zombies: nextTiles[dstIdx].zombies + moved };
-      const summaryTh = `${player.name} ยิงพลุไฟล่อซอมบี้ ${moved} ตัวไปรวมที่ [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!`;
+      if (moved === 0) return state;
+      const spawnRes = spawnZombiesOnTile(nextTiles[dstIdx], moved);
+      nextTiles[dstIdx] = spawnRes.tile;
+      const trapNote =
+        spawnRes.trappedKilled > 0
+          ? ` (กับดักประตูสังหาร ${spawnRes.trappedKilled} ตัว!)`
+          : '';
+      const summaryTh = `${player.name} ยิงพลุไฟล่อซอมบี้ ${moved} ตัวไปรวมที่ [${OUTBREAK_TILES[nextTiles[dstIdx].typeId].nameTh}]!${trapNote}`;
       return {
         ...state,
         tiles: nextTiles,
@@ -321,6 +348,7 @@ export function useOutbreakItemOrSkill(
           [playerId]: { ...player, ap: player.ap - 1, hand: removeItemFromHand(player.hand) },
         },
         activityFeed: pushActivity(state.activityFeed, state.day, 'warn', summaryTh),
+        lastEventId: nextEventId('whistle'),
         lastEventSummaryTh: summaryTh,
       };
     }
@@ -377,7 +405,7 @@ export function useOutbreakItemOrSkill(
           [target.id]: { ...target, hand: target.hand.slice(1) },
         },
         activityFeed: pushActivity(state.activityFeed, state.day, 'danger', summaryTh),
-        lastEventId: `shotgun_rob_${Date.now().toString(36)}`,
+        lastEventId: nextEventId('shotgun_rob'),
         lastEventType: 'gunshot',
         lastEventSummaryTh: summaryTh,
       };
@@ -433,7 +461,11 @@ export function triggerOutbreakEscape(
   const chosenEscapers: string[] = [playerId];
   for (const pid of passengerIds) {
     if (chosenEscapers.length >= maxSeatsForVehicle) break;
-    if (pid !== playerId && sameTileHumans.some((p) => p.id === pid)) {
+    if (
+      pid !== playerId &&
+      !chosenEscapers.includes(pid) &&
+      sameTileHumans.some((p) => p.id === pid)
+    ) {
       chosenEscapers.push(pid);
     }
   }
@@ -471,7 +503,7 @@ export function triggerOutbreakEscape(
     escapeSeatsRemaining: remainingSeats,
     players: nextPlayers,
     activityFeed: pushActivity(state.activityFeed, state.day, 'success', summaryTh),
-    lastEventId: `escape_${Date.now().toString(36)}`,
+    lastEventId: nextEventId('escape'),
     lastEventType: 'escape',
     lastEventSummaryTh: summaryTh,
   };
@@ -483,6 +515,7 @@ export function triggerOutbreakEscape(
       subPhase: 'game_over',
       victory: vic,
       phaseDeadlineIso: null,
+      lastEventId: nextEventId('win'),
       lastEventType: 'game_over',
       lastEventSummaryTh: vic.headlineTh,
     };

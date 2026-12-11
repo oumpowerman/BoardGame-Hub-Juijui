@@ -55,13 +55,13 @@ export const LandingFaqSection: React.FC = () => {
       className="py-16 sm:py-24 border-t border-stone-200/60 scroll-mt-20"
     >
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="pointer-events-auto rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_64px_20px_rgba(255,252,245,0.9)] p-6 sm:p-8 lg:p-10">
+        <div className="pointer-events-auto rounded-3xl bg-[#FDFBF7]/94 backdrop-blur-md border border-stone-200/75 shadow-[0_0_64px_18px_rgba(255,252,245,0.9)] p-6 sm:p-8 lg:p-10">
           <ScrollReveal yOffset={18} className="mb-8">
-            <p className="text-xs font-mono uppercase tracking-[0.14em] text-amber-800 font-semibold mb-2">
-              Frequently Asked Questions
+            <p className="text-xs sm:text-sm font-semibold text-indigo-700 mb-2">
+              คำถามที่พบบ่อย · คู่มือสำหรับโฮสต์และเพื่อนร่วมวง
             </p>
             <h2
-              className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+              className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight"
               style={{ textWrap: 'balance' }}
             >
               คำถามที่พบบ่อยเรื่องสิทธิ์โฮสต์และการหารกับเพื่อน
@@ -74,7 +74,7 @@ export const LandingFaqSection: React.FC = () => {
               const isOpen = openId === item.id;
               return (
                 <div key={item.id} className="relative overflow-hidden">
-                  {/* Gliding Warm Cream Active Row Backdrop */}
+                  {/* Gliding Warm Apricot Active Row Backdrop */}
                   {isOpen && (
                     <motion.div
                       layoutId="faq-active-row-bg"
@@ -84,7 +84,7 @@ export const LandingFaqSection: React.FC = () => {
                           ? { duration: 0 }
                           : { type: 'spring', stiffness: 360, damping: 34 }
                       }
-                      className="pointer-events-none absolute inset-0 bg-[#FAF5EB]/95"
+                      className="pointer-events-none absolute inset-0 bg-orange-50/65"
                     />
                   )}
 
@@ -99,8 +99,8 @@ export const LandingFaqSection: React.FC = () => {
                       <span
                         className={`font-mono text-xs tabular-nums shrink-0 transition-colors duration-200 ${
                           isOpen
-                            ? 'text-amber-800 font-bold'
-                            : 'text-stone-400 group-hover:text-stone-600'
+                            ? 'text-orange-600 font-bold'
+                            : 'text-stone-400 group-hover:text-indigo-600'
                         }`}
                       >
                         0{idx + 1}
@@ -108,8 +108,8 @@ export const LandingFaqSection: React.FC = () => {
                       <span
                         className={`text-base font-bold transition-colors duration-200 ${
                           isOpen
-                            ? 'text-amber-950'
-                            : 'text-slate-900 group-hover:text-amber-900'
+                            ? 'text-slate-950'
+                            : 'text-slate-900 group-hover:text-orange-700'
                         }`}
                       >
                         {item.question}
@@ -128,7 +128,7 @@ export const LandingFaqSection: React.FC = () => {
                       <ChevronDown
                         className={`w-5 h-5 transition-colors duration-200 ${
                           isOpen
-                            ? 'text-amber-800'
+                            ? 'text-orange-600'
                             : 'text-stone-500 group-hover:text-slate-700'
                         }`}
                       />

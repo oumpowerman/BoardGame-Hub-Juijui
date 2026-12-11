@@ -16,7 +16,9 @@ import {
   listAuditLogsPaginated,
   listLicensesPaginated,
   listUsersPaginated,
+  resetAppBranding,
   setQuotaGroupLeader,
+  updateAppBranding,
   updateCommercialConfig,
   updateServerAdminPin,
   upsertLicensePackageByAdmin,
@@ -62,6 +64,38 @@ export function createAdminRoutes(): express.Router {
       res.json(updated);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Update config failed' });
+    }
+  });
+
+  router.put('/app-branding', async (req: AuthenticatedRequest, res) => {
+    try {
+      const appBranding = await updateAppBranding(req.body || {}, req.actor!);
+      const updatedConfig = await getCommercialConfig(true);
+      enterpriseWsHub.broadcastCommercialConfig(updatedConfig);
+      res.json({ appBranding, config: updatedConfig });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถบันทึกไอคอนและข้อมูล PWA ได้',
+      });
+    }
+  });
+
+  router.post('/app-branding/reset', async (req: AuthenticatedRequest, res) => {
+    try {
+      const appBranding = await resetAppBranding(req.actor!);
+      const updatedConfig = await getCommercialConfig(true);
+      enterpriseWsHub.broadcastCommercialConfig(updatedConfig);
+      res.json({ appBranding, config: updatedConfig });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถรีเซ็ตไอคอนกลับเป็นค่าเริ่มต้นได้',
+      });
     }
   });
 

@@ -4,7 +4,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ChevronDown,
-  Dices,
   HelpCircle,
   KeyRound,
   LogIn,
@@ -42,6 +41,7 @@ import {
   AuthLoginForm,
   AuthSignupForm,
 } from './AuthModeForms';
+import { BrandEmblem } from '../common/BrandEmblem';
 import { BrandWordmark } from '../common/BrandWordmark';
 import {
   AuthPastelBackdrop,
@@ -541,9 +541,10 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
       <header className="relative z-20 w-full border-b border-amber-200/45 bg-gradient-to-r from-[#FFF6EC]/90 via-[#FFFBF5]/90 to-[#F2FBF7]/90">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-11 sm:h-14 flex items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#8B3A0E] text-white flex items-center justify-center shadow-xs">
-              <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </span>
+            <BrandEmblem
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#8B3A0E] text-white shadow-xs"
+              iconClassName="w-3.5 h-3.5 sm:w-4 sm:h-4"
+            />
             <BrandWordmark className="text-[15px] sm:text-lg tracking-tight" />
           </div>
 

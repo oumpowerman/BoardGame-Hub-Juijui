@@ -9,6 +9,11 @@ import {
   HowToPlayMediaCard,
   sanitizeHowToPlayCards,
 } from '../utils/howToPlayMedia';
+import {
+  type AppBrandingPublicMeta,
+  buildDefaultAppBrandingMeta,
+  sanitizeAppBrandingPublicMeta,
+} from '../types/appBranding';
 
 export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 
@@ -69,6 +74,7 @@ export interface CommercialConfigDoc {
   maintenanceMessage?: string;
   maintenanceEstimatedReturn?: string;
   maintenanceUpdatedAt?: string;
+  appBranding?: AppBrandingPublicMeta;
   updatedAt: string;
   hasPinConfigured?: boolean;
   pinManagedByEnv?: boolean;
@@ -358,6 +364,7 @@ export function buildDefaultCommercialConfig(): CommercialConfigDoc {
     maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
     maintenanceEstimatedReturn: '',
     maintenanceUpdatedAt: '',
+    appBranding: buildDefaultAppBrandingMeta(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -497,6 +504,7 @@ export function mapServerConfigToDoc(raw: Record<string, unknown>): CommercialCo
       typeof raw.maintenanceUpdatedAt === 'string'
         ? raw.maintenanceUpdatedAt
         : '',
+    appBranding: sanitizeAppBrandingPublicMeta(raw.appBranding),
     updatedAt: String(raw.updatedAt || defaults.updatedAt),
     hasPinConfigured: Boolean(raw.hasPinConfigured),
     pinManagedByEnv: Boolean(raw.pinManagedByEnv),

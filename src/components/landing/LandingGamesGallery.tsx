@@ -28,20 +28,45 @@ type GenreId = Exclude<GameCategoryId, 'all'>;
 interface GenreSectionDef {
   id: GenreId;
   title: string;
+  activeBgClass: string;
+  activeTextClass: string;
+  countActiveClass: string;
 }
 
-interface GenreRangeMeta {
-  id: GenreId;
-  title: string;
+interface GenreRangeMeta extends GenreSectionDef {
   startIndex: number;
   count: number;
 }
 
 const GENRE_SECTION_DEFS: GenreSectionDef[] = [
-  { id: 'bluffing', title: 'บลัฟฟ์' },
-  { id: 'social-deduction', title: 'สืบสวน' },
-  { id: 'party', title: 'ปาร์ตี้' },
-  { id: 'strategy', title: 'กลยุทธ์' },
+  {
+    id: 'bluffing',
+    title: 'บลัฟฟ์',
+    activeBgClass: 'bg-rose-50 border-rose-200',
+    activeTextClass: 'text-rose-900',
+    countActiveClass: 'text-rose-600',
+  },
+  {
+    id: 'social-deduction',
+    title: 'สืบสวน',
+    activeBgClass: 'bg-indigo-50 border-indigo-200',
+    activeTextClass: 'text-indigo-900',
+    countActiveClass: 'text-indigo-600',
+  },
+  {
+    id: 'party',
+    title: 'ปาร์ตี้',
+    activeBgClass: 'bg-orange-50 border-orange-200',
+    activeTextClass: 'text-orange-900',
+    countActiveClass: 'text-orange-600',
+  },
+  {
+    id: 'strategy',
+    title: 'กลยุทธ์',
+    activeBgClass: 'bg-emerald-50 border-emerald-200',
+    activeTextClass: 'text-emerald-900',
+    countActiveClass: 'text-emerald-600',
+  },
 ];
 
 function detectViewportTier(): CoverflowViewportTier {
@@ -135,8 +160,7 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
       );
       if (bucket.length === 0) continue;
       ranges.push({
-        id: def.id,
-        title: def.title,
+        ...def,
         startIndex: flat.length,
         count: bucket.length,
       });
@@ -238,35 +262,35 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
         {/* Centered Header + Centered Auto-Syncing 4-Genre Tab Strip */}
         <ScrollReveal
           yOffset={18}
-          className="pointer-events-auto max-w-3xl mx-auto flex flex-col items-center text-center gap-6 mb-10 sm:mb-12 px-6 py-7 sm:px-10 rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_64px_20px_rgba(255,252,245,0.9)]"
+          className="pointer-events-auto max-w-3xl mx-auto flex flex-col items-center text-center gap-6 mb-10 sm:mb-12 px-6 py-7 sm:px-10 rounded-3xl bg-[#FDFBF7]/94 backdrop-blur-md border border-stone-200/75 shadow-[0_0_64px_18px_rgba(255,252,245,0.9)]"
         >
           <div className="max-w-2xl">
-            <p className="text-xs font-mono uppercase tracking-[0.14em] text-amber-800 font-semibold mb-2">
-              Game Library · {BOARD_GAMES.length} Playable Titles
+            <p className="text-xs sm:text-sm font-semibold text-rose-600 mb-2">
+              คลังเกมภาษาไทย · พร้อมเล่นสดครบ {BOARD_GAMES.length} เกม
             </p>
             <h2
-              className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight"
+              className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight"
               style={{ textWrap: 'balance' }}
             >
               คลัง{' '}
               <CountUpNumber
                 to={BOARD_GAMES.length}
                 durationMs={750}
-                className="font-mono text-amber-800"
+                className="font-mono text-orange-600"
               />{' '}
               บอร์ดเกมภาษาไทย พร้อมเล่นสดทั้งวง
             </h2>
             <p className="text-stone-600 text-sm sm:text-base mt-3 leading-relaxed">
-              เลื่อนดูการ์ด 3 มิติต่อเนื่องครบทุกแนวเกม หรือกดแท็บหมวดด้านบนเพื่อข้ามไปหมวดที่ชอบได้ทันที
+              เลื่อนดูการ์ด 3 มิติต่อเนื่องครบทุกแนวเกม หรือกดแท็บหมวดด้านล่างเพื่อข้ามไปหมวดที่ชอบได้ทันที
             </p>
           </div>
 
-          {/* Centered Single-Row 4-Genre Tab Bar (Auto-Synced with Active Coverflow Card) */}
+          {/* Centered Single-Row Equal-Feel 4-Genre Tab Bar (Auto-Synced with Active Coverflow Card) */}
           <div className="w-full flex justify-center">
             <div
               role="tablist"
               aria-label="เลือกแนวบอร์ดเกม"
-              className="inline-flex items-center gap-1.5 overflow-x-auto max-w-full p-1.5 rounded-xl bg-stone-100/95 border border-stone-200/80"
+              className="inline-flex items-center gap-1.5 overflow-x-auto max-w-full p-1.5 rounded-2xl bg-white/95 border border-stone-200/90 shadow-2xs"
             >
               {genreRanges.map((sec) => {
                 const selected = activeGenreMeta?.id === sec.id;
@@ -277,9 +301,9 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => handleSelectGenreTab(sec.id)}
-                    className={`relative px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] ${
+                    className={`relative px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] ${
                       selected
-                        ? 'text-slate-900'
+                        ? sec.activeTextClass
                         : 'text-stone-600 hover:text-slate-900'
                     }`}
                   >
@@ -287,7 +311,7 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
                       (prefersReducedMotion ? (
                         <span
                           aria-hidden="true"
-                          className="absolute inset-0 rounded-lg bg-white border border-stone-200/90 shadow-xs"
+                          className={`absolute inset-0 rounded-xl border shadow-2xs ${sec.activeBgClass}`}
                         />
                       ) : (
                         <motion.span
@@ -298,14 +322,14 @@ export const LandingGamesGallery: React.FC<LandingGamesGalleryProps> = ({
                             damping: 34,
                           }}
                           aria-hidden="true"
-                          className="absolute inset-0 rounded-lg bg-white border border-stone-200/90 shadow-xs"
+                          className={`absolute inset-0 rounded-xl border shadow-2xs ${sec.activeBgClass}`}
                         />
                       ))}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
                       <span>{sec.title}</span>
                       <span
                         className={`font-mono tabular-nums text-xs ${
-                          selected ? 'text-amber-800' : 'text-stone-400'
+                          selected ? sec.countActiveClass : 'text-stone-400'
                         }`}
                       >
                         {sec.count}

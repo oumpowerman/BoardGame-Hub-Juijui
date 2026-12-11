@@ -15,6 +15,7 @@ import {
   getAdjacentTileIndices,
   getLivingHumans,
   getPlayersOnTile,
+  nextEventId,
   pushActivity,
 } from './outbreakMapAndSetup';
 
@@ -56,16 +57,20 @@ function markCarrierExposure(
   playerAId: string,
   playerBId: string
 ): OutbreakGameState {
-  const pA = state.players[playerAId];
-  const pB = state.players[playerBId];
-  if (!pA || !pB) return state;
-
-  const infectPair = (carrierId: string, targetId: string) => {
-    const carrier = state.players[carrierId];
-    const target = state.players[targetId];
-    if (!carrier || !target) return state;
-    if (carrier.infectionStatus !== 'carrier') return state;
-    if (target.infectionStatus === 'immune' || target.isAlphaZombie) return state;
+  const infectPair = (
+    current: OutbreakGameState,
+    carrierId: string,
+    targetId: string
+  ): OutbreakGameState => {
+    const carrier = current.players[carrierId];
+    const target = current.players[targetId];
+    if (!carrier || !target) return current;
+    if (carrier.infectionStatus !== 'carrier' || carrier.isAlphaZombie) {
+      return current;
+    }
+    if (target.infectionStatus === 'immune' || target.isAlphaZombie) {
+      return current;
+    }
 
     const alreadyTracked = carrier.carrierInfectedIds.includes(targetId);
     const updatedCarrier = alreadyTracked
@@ -83,17 +88,17 @@ function markCarrierExposure(
             infectionCountdown: target.infectionCountdown ?? 2,
           };
     return {
-      ...state,
+      ...current,
       players: {
-        ...state.players,
+        ...current.players,
         [carrierId]: updatedCarrier,
         [targetId]: updatedTarget,
       },
     };
   };
 
-  let next = infectPair(playerAId, playerBId);
-  next = infectPair(playerBId, playerAId);
+  let next = infectPair(state, playerAId, playerBId);
+  next = infectPair(next, playerBId, playerAId);
   return next;
 }
 
@@ -225,6 +230,9 @@ export function moveOutbreakPlayer(
       if (updatedPlayer.hp <= 0) {
         updatedPlayer.isAlphaZombie = true;
         updatedPlayer.zombieAp = 2;
+        updatedPlayer.bittenThisRound = false;
+        updatedPlayer.needsInfectionDraw = false;
+        updatedPlayer.infectionCountdown = 0;
         summaryTh += ` ${player.name} เสียชีวิตและกลายร่างเป็น Alpha Zombie!`;
       }
     }
@@ -243,7 +251,10 @@ export function moveOutbreakPlayer(
     players: nextPlayers,
     lootDeck: nextDeck,
     activityFeed: feed,
-    lastEventId: `move_${playerId}_${targetTileIndex}_${Date.now().toString(36)}`,
+    lastEventId: nextEventId(`move_${playerId}_${targetTileIndex}`),
+    lastEventType: targetDef.mineTrap && updatedTarget.mineTriggered && !targetTile.mineTriggered
+      ? 'explosion'
+      : state.lastEventType,
     lastEventSummaryTh: summaryTh,
   };
 
@@ -254,7 +265,9 @@ export function moveOutbreakPlayer(
       return {
         ...nextState,
         subPhase: 'game_over',
+        phaseDeadlineIso: null,
         victory: vic,
+        lastEventId: nextEventId('win'),
         lastEventType: 'game_over',
         lastEventSummaryTh: vic.headlineTh,
       };
@@ -303,7 +316,7 @@ export function lootOutbreakTile(
       },
     },
     activityFeed: pushActivity(state.activityFeed, state.day, 'info', summaryTh),
-    lastEventId: `loot_${playerId}_${Date.now().toString(36)}`,
+    lastEventId: nextEventId(`loot_${playerId}`),
     lastEventSummaryTh: summaryTh,
   };
 }
@@ -350,7 +363,7 @@ export function craftOutbreakRecipe(
       },
     },
     activityFeed: pushActivity(state.activityFeed, state.day, 'success', summaryTh),
-    lastEventId: `craft_${playerId}_${recipeId}_${Date.now().toString(36)}`,
+    lastEventId: nextEventId(`craft_${playerId}_${recipeId}`),
     lastEventSummaryTh: summaryTh,
   };
 }
@@ -400,7 +413,7 @@ export function proposeOutbreakTrade(
       createdAt: new Date().toISOString(),
     },
     activityFeed: pushActivity(state.activityFeed, state.day, 'info', summaryTh),
-    lastEventId: `trade_prop_${Date.now().toString(36)}`,
+    lastEventId: nextEventId('trade_prop'),
     lastEventSummaryTh: summaryTh,
   };
 }
@@ -461,7 +474,7 @@ export function respondOutbreakTrade(
       [toP.id]: { ...toP, hand: nextToHand },
     },
     activityFeed: pushActivity(state.activityFeed, state.day, 'success', summaryTh),
-    lastEventId: `trade_ok_${Date.now().toString(36)}`,
+    lastEventId: nextEventId('trade_ok'),
     lastEventSummaryTh: summaryTh,
   };
 
@@ -502,7 +515,7 @@ export function endOutbreakActionTurn(
       activePlayerId: nextPlayerId,
       phaseDeadlineIso: buildPhaseDeadline(state.actionTimerSeconds),
       activityFeed: feed,
-      lastEventId: `turn_${state.day}_${nextPlayerId}_${Date.now().toString(36)}`,
+      lastEventId: nextEventId(`turn_${state.day}_${nextPlayerId}`),
       lastEventSummaryTh: `ตาปฏิบัติการของ ${nextName} (2 AP)`,
     };
   }
@@ -515,7 +528,7 @@ export function endOutbreakActionTurn(
     subPhase: 'horde_event',
     phaseDeadlineIso: buildPhaseDeadline(8),
     activityFeed: feed,
-    lastEventId: `to_horde_${state.day}_${Date.now().toString(36)}`,
+    lastEventId: nextEventId(`to_horde_${state.day}`),
     lastEventType: 'horde_event',
     lastEventSummaryTh: `จบช่วงปฏิบัติการวันที่ ${state.day} — เตรียมเปิดการ์ดเหตุการณ์ฝูงซอมบี้!`,
   };

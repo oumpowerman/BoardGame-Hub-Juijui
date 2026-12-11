@@ -217,7 +217,7 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
     isMyActionTurn &&
     myPlayer.ap >= 1 &&
     !gameState.blackoutActive &&
-    sameTileAllies.length > 0 &&
+    sameTileAllies.some((a) => a.hand.length > 0) &&
     myPlayer.hand.length > 0;
 
   const zombieSourceTiles = gameState.tiles.filter((t) => t.zombies > 0);
@@ -399,10 +399,13 @@ export const OutbreakMobileController: React.FC<OutbreakMobileControllerProps> =
                   type="button"
                   disabled={!canTrade}
                   onClick={() => {
-                    setTradePartnerId(sameTileAllies[0]?.id || '');
+                    const firstTradableAlly =
+                      sameTileAllies.find((a) => a.hand.length > 0) ??
+                      sameTileAllies[0];
+                    setTradePartnerId(firstTradableAlly?.id || '');
                     setTradeMyItemId(myPlayer.hand[0]?.instanceId || '');
                     setTradePartnerItemId(
-                      sameTileAllies[0]?.hand[0]?.instanceId || ''
+                      firstTradableAlly?.hand[0]?.instanceId || ''
                     );
                     setIsTradeOpen(true);
                   }}

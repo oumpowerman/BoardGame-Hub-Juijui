@@ -93,7 +93,11 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          navigateFallbackDenylist: [/^\/api\//, /^\/version\.json$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/version\.json$/,
+            /^\/manifest\.webmanifest$/,
+          ],
           // Precache ONLY the lightweight App Shell + core vendors (icons & manifest
           // are added automatically via includeAssets / VitePWA manifest injection).
           // Individual game chunks, Three.js 3D stages, admin screens, and game covers

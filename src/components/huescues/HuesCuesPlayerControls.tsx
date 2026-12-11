@@ -167,15 +167,24 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
           {isSecretRevealed ? (
             <div className="space-y-3 animate-fadeIn">
               {secretTile && (
-                <div className="p-2 bg-white border border-amber-300 rounded-xl flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-700">สีเป้าหมายปัจจุบัน:</span>
-                  <span className="font-mono text-xs font-black px-2 py-0.5 bg-amber-100 rounded-lg text-amber-950">
+                <div className="p-2.5 bg-white border border-stone-200 rounded-xl flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-6 h-6 rounded-md border border-stone-200 shrink-0"
+                      style={{ backgroundColor: secretTile.hex }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-bold text-slate-700 truncate">
+                      สีเป้าหมายที่เลือก:
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs font-black px-2 py-0.5 bg-slate-100 rounded-lg text-slate-900 tabular-nums shrink-0">
                     พิกัด {secretTile.id}
                   </span>
                 </div>
               )}
 
-              {/* 4 Candidate Color Swatches */}
+              {/* 4 Candidate Color Swatches — 100% true color on uniform white matte (zero opacity shift, zero dark-frame contrast illusion) */}
               <div className="grid grid-cols-4 gap-2">
                 {candidateIds.map((cid) => {
                   const t = HUES_CUES_TILE_MAP[cid];
@@ -186,18 +195,33 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
                       key={cid}
                       type="button"
                       disabled={phase !== 'hc_clue_1'}
+                      aria-pressed={isSelected}
                       onClick={() => onSelectTargetColor(cid)}
-                      className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      className={`relative p-1.5 rounded-xl bg-white text-center transition-[border-color,box-shadow] duration-150 cursor-pointer disabled:cursor-default ${
                         isSelected
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-sm scale-105'
-                          : 'bg-white text-slate-700 border-amber-200 opacity-75 hover:opacity-100'
+                          ? 'border-2 border-slate-900 ring-2 ring-slate-900/20 shadow-sm'
+                          : 'border border-stone-200 hover:border-slate-400'
                       }`}
                     >
+                      {isSelected && (
+                        <span
+                          aria-label="สีที่เลือกอยู่"
+                          className="absolute -top-2 -right-2 z-10 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center shadow-sm border-2 border-white"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                       <div
-                        className="w-full aspect-square rounded-lg border border-white shadow-2xs mb-1"
+                        className="w-full aspect-square rounded-lg mb-1.5"
                         style={{ backgroundColor: t.hex }}
                       />
-                      <span className="text-[11px] font-mono font-black block">
+                      <span
+                        className={`text-[11px] font-mono tabular-nums block leading-tight ${
+                          isSelected
+                            ? 'font-black text-slate-950'
+                            : 'font-bold text-slate-600'
+                        }`}
+                      >
                         {t.id}
                       </span>
                     </button>

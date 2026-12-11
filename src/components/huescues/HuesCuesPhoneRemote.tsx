@@ -15,6 +15,7 @@ import {
   COL_LETTERS,
   COLS_COUNT,
   ROWS_COUNT,
+  getContrastingTextColor,
 } from '../../data/huesCuesColors';
 import { HuesCuesGuessEntry } from '../../firebase/table/types';
 
@@ -183,15 +184,20 @@ export const HuesCuesPhoneRemote: React.FC<HuesCuesPhoneRemoteProps> = ({
           {/* Selected Coordinate & Color Display Card */}
           <div className="p-4 bg-gradient-to-br from-slate-50 via-white to-amber-50/40 border border-amber-200 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div
-                className="w-14 h-14 rounded-2xl border-2 border-white shadow-md flex items-center justify-center font-mono text-sm font-black text-white drop-shadow-xs shrink-0 transition-all"
-                style={{
-                  backgroundColor: activePhoneTileObj
-                    ? activePhoneTileObj.hex
-                    : '#E2E8F0',
-                }}
-              >
-                {localTileId || '—'}
+              <div className="p-1.5 rounded-2xl bg-white border border-stone-200 shadow-xs shrink-0">
+                <div
+                  className="w-12 h-12 rounded-xl flex items-center justify-center font-mono text-sm font-black tabular-nums"
+                  style={{
+                    backgroundColor: activePhoneTileObj
+                      ? activePhoneTileObj.hex
+                      : '#E2E8F0',
+                    color: activePhoneTileObj
+                      ? getContrastingTextColor(activePhoneTileObj.hex)
+                      : '#334155',
+                  }}
+                >
+                  {localTileId || '—'}
+                </div>
               </div>
               <div className="min-w-0">
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">

@@ -3,7 +3,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
   Crown,
-  Dices,
   Gamepad2,
   KeyRound,
   Lock,
@@ -20,6 +19,7 @@ import {
   PlayableGameSlug,
   getPluginBySection,
 } from '../config/gameRegistry';
+import { BrandEmblem } from './common/BrandEmblem';
 import { BrandWordmark } from './common/BrandWordmark';
 import type { NavbarHoveredZone } from './navbar/navbarHeistEngine';
 
@@ -201,12 +201,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             onBlur={() => setIsBrandHovered(false)}
             className="inline-flex items-center gap-2 text-[#1C1917] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 py-1"
           >
-            <span
-              data-brand-glyph="true"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0 origin-bottom will-change-transform"
-            >
-              <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </span>
+            <BrandEmblem
+              dataBrandGlyph
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 origin-bottom will-change-transform"
+              iconClassName="w-3.5 h-3.5 sm:w-4 sm:h-4"
+            />
             <BrandWordmark
               interactivePhysics
               className="text-[15px] sm:text-lg tracking-tight"

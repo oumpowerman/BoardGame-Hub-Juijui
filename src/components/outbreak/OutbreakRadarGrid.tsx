@@ -92,6 +92,7 @@ export const OutbreakRadarGrid: React.FC<OutbreakRadarGridProps> = ({
           const coordLabel = `${ROW_LETTERS[tile.row] ?? tile.row}${tile.col + 1}`;
           const isHelicopterReady =
             def.escapeKind === 'helicopter' &&
+            gameState.stage === 'panic' &&
             gameState.helicopterArrivesDay !== null &&
             gameState.day >= gameState.helicopterArrivesDay;
 

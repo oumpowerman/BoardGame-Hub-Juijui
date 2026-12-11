@@ -312,23 +312,17 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
         <div
           className={
             isFullscreen
-              ? 'w-full max-w-[860px] max-h-[75vh] aspect-[20/24] flex flex-col justify-center select-none mx-auto'
-              : 'select-none w-full min-w-[560px] sm:min-w-0 max-w-full mx-auto'
+              ? 'w-full max-w-[860px] max-h-[75vh] aspect-[20/24] flex flex-col justify-center select-none mx-auto bg-white p-2 sm:p-3 rounded-2xl shadow-2xl border border-stone-200'
+              : 'select-none w-full min-w-[560px] sm:min-w-0 max-w-full mx-auto bg-white p-1.5 sm:p-2 rounded-2xl border border-stone-200/80'
           }
         >
           {/* Column Header Letters A - T */}
-          <div
-            className={`grid grid-cols-[20px_repeat(20,minmax(0,1fr))] sm:grid-cols-[28px_repeat(20,minmax(0,1fr))] gap-0.5 sm:gap-1 mb-1 text-center text-[8px] sm:text-xs font-mono font-bold ${
-              isFullscreen ? 'text-slate-400' : 'text-slate-600'
-            }`}
-          >
+          <div className="grid grid-cols-[20px_repeat(20,minmax(0,1fr))] sm:grid-cols-[28px_repeat(20,minmax(0,1fr))] gap-0.5 sm:gap-1 mb-1 text-center text-[8px] sm:text-xs font-mono font-bold text-slate-600">
             <div />
             {COL_LETTERS.map((letter) => (
               <div
                 key={letter}
-                className={`py-0.5 rounded text-center ${
-                  isFullscreen ? 'bg-slate-900 text-slate-300' : 'bg-slate-100'
-                }`}
+                className="py-0.5 rounded text-center bg-stone-100 text-slate-700"
               >
                 {letter}
               </div>
@@ -344,13 +338,7 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
                   key={`row-${rowNumber}`}
                   className="grid grid-cols-[20px_repeat(20,minmax(0,1fr))] sm:grid-cols-[28px_repeat(20,minmax(0,1fr))] gap-0.5 sm:gap-1 items-center"
                 >
-                  <div
-                    className={`text-center text-[8px] sm:text-xs font-mono font-bold py-0.5 rounded tabular-nums ${
-                      isFullscreen
-                        ? 'bg-slate-900 text-slate-300'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
+                  <div className="text-center text-[8px] sm:text-xs font-mono font-bold py-0.5 rounded tabular-nums bg-stone-100 text-slate-700">
                     {rowNumber}
                   </div>
 

@@ -24,7 +24,7 @@ export const ScrollProgressBar: React.FC = () => {
     <motion.div
       aria-hidden="true"
       style={{ scaleX: smoothScaleX }}
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-gradient-to-r from-amber-600 via-amber-800 to-orange-700"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] origin-left bg-gradient-to-r from-indigo-600 via-emerald-500 to-rose-500"
     />
   );
 };

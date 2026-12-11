@@ -227,7 +227,7 @@ export const LandingGenreCoverflowDeck: React.FC<
                       prefersReducedMotion ? 'duration-0' : 'duration-200'
                     } ${
                       selected
-                        ? 'w-6 bg-amber-800'
+                        ? 'w-6 bg-orange-600'
                         : 'w-2 bg-stone-300 group-hover:bg-stone-400'
                     }`}
                   />
@@ -240,15 +240,15 @@ export const LandingGenreCoverflowDeck: React.FC<
             type="button"
             onClick={() => handleStep(1)}
             aria-label="เลื่อนดูการ์ดเกมถัดไป"
-            className="inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-lg border border-stone-200 bg-white hover:border-stone-400 hover:bg-stone-50 text-stone-700 transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-lg border border-stone-200 bg-white hover:border-orange-300 hover:bg-orange-50/50 text-stone-700 transition-colors cursor-pointer shrink-0"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
         {/* Quiet Overall Tabular Readout */}
-        <p className="text-xs text-stone-500 font-medium tabular-nums text-center px-3 py-1 rounded-full bg-[#FDFBF7]/90">
-          <span className="font-mono font-semibold text-amber-800">
+        <p className="text-xs text-stone-500 font-medium tabular-nums text-center px-3 py-1">
+          <span className="font-mono font-semibold text-orange-600">
             {String(safeActiveIndex + 1).padStart(2, '0')} /{' '}
             {String(total).padStart(2, '0')}
           </span>

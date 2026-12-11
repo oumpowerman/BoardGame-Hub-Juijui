@@ -3,9 +3,9 @@
 
 @layer base {
   :root {
-    --font-sans: 'Prompt', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-display: 'Plus Jakarta Sans', 'Prompt', sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Anuphan', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Bricolage Grotesque', 'Anuphan', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Anuphan', monospace;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -16,7 +16,7 @@
 
   body {
     font-family: var(--font-sans);
-    letter-spacing: 0.01em;
+    letter-spacing: 0.005em;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -24,8 +24,12 @@
     text-wrap: balance;
   }
 
-  .font-mono, .tabular-nums {
+  .font-mono {
     font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 

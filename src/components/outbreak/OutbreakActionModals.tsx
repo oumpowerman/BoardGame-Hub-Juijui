@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   OUTBREAK_ITEMS,
   OUTBREAK_TILES,
@@ -6,7 +6,10 @@ import {
   OutbreakGameState,
   OutbreakPlayerState,
 } from '../../data/outbreakData';
-import { OutbreakUsePayload } from '../../utils/outbreakEngine';
+import {
+  getAdjacentTileIndices,
+  OutbreakUsePayload,
+} from '../../utils/outbreakEngine';
 import { BaseModal } from '../ui/BaseModal';
 
 export type OutbreakTargetActionMode =
@@ -63,9 +66,36 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
   onCloseTargetAction,
   onUseItemOrSkill,
 }) => {
+  const [selectedLureSourceIdx, setSelectedLureSourceIdx] = useState<number | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (targetActionMode?.kind === 'lure') {
+      setSelectedLureSourceIdx(zombieSourceTiles[0]?.index ?? null);
+    } else {
+      setSelectedLureSourceIdx(null);
+    }
+  }, [targetActionMode, zombieSourceTiles]);
+
+  const activeLureSourceTile =
+    zombieSourceTiles.find((t) => t.index === selectedLureSourceIdx) ??
+    zombieSourceTiles[0] ??
+    null;
+
   const selectedTradePartner = tradePartnerId
     ? gameState.players[tradePartnerId]
     : sameTileAllies[0];
+
+  const whistleCandidateTiles = gameState.tiles.filter((t) => {
+    if (!t.revealed) return false;
+    const adj = getAdjacentTileIndices(
+      t.index,
+      gameState.gridRows,
+      gameState.gridCols
+    );
+    return adj.some((idx) => (gameState.tiles[idx]?.zombies ?? 0) > 0);
+  });
 
   return (
     <>
@@ -193,24 +223,33 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
         <div className="space-y-2 text-xs">
           {(targetActionMode?.kind === 'handcuffs' ||
             targetActionMode?.kind === 'shotgun') &&
-            sameTileAllies.map((ally) => (
-              <button
-                key={ally.id}
-                type="button"
-                onClick={() => {
-                  onUseItemOrSkill({
-                    kind: 'item',
-                    itemInstanceId: targetActionMode.itemInstanceId,
-                    targetPlayerId: ally.id,
-                  });
-                  onCloseTargetAction();
-                }}
-                className="w-full min-h-[46px] px-3.5 rounded-xl bg-rose-900/60 hover:bg-rose-600 border border-rose-500/60 text-white font-black flex items-center justify-between cursor-pointer"
-              >
-                <span>{ally.name}</span>
-                <span>เลือกเป้าหมาย</span>
-              </button>
-            ))}
+            sameTileAllies
+              .filter((ally) =>
+                targetActionMode.kind === 'shotgun' ? ally.hand.length > 0 : true
+              )
+              .map((ally) => (
+                <button
+                  key={ally.id}
+                  type="button"
+                  onClick={() => {
+                    onUseItemOrSkill({
+                      kind: 'item',
+                      itemInstanceId: targetActionMode.itemInstanceId,
+                      targetPlayerId: ally.id,
+                    });
+                    onCloseTargetAction();
+                  }}
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-rose-900/60 hover:bg-rose-600 border border-rose-500/60 text-white font-black flex items-center justify-between cursor-pointer"
+                >
+                  <span>
+                    {ally.name}{' '}
+                    {targetActionMode.kind === 'shotgun'
+                      ? `(${ally.hand.length} ชิ้น)`
+                      : ''}
+                  </span>
+                  <span>เลือกเป้าหมาย</span>
+                </button>
+              ))}
 
           {targetActionMode?.kind === 'student_peek' &&
             unrevealedAdj.map((idx) => (
@@ -250,9 +289,12 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
             ))}
 
           {targetActionMode?.kind === 'whistle' &&
-            gameState.tiles
-              .filter((t) => t.revealed)
-              .map((t) => (
+            (whistleCandidateTiles.length === 0 ? (
+              <div className="p-3 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 text-center">
+                ยังไม่มีซอมบี้ในช่องรอบข้างให้ดึงเข้าช่องที่เปิดหมอกแล้ว
+              </div>
+            ) : (
+              whistleCandidateTiles.map((t) => (
                 <button
                   key={t.index}
                   type="button"
@@ -269,35 +311,71 @@ export const OutbreakActionModals: React.FC<OutbreakActionModalsProps> = ({
                   ยิงพลุที่ {OUTBREAK_TILES[t.typeId].emoji}{' '}
                   {OUTBREAK_TILES[t.typeId].nameTh}
                 </button>
-              ))}
+              ))
+            ))}
 
-          {targetActionMode?.kind === 'lure' &&
-            zombieSourceTiles.length > 0 &&
-            gameState.tiles
-              .filter(
-                (t) => t.revealed && t.index !== zombieSourceTiles[0].index
-              )
-              .map((t) => (
-                <button
-                  key={t.index}
-                  type="button"
-                  onClick={() => {
-                    onUseItemOrSkill({
-                      kind:
-                        targetActionMode.sourceKind === 'broadcast_lure'
-                          ? 'broadcast_lure'
-                          : 'character_skill',
-                      sourceTileIndex: zombieSourceTiles[0].index,
-                      targetTileIndex: t.index,
-                    });
-                    onCloseTargetAction();
-                  }}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-amber-950/60 border border-amber-400/40 text-amber-200 font-bold cursor-pointer"
-                >
-                  ล่อซอมบี้จาก {OUTBREAK_TILES[zombieSourceTiles[0].typeId].nameTh}{' '}
-                  → {OUTBREAK_TILES[t.typeId].nameTh}
-                </button>
-              ))}
+          {targetActionMode?.kind === 'lure' && activeLureSourceTile && (
+            <div className="space-y-2.5">
+              {zombieSourceTiles.length > 1 && (
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-slate-300">
+                    1. เลือกช่องต้นทางที่มีซอมบี้:
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {zombieSourceTiles.map((src) => (
+                      <button
+                        key={src.index}
+                        type="button"
+                        onClick={() => setSelectedLureSourceIdx(src.index)}
+                        className={`min-h-[40px] px-2.5 rounded-xl border text-left text-[11px] font-bold truncate cursor-pointer ${
+                          activeLureSourceTile.index === src.index
+                            ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                            : 'bg-[#152030] border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {OUTBREAK_TILES[src.typeId].emoji}{' '}
+                        {OUTBREAK_TILES[src.typeId].nameTh} (🧟{src.zombies})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold text-slate-300">
+                  {zombieSourceTiles.length > 1
+                    ? '2. เลือกช่องปลายทางที่จะล่อซอมบี้ไป:'
+                    : 'เลือกช่องปลายทางที่จะล่อซอมบี้ไป:'}
+                </div>
+                {gameState.tiles
+                  .filter(
+                    (t) => t.revealed && t.index !== activeLureSourceTile.index
+                  )
+                  .map((t) => (
+                    <button
+                      key={t.index}
+                      type="button"
+                      onClick={() => {
+                        onUseItemOrSkill({
+                          kind:
+                            targetActionMode.sourceKind === 'broadcast_lure'
+                              ? 'broadcast_lure'
+                              : 'character_skill',
+                          sourceTileIndex: activeLureSourceTile.index,
+                          targetTileIndex: t.index,
+                        });
+                        onCloseTargetAction();
+                      }}
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-amber-950/60 border border-amber-400/40 text-amber-200 font-bold cursor-pointer"
+                    >
+                      ล่อซอมบี้จาก{' '}
+                      {OUTBREAK_TILES[activeLureSourceTile.typeId].nameTh} →{' '}
+                      {OUTBREAK_TILES[t.typeId].nameTh}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
       </BaseModal>
     </>

@@ -23,6 +23,12 @@ import {
 } from '../../data/outbreakData';
 
 let instanceSeq = 1;
+let eventSeq = 1;
+
+export function nextEventId(prefix: string): string {
+  eventSeq = (eventSeq + 1) % 1000000;
+  return `${prefix}_${Date.now().toString(36)}_${eventSeq}`;
+}
 
 export function createHandItem(
   itemId: OutbreakItemId,
@@ -50,7 +56,7 @@ export function pushActivity(
   textTh: string
 ): OutbreakActivityEntry[] {
   const entry: OutbreakActivityEntry = {
-    id: `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    id: nextEventId('ev'),
     day,
     tone,
     textTh,
@@ -371,7 +377,7 @@ export function createInitialOutbreakMatchState(
     foodPendingIds: [],
     panicAlertTriggered: false,
     activityFeed: pushActivity([], 1, 'info', summaryTh),
-    lastEventId: `start_${roundMatchNumber}_${Date.now().toString(36)}`,
+    lastEventId: nextEventId(`start_${roundMatchNumber}`),
     lastEventType: 'match_start',
     lastEventSummaryTh: summaryTh,
     victory: null,
@@ -401,7 +407,7 @@ export function evaluateOutbreakVictory(
       p.hp > 0 &&
       p.carrierInfectedIds.length >= 2
   );
-  if (winningCarrier && (isAfterFinalDay || livingHumans.length === 0 || state.escapeSeatsRemaining === 0)) {
+  if (winningCarrier && (isAfterFinalDay || livingHumans.length === 0 || state.escapeSeatsRemaining <= 0)) {
     return {
       winType: 'carrier',
       winnerIds: [winningCarrier.id],

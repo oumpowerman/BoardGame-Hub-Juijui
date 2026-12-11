@@ -1,7 +1,7 @@
 import React from 'react';
-import { Dices } from 'lucide-react';
 import { ActiveSection } from '../Navbar';
 import { GAME_REGISTRY } from '../../config/gameRegistry';
+import { BrandEmblem } from '../common/BrandEmblem';
 import { BrandWordmark } from '../common/BrandWordmark';
 
 interface MinimalFooterProps {
@@ -30,9 +30,10 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
         {/* Row 1: Brand Identity + Primary Navigation */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0">
-              <Dices className="w-3.5 h-3.5" />
-            </span>
+            <BrandEmblem
+              className="w-7 h-7 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40"
+              iconClassName="w-3.5 h-3.5"
+            />
             <div className="min-w-0">
               <div className="truncate">
                 <BrandWordmark className="text-xs" />

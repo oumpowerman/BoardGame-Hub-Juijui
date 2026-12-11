@@ -48,15 +48,15 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             cx="24"
             cy="24"
             r="20"
-            fill="#F5F5F4"
-            stroke={isActive ? '#78716C' : '#D6D3D1'}
-            strokeWidth="1.5"
+            fill="#ECFDF5"
+            stroke={isActive ? '#059669' : '#A7F3D0'}
+            strokeWidth="1.6"
           />
-          {/* Wooden Starter Meeple */}
-          <circle cx="19" cy="17" r="4" fill="#78716C" />
+          {/* Emerald Starter Meeple */}
+          <circle cx="19" cy="17" r="4" fill="#059669" />
           <path
             d="M12.5 32c0-4.2 2.9-7 6.5-7s6.5 2.8 6.5 7H12.5z"
-            fill="#57534E"
+            fill="#047857"
           />
           {/* Single Six-Sided Die */}
           <rect
@@ -66,10 +66,10 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             height="13"
             rx="3"
             fill="#FFFFFF"
-            stroke="#78716C"
+            stroke="#059669"
             strokeWidth="1.5"
           />
-          <circle cx="31.5" cy="27.5" r="1.6" fill="#B45309" />
+          <circle cx="31.5" cy="27.5" r="1.6" fill="#059669" />
         </g>
       )}
 
@@ -79,9 +79,9 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             cx="24"
             cy="24"
             r="20"
-            fill="#FFFBEB"
-            stroke={isActive ? '#D97706' : '#FDE68A'}
-            strokeWidth="1.5"
+            fill="#EEF2FF"
+            stroke={isActive ? '#4F46E5' : '#C7D2FE'}
+            strokeWidth="1.6"
           />
           {/* Back Card */}
           <rect
@@ -91,8 +91,8 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             height="20"
             rx="2.5"
             transform="rotate(-10 18 24)"
-            fill="#FDE68A"
-            stroke="#B45309"
+            fill="#C7D2FE"
+            stroke="#4F46E5"
             strokeWidth="1.4"
           />
           {/* Front Card */}
@@ -104,12 +104,12 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             rx="2.5"
             transform="rotate(6 24 23)"
             fill="#FFFFFF"
-            stroke="#92400E"
+            stroke="#3730A3"
             strokeWidth="1.5"
           />
           <path
             d="M24 19.5l3 3.5-3 3.5-3-3.5 3-3.5z"
-            fill="#B45309"
+            fill="#4F46E5"
           />
           {/* Lucky Die Corner */}
           <rect
@@ -118,10 +118,10 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             width="11"
             height="11"
             rx="2.5"
-            fill="#B45309"
+            fill="#4F46E5"
           />
-          <circle cx="30.5" cy="28.5" r="1.1" fill="#FEF3C7" />
-          <circle cx="34.5" cy="32.5" r="1.1" fill="#FEF3C7" />
+          <circle cx="30.5" cy="28.5" r="1.1" fill="#EEF2FF" />
+          <circle cx="34.5" cy="32.5" r="1.1" fill="#EEF2FF" />
         </g>
       )}
 
@@ -131,8 +131,8 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             cx="24"
             cy="24"
             r="21"
-            fill={isRecommended ? '#FEF3C7' : '#FFFBEB'}
-            stroke="#B45309"
+            fill={isRecommended ? '#FFEDD5' : '#FFF7ED'}
+            stroke="#EA580C"
             strokeWidth="1.75"
           />
           <circle
@@ -140,20 +140,20 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             cy="24"
             r="16.5"
             fill="none"
-            stroke="#F59E0B"
+            stroke="#FB923C"
             strokeWidth="1"
             strokeDasharray="2.5 2.5"
           />
-          {/* Host Golden Crown */}
+          {/* Host Vibrant Orange Crown */}
           <path
             d="M12 31L14.5 18.5L20 23.5L24 15L28 23.5L33.5 18.5L36 31H12Z"
-            fill="#B45309"
-            stroke="#78350F"
+            fill="#EA580C"
+            stroke="#9A3412"
             strokeWidth="1.3"
             strokeLinejoin="round"
           />
-          <rect x="13" y="32.5" width="22" height="3" rx="1.5" fill="#78350F" />
-          <circle cx="24" cy="14" r="1.8" fill="#F59E0B" />
+          <rect x="13" y="32.5" width="22" height="3" rx="1.5" fill="#9A3412" />
+          <circle cx="24" cy="14" r="1.8" fill="#F43F5E" />
           <circle cx="14" cy="17.5" r="1.4" fill="#F59E0B" />
           <circle cx="34" cy="17.5" r="1.4" fill="#F59E0B" />
         </g>
@@ -166,19 +166,19 @@ export const TierCrestSvg: React.FC<TierCrestSvgProps> = ({
             cy="24"
             r="20.5"
             fill="#0F172A"
-            stroke={isActive ? '#F59E0B' : '#334155'}
+            stroke={isActive ? '#F43F5E' : '#334155'}
             strokeWidth="1.75"
           />
           {/* Cafe Banquet Pavilion */}
           <path
             d="M12 21L24 13L36 21H12Z"
-            fill="#F59E0B"
-            stroke="#FDE68A"
+            fill="#F43F5E"
+            stroke="#FDA4AF"
             strokeWidth="1.1"
             strokeLinejoin="round"
           />
           <rect x="15" y="22.5" width="3" height="10" rx="1" fill="#E2E8F0" />
-          <rect x="22.5" y="22.5" width="3" height="10" rx="1" fill="#FDE68A" />
+          <rect x="22.5" y="22.5" width="3" height="10" rx="1" fill="#FDA4AF" />
           <rect x="30" y="22.5" width="3" height="10" rx="1" fill="#E2E8F0" />
           <rect x="12.5" y="33.5" width="23" height="2.5" rx="1.25" fill="#94A3B8" />
         </g>
@@ -417,14 +417,14 @@ export const SeatTableGaugeSvg: React.FC<SeatTableGaugeSvgProps> = ({
 
   const tokenColor =
     tierId === 'ultra'
-      ? '#B45309'
+      ? '#EA580C'
       : tierId === 'pro'
-      ? '#D97706'
+      ? '#4F46E5'
       : tierId === 'enterprise'
       ? '#0F172A'
-      : '#78716C';
+      : '#059669';
 
-  const outerTokenColor = tierId === 'enterprise' ? '#D97706' : tokenColor;
+  const outerTokenColor = tierId === 'enterprise' ? '#E11D48' : tokenColor;
 
   return (
     <div className="flex flex-col items-center gap-1.5">
@@ -575,10 +575,10 @@ export const GameDeckMeterSvg: React.FC<GameDeckMeterSvgProps> = ({
   const activeColor = isFullLibrary
     ? tierId === 'enterprise'
       ? '#0F172A'
-      : '#B45309'
+      : '#EA580C'
     : tierId === 'pro'
-    ? '#D97706'
-    : '#78716C';
+    ? '#4F46E5'
+    : '#059669';
 
   return (
     <div className="flex flex-col items-center gap-1.5">
@@ -605,14 +605,16 @@ export const GameDeckMeterSvg: React.FC<GameDeckMeterSvgProps> = ({
               fill={
                 isUnlockedCard
                   ? isFullLibrary && idx % 2 === 1 && tierId === 'ultra'
-                    ? '#D97706'
+                    ? '#F43F5E'
+                    : isFullLibrary && idx % 2 === 1 && tierId === 'enterprise'
+                    ? '#E11D48'
                     : activeColor
                   : '#F5F5F4'
               }
               stroke={
                 isUnlockedCard
                   ? isHighlighted
-                    ? '#FDE68A'
+                    ? '#FED7AA'
                     : 'rgba(255,255,255,0.65)'
                   : '#D6D3D1'
               }
@@ -637,7 +639,13 @@ export const GameDeckMeterSvg: React.FC<GameDeckMeterSvgProps> = ({
       <div className="inline-flex items-center gap-1.5">
         <span
           className={`font-mono font-extrabold tabular-nums text-xs sm:text-sm whitespace-nowrap ${
-            isFullLibrary ? 'text-amber-800' : 'text-slate-900'
+            tierId === 'ultra'
+              ? 'text-orange-600'
+              : tierId === 'pro'
+              ? 'text-indigo-700'
+              : tierId === 'plus'
+              ? 'text-emerald-700'
+              : 'text-slate-900'
           }`}
         >
           <CountUpNumber

@@ -127,13 +127,13 @@ export const LandingPricingSection: React.FC<LandingPricingSectionProps> = ({
         {/* Compact Section Lead-In */}
         <ScrollReveal
           yOffset={16}
-          className="pointer-events-auto max-w-2xl mb-8 p-5 sm:p-6 rounded-3xl bg-[#FDFBF7]/92 backdrop-blur-md border border-white/90 shadow-[0_0_56px_16px_rgba(255,252,245,0.9)]"
+          className="pointer-events-auto max-w-2xl mb-8 p-5 sm:p-6 rounded-3xl bg-[#FDFBF7]/94 backdrop-blur-md border border-stone-200/75 shadow-[0_0_56px_16px_rgba(255,252,245,0.9)]"
         >
-          <p className="text-xs font-mono uppercase tracking-[0.14em] text-amber-800 font-semibold mb-1.5">
-            Pricing &amp; Packages
+          <p className="text-xs sm:text-sm font-semibold text-orange-600 mb-1.5">
+            แพ็กเกจราคาและสิทธิ์โฮสต์ · คุ้มค่าทั้งโต๊ะ
           </p>
           <h2
-            className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight"
+            className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight"
             style={{ textWrap: 'balance' }}
           >
             4 แพ็กเกจชัดเจน เลือกตามขนาดวงเพื่อนของคุณ

@@ -15,6 +15,24 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
 }
 
+/**
+ * Computes WCAG 2.1 relative luminance for a hex color and returns a crisp
+ * high-contrast foreground text color (#0F172A on light tiles, #FFFFFF on dark tiles)
+ * so text over any swatch never needs smoky shadows or dark overlays that distort the hue.
+ */
+export function getContrastingTextColor(hex: string): '#0F172A' | '#FFFFFF' {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return '#0F172A';
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const linearize = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const luminance =
+    0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+  return luminance > 0.36 ? '#0F172A' : '#FFFFFF';
+}
+
 // Generate 480 visually distinct color tiles (20 cols A-T, 24 rows 1-24)
 export const COLS_COUNT = 20; // A to T
 export const ROWS_COUNT = 24; // 1 to 24

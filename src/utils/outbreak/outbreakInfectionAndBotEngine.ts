@@ -12,6 +12,7 @@ import {
   getEffectiveWeaponAttack,
   getLivingHumans,
   getPlayersOnTile,
+  nextEventId,
   pushActivity,
 } from './outbreakMapAndSetup';
 import {
@@ -85,11 +86,14 @@ export function drawSecretInfectionCard(
     lastEventSummaryTh: publicNote,
   };
 
-  const remainingDraws = Object.values(nextPlayers).filter(
-    (p) => !p.isAlphaZombie && !p.escaped && p.needsInfectionDraw
+  const remainingDraws = getLivingHumans(updated).filter(
+    (p) => p.needsInfectionDraw
   );
   if (remainingDraws.length === 0) {
     const livingIds = getLivingHumans(updated).map((p) => p.id);
+    if (livingIds.length === 0) {
+      return finalizeEndOfDay(updated);
+    }
     const eodMsg = `จบวันที่ ${state.day} — ผู้รอดชีวิตทุกคนต้องบริโภคเสบียง 1 ชิ้น`;
     return {
       ...updated,
@@ -97,7 +101,7 @@ export function drawSecretInfectionCard(
       foodPendingIds: livingIds,
       phaseDeadlineIso: buildPhaseDeadline(20),
       activityFeed: pushActivity(updated.activityFeed, state.day, 'info', eodMsg),
-      lastEventId: `eod_${state.day}_${Date.now().toString(36)}`,
+      lastEventId: nextEventId(`eod_${state.day}`),
       lastEventType: 'end_of_day',
       lastEventSummaryTh: eodMsg,
     };
@@ -152,13 +156,32 @@ export function submitDailyFoodChoice(
       `${player.name} บริโภค [${OUTBREAK_ITEMS[chosenFood.itemId].nameTh}] ประทังชีวิต`
     );
   } else {
-    nextPlayer.hp = Math.max(0, player.hp - 1);
-    feed = pushActivity(
-      feed,
-      state.day,
-      'warn',
-      `${player.name} ไม่มีอาหาร/น้ำดื่ม! อดอาหารเสีย 1 HP`
-    );
+    const nextHp = Math.max(0, player.hp - 1);
+    nextPlayer.hp = nextHp;
+    if (nextHp <= 0) {
+      nextPlayer = {
+        ...nextPlayer,
+        hp: 0,
+        isAlphaZombie: true,
+        zombieAp: 2,
+        bittenThisRound: false,
+        needsInfectionDraw: false,
+        infectionCountdown: 0,
+      };
+      feed = pushActivity(
+        feed,
+        state.day,
+        'zombie',
+        `☣️ ${player.name} อดอาหารจนหมดแรงและกลายร่างเป็น Alpha Zombie!`
+      );
+    } else {
+      feed = pushActivity(
+        feed,
+        state.day,
+        'warn',
+        `${player.name} ไม่มีอาหาร/น้ำดื่ม! อดอาหารเสีย 1 HP`
+      );
+    }
   }
 
   const remainingFoodIds = state.foodPendingIds.filter((id) => id !== playerId);
@@ -187,39 +210,7 @@ export function finalizeEndOfDay(state: OutbreakGameState): OutbreakGameState {
   const nextPlayers = { ...current.players };
   let feed = current.activityFeed;
 
-  // 1. Carrier secret end-of-day tile-sharing infection
-  const carriers = Object.values(nextPlayers).filter(
-    (p) => !p.isAlphaZombie && !p.escaped && p.hp > 0 && p.infectionStatus === 'carrier'
-  );
-  carriers.forEach((carrier) => {
-    const roommates = Object.values(nextPlayers).filter(
-      (other) =>
-        other.id !== carrier.id &&
-        !other.isAlphaZombie &&
-        !other.escaped &&
-        other.hp > 0 &&
-        other.tileIndex === carrier.tileIndex &&
-        other.infectionStatus !== 'immune'
-    );
-    roommates.forEach((target) => {
-      const cState = nextPlayers[carrier.id];
-      if (!cState.carrierInfectedIds.includes(target.id)) {
-        nextPlayers[carrier.id] = {
-          ...cState,
-          carrierInfectedIds: [...cState.carrierInfectedIds, target.id],
-        };
-      }
-      if (target.infectionStatus !== 'infected' && target.infectionStatus !== 'carrier') {
-        nextPlayers[target.id] = {
-          ...target,
-          infectionStatus: 'infected',
-          infectionCountdown: 2,
-        };
-      }
-    });
-  });
-
-  // 2. Reset weapon `usedThisRound = false`, decrement infection timers, turn 0 HP / 0 countdown into Alpha Zombie
+  // 1. Reset weapon `usedThisRound = false`, decrement existing infection timers, turn 0 HP / 0 countdown into Alpha Zombie
   Object.keys(nextPlayers).forEach((pid) => {
     const p = nextPlayers[pid];
     if (p.escaped) return;
@@ -262,6 +253,43 @@ export function finalizeEndOfDay(state: OutbreakGameState): OutbreakGameState {
     }
   });
 
+  // 2. Surviving Carrier secret end-of-day tile-sharing infection (grants full 2-day incubation to roommates)
+  const carriers = Object.values(nextPlayers).filter(
+    (p) => !p.isAlphaZombie && !p.escaped && p.hp > 0 && p.infectionStatus === 'carrier'
+  );
+  carriers.forEach((carrier) => {
+    const roommates = Object.values(nextPlayers).filter(
+      (other) =>
+        other.id !== carrier.id &&
+        !other.isAlphaZombie &&
+        !other.escaped &&
+        other.hp > 0 &&
+        other.tileIndex === carrier.tileIndex &&
+        other.infectionStatus !== 'immune'
+    );
+    roommates.forEach((target) => {
+      const cState = nextPlayers[carrier.id];
+      if (!cState.carrierInfectedIds.includes(target.id)) {
+        nextPlayers[carrier.id] = {
+          ...cState,
+          carrierInfectedIds: [...cState.carrierInfectedIds, target.id],
+        };
+      }
+      const latestTarget = nextPlayers[target.id];
+      if (
+        latestTarget &&
+        latestTarget.infectionStatus !== 'infected' &&
+        latestTarget.infectionStatus !== 'carrier'
+      ) {
+        nextPlayers[target.id] = {
+          ...latestTarget,
+          infectionStatus: 'infected',
+          infectionCountdown: 2,
+        };
+      }
+    });
+  });
+
   const postEodState: OutbreakGameState = {
     ...current,
     players: nextPlayers,
@@ -278,7 +306,7 @@ export function finalizeEndOfDay(state: OutbreakGameState): OutbreakGameState {
       phaseDeadlineIso: null,
       victory,
       activityFeed: pushActivity(feed, current.day, 'success', victory.headlineTh),
-      lastEventId: `win_${Date.now().toString(36)}`,
+      lastEventId: nextEventId('win'),
       lastEventType: 'game_over',
       lastEventSummaryTh: victory.headlineTh,
     };
@@ -322,8 +350,8 @@ export function finalizeEndOfDay(state: OutbreakGameState): OutbreakGameState {
       dayHeadline
     ),
     lastEventId: enteredPanicNow
-      ? `panic_day_${nextDay}_${Date.now().toString(36)}`
-      : `day_${nextDay}_${Date.now().toString(36)}`,
+      ? nextEventId(`panic_day_${nextDay}`)
+      : nextEventId(`day_${nextDay}`),
     lastEventType: enteredPanicNow ? 'panic_trigger' : 'match_start',
     lastEventSummaryTh: dayHeadline,
   };
@@ -460,7 +488,24 @@ export function executeNextOutbreakBotStep(
       const shouldBluff =
         state.stage === 'panic' && dt.playerIds.length > 1 && rng() < 0.25;
       if (weapons.length > 0 && !shouldBluff) {
-        return submitBlindDefenseChoice(state, botId, [weapons[0].instanceId], false, rng);
+        const sortedWeapons = [...weapons].sort((a, b) => {
+          const defA = OUTBREAK_ITEMS[a.itemId];
+          const defB = OUTBREAK_ITEMS[b.itemId];
+          const loudDiff = Number(defA.loud) - Number(defB.loud);
+          if (loudDiff !== 0) return loudDiff;
+          return (
+            getEffectiveWeaponAttack(bot, b.itemId) -
+            getEffectiveWeaponAttack(bot, a.itemId)
+          );
+        });
+        const pickedIds: string[] = [];
+        let power = 0;
+        for (const w of sortedWeapons) {
+          pickedIds.push(w.instanceId);
+          power += getEffectiveWeaponAttack(bot, w.itemId);
+          if (power >= dt.totalThreat) break;
+        }
+        return submitBlindDefenseChoice(state, botId, pickedIds, false, rng);
       }
       return submitBlindDefenseChoice(state, botId, [], true, rng);
     }

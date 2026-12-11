@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dices } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { BrandEmblem } from '../common/BrandEmblem';
 import { BrandWordmark } from '../common/BrandWordmark';
 
 export type CafeCurtainDirection = 'forward' | 'backward';
@@ -158,9 +158,11 @@ export const CafeRouteCurtain: React.FC<CafeRouteCurtainProps> = ({ state }) => 
           className="flex flex-col items-center gap-3.5 select-none"
         >
           <div className="flex items-center gap-3.5">
-            <span className="w-12 h-12 rounded-2xl bg-amber-800 text-white flex items-center justify-center shadow-md">
-              <Dices className="w-6 h-6" />
-            </span>
+            <BrandEmblem
+              variant="192"
+              className="w-12 h-12 rounded-2xl bg-amber-800 text-white shadow-md"
+              iconClassName="w-6 h-6"
+            />
             <BrandWordmark className="text-3xl sm:text-4xl tracking-tight" />
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   DoorClosed,
@@ -56,6 +56,11 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
     []
   );
   const [alphaMoveFrom, setAlphaMoveFrom] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSelectedDefenseWeapons([]);
+    setAlphaMoveFrom(null);
+  }, [gameState.subPhase, gameState.day, gameState.activeAlphaId]);
 
   // 1. Victory / Game Over Panel
   if (gameState.subPhase === 'game_over' && gameState.victory) {
@@ -608,7 +613,9 @@ export const OutbreakPhaseOverlays: React.FC<OutbreakPhaseOverlaysProps> = ({
     if (!needsFood) {
       return (
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-3.5 text-xs text-emerald-200">
-          คุณบริโภคเสบียงประจำวันเรียบร้อยแล้ว กำลังรอผู้รอดชีวิตคนอื่น...
+          {myPlayer.escaped
+            ? '🚁 คุณหลบหนีออกจากเขตแล้ว กำลังรอผู้รอดชีวิตคนอื่นจบวัน...'
+            : 'คุณบริโภคเสบียงประจำวันเรียบร้อยแล้ว กำลังรอผู้รอดชีวิตคนอื่น...'}
         </div>
       );
     }

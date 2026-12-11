@@ -489,61 +489,96 @@ export const LandingHowToPlayShowcase: React.FC<
               : 'flex w-max will-change-transform gap-4 sm:gap-5 py-1'
           }
         >
-          {loopCards.map((card, idx) => (
-            <article
-              key={`${card.id}-${idx}`}
-              onClick={() => {
-                if (touchRef.current.moved) return;
-                setLightboxCard(card);
-              }}
-              className="group w-[285px] sm:w-[330px] shrink-0 flex flex-col bg-white border border-stone-200/90 rounded-2xl overflow-hidden transition-[border-color,transform] duration-200 hover:border-amber-700/50 hover:-translate-y-0.5 cursor-pointer"
-            >
-              <div className="relative aspect-[16/10] w-full overflow-hidden bg-stone-100">
-                <HowToPlayMediaSurface
-                  card={card}
-                  className="transition-transform duration-300 group-hover:scale-[1.03]"
-                />
-              </div>
+          {loopCards.map((card, idx) => {
+            const stepAccent =
+              idx % 4 === 0
+                ? {
+                    label: 'text-indigo-700',
+                    hoverBorder: 'hover:border-indigo-400/70',
+                    action: 'text-indigo-700 group-hover:text-indigo-900',
+                    bar: 'bg-indigo-500',
+                  }
+                : idx % 4 === 1
+                ? {
+                    label: 'text-emerald-700',
+                    hoverBorder: 'hover:border-emerald-400/70',
+                    action: 'text-emerald-700 group-hover:text-emerald-900',
+                    bar: 'bg-emerald-500',
+                  }
+                : idx % 4 === 2
+                ? {
+                    label: 'text-orange-700',
+                    hoverBorder: 'hover:border-orange-400/70',
+                    action: 'text-orange-700 group-hover:text-orange-900',
+                    bar: 'bg-orange-500',
+                  }
+                : {
+                    label: 'text-rose-700',
+                    hoverBorder: 'hover:border-rose-400/70',
+                    action: 'text-rose-700 group-hover:text-rose-900',
+                    bar: 'bg-rose-500',
+                  };
 
-              <div className="p-4 flex-1 flex flex-col">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-stone-500 mb-1.5">
-                  <span className="font-mono font-semibold text-amber-800 truncate">
-                    {card.stepLabel}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-stone-400 shrink-0">
-                    {card.mediaType === 'video' ? (
-                      <>
-                        <Film className="w-3 h-3" />
-                        <span>วิดีโอวนลูป</span>
-                      </>
-                    ) : (
-                      <>
-                        <ImageIcon className="w-3 h-3" />
-                        <span>ภาพตัวอย่าง</span>
-                      </>
-                    )}
-                  </span>
+            return (
+              <article
+                key={`${card.id}-${idx}`}
+                onClick={() => {
+                  if (touchRef.current.moved) return;
+                  setLightboxCard(card);
+                }}
+                className={`group w-[285px] sm:w-[330px] shrink-0 flex flex-col bg-white border border-stone-200/90 rounded-2xl overflow-hidden transition-[border-color,transform] duration-200 ${stepAccent.hoverBorder} hover:-translate-y-0.5 cursor-pointer`}
+              >
+                <div className="relative aspect-[16/10] w-full overflow-hidden bg-stone-100 shrink-0">
+                  <HowToPlayMediaSurface
+                    card={card}
+                    className="transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-1 ${stepAccent.bar}`}
+                  />
                 </div>
 
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-1">
-                  {card.title}
-                </h3>
+                <div className="p-4 flex-1 flex flex-col">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-stone-500 mb-1.5">
+                    <span className={`font-mono font-semibold truncate ${stepAccent.label}`}>
+                      {card.stepLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-stone-400 shrink-0">
+                      {card.mediaType === 'video' ? (
+                        <>
+                          <Film className="w-3 h-3" />
+                          <span>วิดีโอวนลูป</span>
+                        </>
+                      ) : (
+                        <>
+                          <ImageIcon className="w-3 h-3" />
+                          <span>ภาพตัวอย่าง</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
 
-                {card.caption && (
-                  <p className="text-xs text-stone-600 leading-relaxed mt-1.5 line-clamp-2 flex-1">
-                    {card.caption}
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug line-clamp-1">
+                    {card.title}
+                  </h3>
+
+                  <p className="text-xs text-stone-600 leading-relaxed mt-1.5 line-clamp-2 min-h-[2.45rem] flex-1">
+                    {card.caption || 'ดูตัวอย่างการใช้งานจริงบนมือถือและจอ iPad กลางโต๊ะ'}
                   </p>
-                )}
 
-                <div className="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-end">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 group-hover:text-amber-950">
-                    <Maximize2 className="w-3 h-3" />
-                    ขยายดูชัดๆ
-                  </span>
+                  <div className="mt-3 pt-2.5 border-t border-stone-100 flex items-center justify-end">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold ${stepAccent.action}`}
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      ขยายดูชัดๆ
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       </div>
 

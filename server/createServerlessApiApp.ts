@@ -5,6 +5,7 @@ import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createEnterpriseRouter } from './enterprise/enterpriseRouter.ts';
 import { flushPendingSupabaseBroadcasts } from './enterprise/supabaseClient.ts';
+import { registerPwaRoutes } from './pwa/pwaRoutes.ts';
 import { getRandomUndercoverWordPair } from '../src/data/undercoverWords.ts';
 import { getRandomInsiderWord } from '../src/data/insiderWords.ts';
 import {
@@ -159,6 +160,9 @@ export function createServerlessApiApp(): express.Express {
 
   // Enterprise REST API (Auth, Commercial Packages, Licenses, PromptPay/SlipOK, Social, Rooms, ELO)
   app.use('/api/enterprise', createEnterpriseRouter());
+
+  // Dynamic PWA Manifest & Multi-Size PNG Icons
+  registerPwaRoutes(app);
 
   // Legacy /api/state fallback for serverless deployments without WebSocket
   app.get('/api/state', (_req, res) => {

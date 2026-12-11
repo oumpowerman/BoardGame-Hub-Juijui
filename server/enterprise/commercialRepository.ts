@@ -28,6 +28,13 @@ export {
 } from './commercial/commercialConfigStore.ts';
 
 export {
+  getAppBrandingPublicMeta,
+  getCustomAppIconPngBuffer,
+  updateAppBranding,
+  resetAppBranding,
+} from './commercial/appBrandingStore.ts';
+
+export {
   type AdminUserSortBy,
   type HostRoomEntitlementResult,
   upsertUserProfile,

@@ -23,6 +23,7 @@ import {
   syncUserProfileToEnterprise,
 } from '../firebase/commercialService';
 import { setRuntimeCommercialSnapshot } from '../utils/packageEntitlement';
+import { syncRuntimeAppBranding } from '../utils/appBrandingRuntime';
 import type { LockedGameUpgradeContext } from '../components/admin/PackageSeatManagerModal';
 import type { ActiveSection } from '../components/Navbar';
 
@@ -155,6 +156,10 @@ export function useAppAuthAndCommercial({
     const unsubConfig = listenToCommercialConfig(setCommercialConfig);
     return () => unsubConfig();
   }, []);
+
+  useEffect(() => {
+    syncRuntimeAppBranding(commercialConfig.appBranding);
+  }, [commercialConfig.appBranding]);
 
   useEffect(() => {
     if (!currentUser?.licenseKey) {

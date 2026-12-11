@@ -35,6 +35,9 @@ interface LandingGameCoverflowCardProps {
 interface TierStampStyle {
   label: string;
   wrapperClass: string;
+  ctaClass: string;
+  noteClass: string;
+  centeredBorderClass: string;
   icon: 'free' | 'pro' | 'crown';
 }
 
@@ -42,25 +45,37 @@ const TIER_STAMP_CONFIG: Record<CorePackageTierId, TierStampStyle> = {
   plus: {
     label: 'เล่นฟรี · PLUS',
     wrapperClass:
-      'border-emerald-700/80 bg-emerald-50/95 text-emerald-900 shadow-xs',
+      'border-emerald-600 bg-emerald-50/95 text-emerald-900 shadow-xs',
+    ctaClass: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+    noteClass: 'text-emerald-700',
+    centeredBorderClass: 'border-emerald-400/80',
     icon: 'free',
   },
   pro: {
     label: 'PRO',
     wrapperClass:
-      'border-amber-700/85 bg-amber-50/95 text-amber-950 shadow-xs',
+      'border-indigo-600 bg-indigo-50/95 text-indigo-900 shadow-xs',
+    ctaClass: 'bg-indigo-600 hover:bg-indigo-700 text-white',
+    noteClass: 'text-indigo-700',
+    centeredBorderClass: 'border-indigo-400/80',
     icon: 'pro',
   },
   ultra: {
     label: 'ULTRA',
     wrapperClass:
-      'border-orange-700/85 bg-orange-50/95 text-orange-950 shadow-xs',
+      'border-orange-600 bg-orange-50/95 text-orange-950 shadow-xs',
+    ctaClass: 'bg-orange-600 hover:bg-orange-700 text-white',
+    noteClass: 'text-orange-700',
+    centeredBorderClass: 'border-orange-400/80',
     icon: 'crown',
   },
   enterprise: {
     label: 'ENTERPRISE',
     wrapperClass:
-      'border-slate-800/85 bg-slate-900/95 text-amber-200 shadow-xs',
+      'border-rose-500 bg-slate-900/95 text-rose-200 shadow-xs',
+    ctaClass: 'bg-slate-900 hover:bg-rose-600 text-white',
+    noteClass: 'text-rose-700',
+    centeredBorderClass: 'border-rose-400/80',
     icon: 'crown',
   },
 };
@@ -249,16 +264,12 @@ export const LandingGameCoverflowCard: React.FC<
       <div
         className={`group flex flex-col rounded-2xl overflow-hidden border transition-colors duration-200 ${
           isCentered
-            ? isFree
-              ? 'bg-white border-amber-700/50 shadow-xl'
-              : 'bg-[#F3EFE6] hover:bg-white border-stone-300/95 hover:border-amber-700/45 shadow-xl'
-            : isFree
-            ? 'bg-white border-stone-200/90 shadow-md cursor-pointer hover:border-amber-700/40'
-            : 'bg-[#EFECE4] hover:bg-[#F7F4EC] border-stone-200/85 shadow-sm cursor-pointer'
+            ? `bg-white ${stamp.centeredBorderClass} shadow-xl`
+            : 'bg-white/95 border-stone-200/90 shadow-md cursor-pointer hover:border-orange-300'
         }`}
       >
         {/* Artwork + Diagonal Box-Seal Stamp */}
-        <div className="relative aspect-[16/10] w-full overflow-hidden bg-stone-200 shrink-0">
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-stone-100 shrink-0">
           {!imgFailed && game.coverImage ? (
             <img
               src={game.coverImage}
@@ -268,20 +279,14 @@ export const LandingGameCoverflowCard: React.FC<
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
               className={`w-full h-full object-cover transition-opacity duration-200 ${
-                isFree || isTouchColorRevealed
-                  ? 'grayscale-0 opacity-100'
-                  : 'grayscale opacity-75 group-hover:grayscale-0 group-hover:opacity-100'
+                isCentered || isFree || isTouchColorRevealed
+                  ? 'opacity-100'
+                  : 'opacity-85 group-hover:opacity-100'
               }`}
             />
           ) : (
-            <div
-              className={`w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-amber-50 to-stone-200/80 text-stone-600 px-4 text-center ${
-                isFree || isTouchColorRevealed
-                  ? 'opacity-100'
-                  : 'opacity-75 grayscale group-hover:grayscale-0 group-hover:opacity-100'
-              }`}
-            >
-              <Dices className="w-8 h-8 text-amber-800/70 mb-2" />
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-indigo-50 text-stone-600 px-4 text-center">
+              <Dices className="w-8 h-8 text-orange-600/80 mb-2" />
               <span className="text-xs font-semibold tracking-wide uppercase text-stone-700">
                 {game.titleEn}
               </span>
@@ -296,7 +301,7 @@ export const LandingGameCoverflowCard: React.FC<
 
           {/* Authentic Board-Game Tier Stamp */}
           <div
-            className={`absolute top-3 right-3 px-2.5 py-1 rounded-md border-2 -rotate-3 font-mono text-[11px] font-extrabold tracking-[0.08em] uppercase inline-flex items-center gap-1 select-none ${stamp.wrapperClass}`}
+            className={`absolute top-3 right-3 px-2.5 py-1 rounded-md border-2 -rotate-2 font-mono text-[11px] font-extrabold tracking-[0.06em] uppercase inline-flex items-center gap-1 select-none ${stamp.wrapperClass}`}
           >
             {stamp.icon === 'free' && (
               <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -309,22 +314,16 @@ export const LandingGameCoverflowCard: React.FC<
 
         {/* Card Copy Body with Locked Line Heights */}
         <div className="flex-1 flex flex-col p-4 sm:p-5">
-          <div
-            className={`flex items-center gap-2 text-xs font-medium mb-2 whitespace-nowrap overflow-hidden ${
-              isFree || isTouchColorRevealed
-                ? 'text-stone-500'
-                : 'text-stone-400 group-hover:text-stone-500'
-            }`}
-          >
+          <div className="flex items-center gap-2 text-xs font-medium text-stone-500 mb-2 whitespace-nowrap overflow-hidden">
             <span className="inline-flex items-center gap-1 tabular-nums shrink-0">
-              <Users className="w-3.5 h-3.5 text-stone-400" />
+              <Users className="w-3.5 h-3.5 text-indigo-500" />
               {game.minPlayers}–{game.maxPlayers} คน
             </span>
             <span aria-hidden="true" className="text-stone-300 shrink-0">
               ·
             </span>
             <span className="inline-flex items-center gap-1 tabular-nums shrink-0">
-              <Clock className="w-3.5 h-3.5 text-stone-400" />
+              <Clock className="w-3.5 h-3.5 text-orange-500" />
               {game.durationMinutes} นาที
             </span>
             <span aria-hidden="true" className="text-stone-300 shrink-0">
@@ -333,43 +332,19 @@ export const LandingGameCoverflowCard: React.FC<
             <span className="truncate min-w-0">{game.difficulty}</span>
           </div>
 
-          <h4
-            className={`text-base font-extrabold leading-snug line-clamp-1 ${
-              isFree || isTouchColorRevealed
-                ? 'text-slate-900'
-                : 'text-slate-700 group-hover:text-slate-900'
-            }`}
-          >
+          <h4 className="font-display text-base font-extrabold leading-snug line-clamp-1 text-slate-900">
             {game.titleTh}
           </h4>
-          <p
-            className={`text-xs font-medium mt-0.5 truncate ${
-              isFree || isTouchColorRevealed
-                ? 'text-stone-500'
-                : 'text-stone-400 group-hover:text-stone-500'
-            }`}
-          >
+          <p className="text-xs font-medium mt-0.5 truncate text-stone-500">
             {game.titleEn} · {game.categoryLabel}
           </p>
 
-          <p
-            className={`text-xs sm:text-sm leading-relaxed mt-2.5 line-clamp-2 h-[2.75rem] ${
-              isFree || isTouchColorRevealed
-                ? 'text-stone-600'
-                : 'text-stone-500 group-hover:text-stone-600'
-            }`}
-          >
+          <p className="text-xs sm:text-sm leading-relaxed mt-2.5 line-clamp-2 h-[2.75rem] text-stone-600">
             {game.shortSummary}
           </p>
 
           <div className="mt-4 pt-3 border-t border-stone-200/80 flex items-center justify-between gap-2">
-            <span
-              className={`text-[11px] font-semibold truncate ${
-                isFree
-                  ? 'text-emerald-800'
-                  : 'text-stone-500 group-hover:text-amber-900'
-              }`}
-            >
+            <span className={`text-[11px] font-semibold truncate ${stamp.noteClass}`}>
               {isFree ? 'เปิดห้องเล่นฟรีได้เลย' : `แพ็กเกจ ${minTierName}`}
             </span>
 
@@ -378,11 +353,9 @@ export const LandingGameCoverflowCard: React.FC<
               tabIndex={isCentered ? 0 : -1}
               onClick={handleActionClick}
               className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                isFree
-                  ? 'bg-amber-800 hover:bg-amber-900 text-white'
-                  : isCentered
-                  ? 'bg-slate-800/85 group-hover:bg-amber-800 text-white'
-                  : 'text-stone-600 bg-stone-200/70'
+                isCentered
+                  ? stamp.ctaClass
+                  : 'text-stone-700 bg-stone-100 hover:bg-stone-200'
               }`}
             >
               <span>{isFree ? 'เล่นฟรีทันที' : `ปลดล็อก ${minTierName}`}</span>
