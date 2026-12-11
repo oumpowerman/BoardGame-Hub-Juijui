@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   FirestorePlayer,
   FirestoreRoom,
@@ -177,20 +177,61 @@ export const SABOTEUR_AUDIO_PACK: TabletopGameAudioPack = {
     return null;
   },
 
-  resolveEventAudio: (room: FirestoreRoom): EventAudioInstruction | null => {
+  resolveEventAudio: (
+    room: FirestoreRoom,
+    players: FirestorePlayer[]
+  ): EventAudioInstruction | null => {
     const evt = room.sabLastEvent;
     if (!evt) return null;
+
+    const nextPlayer = players.find((p) => p.id === room.sabCurrentPlayerId);
+    const shouldAnnounceNextTurn =
+      room.status === 'saboteur_playing' &&
+      Boolean(nextPlayer) &&
+      evt.type !== 'round_start' &&
+      evt.type !== 'round_end' &&
+      evt.type !== 'goal_gold' &&
+      evt.type !== 'theft_steal';
+    const nextTurnPhrase =
+      shouldAnnounceNextTurn && nextPlayer
+        ? `ต่อไปถึงเทิร์นของคุณ ${nextPlayer.name}`
+        : undefined;
 
     let narration: EventAudioInstruction['narration'];
     if (room.status === 'saboteur_playing') {
       if (evt.type === 'goal_stone') {
-        narration = { kind: 'clip', clipId: 'sab_goal_stone' };
+        narration = {
+          kind: 'clip',
+          clipId: 'sab_goal_stone',
+          dynamicText: nextTurnPhrase,
+          dynamicPosition: 'after',
+        };
       } else if (evt.type === 'rockfall') {
-        narration = { kind: 'clip', clipId: 'sab_rockfall' };
+        narration = {
+          kind: 'clip',
+          clipId: 'sab_rockfall',
+          dynamicText: nextTurnPhrase,
+          dynamicPosition: 'after',
+        };
       } else if (evt.type === 'break_tool') {
-        narration = { kind: 'clip', clipId: 'sab_sabotage' };
+        narration = {
+          kind: 'clip',
+          clipId: 'sab_sabotage',
+          dynamicText: nextTurnPhrase,
+          dynamicPosition: 'after',
+        };
       } else if (evt.type === 'jail') {
-        narration = { kind: 'clip', clipId: 'sab_jail' };
+        narration = {
+          kind: 'clip',
+          clipId: 'sab_jail',
+          dynamicText: nextTurnPhrase,
+          dynamicPosition: 'after',
+        };
+      } else if (nextTurnPhrase) {
+        narration = {
+          kind: 'text',
+          text: nextTurnPhrase,
+        };
       }
     }
 
@@ -235,6 +276,43 @@ export function useSaboteurGameMaster({
   });
 
   const isHost = activeRoom?.hostId === currentUid;
+  const lastTurnChimeKeyRef = useRef<string>('');
+
+  // Play gentle personal turn chime + subtle haptic on the active player's mobile device
+  useEffect(() => {
+    if (
+      !activeRoom ||
+      isIpadBoardView ||
+      activeRoom.status !== 'saboteur_playing'
+    ) {
+      lastTurnChimeKeyRef.current = '';
+      return;
+    }
+
+    const isMyTurnNow = activeRoom.sabCurrentPlayerId === currentUid;
+    if (!isMyTurnNow) return;
+
+    const turnKey = `${activeRoom.id}_r${activeRoom.sabRoundNumber || 1}_t${
+      activeRoom.sabTurnIndex ?? 0
+    }_${activeRoom.sabLastEvent?.id || 'start'}`;
+    if (lastTurnChimeKeyRef.current === turnKey) return;
+    lastTurnChimeKeyRef.current = turnKey;
+
+    if (audio.isSfxEnabled) {
+      tableAudio.playSaboteurTurnChime();
+    }
+    tableAudio.vibrate([45, 35, 45]);
+  }, [
+    activeRoom?.id,
+    activeRoom?.status,
+    activeRoom?.sabRoundNumber,
+    activeRoom?.sabTurnIndex,
+    activeRoom?.sabCurrentPlayerId,
+    activeRoom?.sabLastEvent?.id,
+    currentUid,
+    isIpadBoardView,
+    audio.isSfxEnabled,
+  ]);
 
   // Automated Practice Bot AI Controller (Runs on Host / iPad with smooth 850ms thinking delay)
   useEffect(() => {

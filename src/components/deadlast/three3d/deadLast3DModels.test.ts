@@ -21,7 +21,7 @@ function countMeshes(root: THREE.Object3D): number {
   return count;
 }
 
-function createMockCanvasContext() {
+function createMockCanvasContext(drawnTexts?: string[]) {
   const gradient = {
     addColorStop: () => {},
   };
@@ -34,14 +34,22 @@ function createMockCanvasContext() {
     textBaseline: 'alphabetic',
     createRadialGradient: () => gradient,
     createLinearGradient: () => gradient,
+    clearRect: () => {},
     fillRect: () => {},
     strokeRect: () => {},
     beginPath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    quadraticCurveTo: () => {},
+    closePath: () => {},
     arc: () => {},
     stroke: () => {},
     fill: () => {},
     setLineDash: () => {},
-    fillText: () => {},
+    measureText: (text: string) => ({ width: text.length * 24 }),
+    fillText: (text: string) => {
+      drawnTexts?.push(text);
+    },
   };
 }
 
@@ -59,6 +67,8 @@ function makeMockPlayer(overrides: Partial<FirestorePlayer> = {}): FirestorePlay
 describe('Dead Last 3D Models Modular Builders & Disposal', () => {
   const originalDocument = (globalThis as { document?: unknown }).document;
 
+  const drawnTexts: string[] = [];
+
   before(() => {
     (globalThis as { document?: unknown }).document = {
       createElement: (tag: string) => {
@@ -66,7 +76,7 @@ describe('Dead Last 3D Models Modular Builders & Disposal', () => {
           return {
             width: 0,
             height: 0,
-            getContext: () => createMockCanvasContext(),
+            getContext: () => createMockCanvasContext(drawnTexts),
           };
         }
         return {};
@@ -166,6 +176,9 @@ describe('Dead Last 3D Models Modular Builders & Disposal', () => {
     });
 
     assert.ok(countMeshes(seat.root) >= 12);
+    assert.ok(seat.nameplateSprite instanceof THREE.Sprite);
+    assert.equal(seat.isAlive, true);
+    assert.equal(seat.root.position.y, 0);
     assert.equal(seat.cardTargetFlipZ, 0);
     assert.equal(seat.isTopTarget, true);
 
@@ -177,6 +190,43 @@ describe('Dead Last 3D Models Modular Builders & Disposal', () => {
     });
     assert.equal(foundHitProxy, true);
     seat.disposeSeat();
+  });
+
+  it('powers down eliminated 3D seat plinths (dark matte, sunken Y, zero halo glow, OUT stamp)', () => {
+    drawnTexts.length = 0;
+    const deadPlayer = makeMockPlayer({ id: 'p4', name: 'Ghost', dlColorId: 'red' });
+    const deadSeat = create3DPlayerSeatPlinth(deadPlayer, {
+      seatIndex: 3,
+      x: -2.4,
+      z: 2.0,
+      facingYaw: 0.8,
+      seatScale: 1,
+      score: 4,
+      targetScore: 15,
+      isAlive: false,
+      hasLockedVote: false,
+      isRevealingVotes: false,
+      votedTargetPlayer: null,
+      votedAmbush: false,
+      incomingVoteCount: 0,
+      isTopTarget: false,
+      isAmbushSurvivor: false,
+      eliminationLabelTh: null,
+      roundGainPts: 0,
+      isGrandChampion: false,
+      cardFlipDelay: 0,
+      impactBeatDelay: 0,
+      maxAnisotropy: 4,
+    });
+
+    assert.equal(deadSeat.isAlive, false);
+    assert.ok(deadSeat.root.position.y < 0, 'Eliminated plinth should start sunken');
+    assert.equal(deadSeat.statusRingMat.emissiveIntensity, 0);
+    assert.equal(deadSeat.cardPivot.visible, false);
+    assert.ok(deadSeat.nameplateSprite instanceof THREE.Sprite);
+    assert.ok(drawnTexts.includes('OUT'), 'Eliminated billboard should render OUT stamp');
+    assert.ok(drawnTexts.some((t) => t.includes('Ghost')));
+    deadSeat.disposeSeat();
   });
 
   it('builds 3D Laser Targeting Beams with core, sheath, and impact ring', () => {

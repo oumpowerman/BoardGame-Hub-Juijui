@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ExternalLink,
   Loader2,
+  Palette,
   QrCode,
+  Receipt,
   ShieldAlert,
+  Store,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -15,21 +18,28 @@ import {
   buildPromptPayQrPayload,
   parsePromptPayTarget,
 } from '../../utils/promptpayQr';
+import { sanitizeHowToPlayCards } from '../../utils/howToPlayMedia';
 import { SuperAdminAppBrandingCard } from './SuperAdminAppBrandingCard';
 import { SuperAdminHowToPlayCardsEditor } from './SuperAdminHowToPlayCardsEditor';
 import { SuperAdminSlipOkSection } from './SuperAdminSlipOkSection';
 
+export type StorefrontSubTabId = 'storefront' | 'slips' | 'branding';
+
 interface SuperAdminStorefrontTabProps {
   config: CommercialConfigDoc;
   notify: (type: 'success' | 'error', text: string) => void;
+  initialSubTab?: StorefrontSubTabId;
+  subTabTrigger?: number;
 }
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export const SuperAdminStorefrontTab: React.FC<
   SuperAdminStorefrontTabProps
-> = ({ config, notify }) => {
+> = ({ config, notify, initialSubTab = 'storefront', subTabTrigger = 0 }) => {
   const prefersReducedMotion = useReducedMotion();
+  const [activeSubTab, setActiveSubTab] =
+    useState<StorefrontSubTabId>(initialSubTab);
 
   const [gateHeadline, setGateHeadline] = useState<string>(config.gateHeadline);
   const [gateMessage, setGateMessage] = useState<string>(config.gateMessage);
@@ -47,6 +57,10 @@ export const SuperAdminStorefrontTab: React.FC<
     useState<string>(config.paymentPromptPayAccountName || '');
   const [previewQrUrl, setPreviewQrUrl] = useState<string>('');
   const [isSavingForm, setIsSavingForm] = useState<boolean>(false);
+
+  useEffect(() => {
+    setActiveSubTab(initialSubTab);
+  }, [initialSubTab, subTabTrigger]);
 
   useEffect(() => {
     setGateHeadline(config.gateHeadline);
@@ -116,19 +130,129 @@ export const SuperAdminStorefrontTab: React.FC<
     }
   };
 
+  const isPromptPayQrReady = Boolean(
+    parsePromptPayTarget(paymentPromptPayTarget.trim())
+  );
+  const howToPlayCardCount = sanitizeHowToPlayCards(
+    config.howToPlayCards
+  ).length;
+
+  const subTabs: Array<{
+    id: StorefrontSubTabId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    statusText: string;
+    statusToneClass: string;
+  }> = [
+    {
+      id: 'storefront',
+      label: 'หน้าร้าน & พร้อมเพย์',
+      icon: Store,
+      statusText: isPromptPayQrReady ? 'QR พร้อมใช้' : 'ยังไม่ตั้ง QR',
+      statusToneClass: isPromptPayQrReady
+        ? 'text-emerald-700'
+        : 'text-slate-400',
+    },
+    {
+      id: 'slips',
+      label: 'สลิป & SlipOK',
+      icon: Receipt,
+      statusText: config.slipOkEnabled ? 'เปิดอยู่' : 'ปิดอยู่',
+      statusToneClass: config.slipOkEnabled
+        ? 'text-emerald-700'
+        : 'text-slate-400',
+    },
+    {
+      id: 'branding',
+      label: 'แบรนด์ & วิธีเล่น',
+      icon: Palette,
+      statusText: `${howToPlayCardCount.toLocaleString()} การ์ด`,
+      statusToneClass: 'text-slate-500 font-mono tabular-nums',
+    },
+  ];
+
   return (
     <motion.div
       initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={prefersReducedMotion ? undefined : { opacity: 0, y: -10 }}
       transition={{ duration: 0.2, ease: SMOOTH_EASE }}
-      className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+      className="space-y-5 min-w-0"
     >
-      {/* LEFT: Storefront, Contact & PromptPay Form */}
-      <form
-        onSubmit={handleSaveStorefront}
-        className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
-      >
+      {/* Enterprise Underline Sub-Tab Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-3 sm:px-5 pt-1.5">
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่การตั้งค่าหน้าร้านและสลิป"
+          className="flex items-center gap-1 sm:gap-2 border-b border-slate-200 overflow-x-auto"
+        >
+          {subTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`storefront-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`storefront-panel-${tab.id}`}
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`relative min-h-[44px] px-3 sm:px-4 py-2.5 text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 rounded-t-lg ${
+                  isActive
+                    ? 'text-slate-950'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-slate-900' : 'text-slate-400'
+                  }`}
+                />
+                <span>{tab.label}</span>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <span className={`text-[11px] font-medium ${tab.statusToneClass}`}>
+                  {tab.statusText}
+                </span>
+
+                {isActive && (
+                  <motion.span
+                    layoutId="storefront-subtab-underline"
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.18, ease: SMOOTH_EASE }
+                    }
+                    className="absolute inset-x-0 -bottom-px h-0.5 bg-slate-900 rounded-full"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Sub-Tab Viewport */}
+      <AnimatePresence mode="wait">
+        {activeSubTab === 'storefront' && (
+          <motion.div
+            key="subtab-storefront"
+            id="storefront-panel-storefront"
+            role="tabpanel"
+            aria-labelledby="storefront-tab-storefront"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* LEFT: Storefront, Contact & PromptPay Form */}
+            <form
+              onSubmit={handleSaveStorefront}
+              className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
+            >
         <h2 className="text-base font-bold text-slate-900">
           ข้อความแนะนำอัปเกรดแพ็กเกจ & ช่องทางรับชำระเงิน
         </h2>
@@ -297,7 +421,7 @@ export const SuperAdminStorefrontTab: React.FC<
             type="submit"
             disabled={isSavingForm}
             whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
-            className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer transition-colors"
+            className="px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
           >
             {isSavingForm && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>บันทึกการตั้งค่าหน้าร้าน</span>
@@ -354,15 +478,46 @@ export const SuperAdminStorefrontTab: React.FC<
           </div>
         </section>
       </div>
+          </motion.div>
+        )}
 
-      {/* BRAND ICON & PWA INSTALL STUDIO */}
-      <SuperAdminAppBrandingCard config={config} notify={notify} />
+        {activeSubTab === 'slips' && (
+          <motion.div
+            key="subtab-slips"
+            id="storefront-panel-slips"
+            role="tabpanel"
+            aria-labelledby="storefront-tab-slips"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* SLIPOK AUTO-VERIFY & VERIFIED SLIPS FILE LEDGER */}
+            <SuperAdminSlipOkSection notify={notify} />
+          </motion.div>
+        )}
 
-      {/* SLIPOK AUTO-VERIFY & VERIFIED SLIPS FILE LEDGER */}
-      <SuperAdminSlipOkSection notify={notify} />
+        {activeSubTab === 'branding' && (
+          <motion.div
+            key="subtab-branding"
+            id="storefront-panel-branding"
+            role="tabpanel"
+            aria-labelledby="storefront-tab-branding"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* BRAND ICON & PWA INSTALL STUDIO */}
+            <SuperAdminAppBrandingCard config={config} notify={notify} />
 
-      {/* LANDING PAGE HOW-TO-PLAY MEDIA CAROUSEL MANAGER */}
-      <SuperAdminHowToPlayCardsEditor config={config} notify={notify} />
+            {/* LANDING PAGE HOW-TO-PLAY MEDIA CAROUSEL MANAGER */}
+            <SuperAdminHowToPlayCardsEditor config={config} notify={notify} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

@@ -71,12 +71,14 @@ function createMockSceneContext(): DeadLastArenaSceneContext {
     playerId: 'p1',
     seatIndex: 0,
     root: new THREE.Group(),
+    nameplateSprite: new THREE.Sprite(),
     cardPivot: new THREE.Group(),
     cardBaseZ: 0.4,
     cardTargetZ: 0.7,
     cardTargetFlipZ: 0,
     cardFlipDelay: 0.15,
     impactBeatDelay: 0.65,
+    isAlive: false,
     isTopTarget: true,
     isEliminatedThisTurn: true,
     isAmbushSurvivor: false,
@@ -86,7 +88,7 @@ function createMockSceneContext(): DeadLastArenaSceneContext {
     cardOriginWorld: new THREE.Vector3(2.0, 0.11, -1.2),
     plinthTargetWorld: new THREE.Vector3(2.5, 0.16, -1.5),
     crosshairGroup: new THREE.Group(),
-    statusRingMat: new THREE.MeshStandardMaterial(),
+    statusRingMat: new THREE.MeshStandardMaterial({ emissiveIntensity: 1.2 }),
     disposeSeat: () => {},
   };
   seatA.cardPivot.rotation.z = Math.PI;
@@ -96,12 +98,14 @@ function createMockSceneContext(): DeadLastArenaSceneContext {
     playerId: 'p2',
     seatIndex: 1,
     root: new THREE.Group(),
+    nameplateSprite: new THREE.Sprite(),
     cardPivot: new THREE.Group(),
     cardBaseZ: 0.4,
     cardTargetZ: 0.4,
     cardTargetFlipZ: Math.PI,
     cardFlipDelay: 0.2,
     impactBeatDelay: 0.65,
+    isAlive: true,
     isTopTarget: false,
     isEliminatedThisTurn: false,
     isAmbushSurvivor: false,
@@ -111,7 +115,7 @@ function createMockSceneContext(): DeadLastArenaSceneContext {
     cardOriginWorld: new THREE.Vector3(-2.0, 0.11, 1.2),
     plinthTargetWorld: new THREE.Vector3(-2.5, 0.16, 1.5),
     crosshairGroup: new THREE.Group(),
-    statusRingMat: new THREE.MeshStandardMaterial(),
+    statusRingMat: new THREE.MeshStandardMaterial({ emissiveIntensity: 0.5 }),
     disposeSeat: () => {},
   };
 
@@ -373,5 +377,61 @@ describe('Dead Last 3D Arena Frame Animator & Sync Logic', () => {
       buildSeatsRenderKey({ room: roomA, players }),
       buildSeatsRenderKey({ room: roomScoreChanged, players })
     );
+
+    const playersShowdownLocked = [
+      { ...players[0], dlShowdownChoice: 'share' as const },
+      players[1],
+    ];
+    assert.notEqual(
+      buildSeatsRenderKey({ room: makeRoom({ status: 'dl_showdown', dlAliveIds: ['p1', 'p2'] }), players }),
+      buildSeatsRenderKey({
+        room: makeRoom({ status: 'dl_showdown', dlAliveIds: ['p1', 'p2'] }),
+        players: playersShowdownLocked,
+      })
+    );
+  });
+
+  it('smoothly sinks eliminated seats below table surface and dims their halo glow after impact', () => {
+    const ctx = createMockSceneContext();
+    const camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 75);
+    const currentLookAt = new THREE.Vector3(0, 0.14, 0);
+    const targetLookAt = new THREE.Vector3(0, 0.14, 0);
+    const focusSpotTargetPos = new THREE.Vector3(0, 2.2, 0);
+
+    // After impactBeatDelay + 0.35 (0.65 + 0.35 = 1.0), seatA (eliminated) sinks down & powers off
+    for (let step = 0; step < 12; step += 1) {
+      stepDeadLastArenaFrame({
+        ctx,
+        camera,
+        orbit: createOrbitState(),
+        status: 'dl_vote_reveal',
+        inspectedPlayerId: null,
+        dt: 0.05,
+        totalElapsed: 2.0 + step * 0.05,
+        phaseElapsed: 1.2 + step * 0.05,
+        hasFocalTarget: false,
+        focalWorldTarget: new THREE.Vector3(),
+        currentLookAt,
+        targetLookAt,
+        focusSpotTargetPos,
+      });
+    }
+
+    assert.ok(ctx.activeSeats[0].root.position.y < -0.1, 'Dead seat should sink toward -0.16');
+    assert.ok(
+      ctx.activeSeats[0].statusRingMat.emissiveIntensity < 0.1,
+      'Dead seat status halo should power down'
+    );
+    assert.equal(ctx.activeSeats[1].root.position.y, 0, 'Living seat stays flush at table level');
+
+    const showdownPlaque = resolveVaultPlaqueCopy({
+      room: makeRoom({ status: 'dl_showdown', dlAliveIds: ['p1', 'p2'] }),
+      players: [
+        { ...makePlayers()[0], dlShowdownChoice: 'steal' },
+        makePlayers()[1],
+      ],
+      remainingSeconds: null,
+    });
+    assert.ok(showdownPlaque.subline.includes('1/2'));
   });
 });

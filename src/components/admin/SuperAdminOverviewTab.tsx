@@ -18,6 +18,7 @@ import {
 } from '../../firebase/commercialService';
 import { FirestoreRoom } from '../../firebase/tableService';
 import { AnimatedCounter } from './AnimatedCounter';
+import type { StorefrontSubTabId } from './SuperAdminStorefrontTab';
 
 export type AdminSectionId =
   | 'overview'
@@ -42,6 +43,7 @@ interface SuperAdminOverviewTabProps {
       licenseStatus?: 'all' | 'active' | 'expiring_soon' | 'inactive' | 'expired';
       openBatchLicenseModal?: boolean;
       roomFilter?: 'all' | 'lobby' | 'playing' | 'stale';
+      storefrontSubTab?: StorefrontSubTabId;
     }
   ) => void;
 }
@@ -205,7 +207,9 @@ export const SuperAdminOverviewTab: React.FC<SuperAdminOverviewTabProps> = ({
         {/* KPI 2: Verified Slip Revenue */}
         <button
           type="button"
-          onClick={() => onNavigate('storefront')}
+          onClick={() =>
+            onNavigate('storefront', { storefrontSubTab: 'slips' })
+          }
           className="text-left bg-white rounded-xl border border-slate-200 hover:border-slate-300 p-4 transition-colors cursor-pointer group"
         >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
@@ -462,7 +466,9 @@ export const SuperAdminOverviewTab: React.FC<SuperAdminOverviewTabProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('storefront')}
+                onClick={() =>
+                  onNavigate('storefront', { storefrontSubTab: 'slips' })
+                }
                 className="text-xs font-semibold text-slate-700 hover:text-slate-950 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
                 <span>ประวัติสลิปทั้งหมด</span>

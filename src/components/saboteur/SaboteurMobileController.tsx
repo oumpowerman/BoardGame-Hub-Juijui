@@ -43,8 +43,14 @@ import {
   Mobile3DCameraView,
   SaboteurMobile3DMineBoard,
 } from './three3d/SaboteurMobile3DMineBoard';
+import { isSaboteurPathCardLocked } from '../../utils/saboteurRoleConfig';
 import { SaboteurMobileActionPanel } from './SaboteurMobileActionPanel';
 import { SaboteurMobileModals } from './SaboteurMobileModals';
+import {
+  SaboteurActiveTurnEdgeGlow,
+  SaboteurBlockedStatusBanner,
+  SaboteurRoleSwappedAlertModal,
+} from './SaboteurMobileTurnOverlays';
 
 export interface PrivateRevealInfo {
   kind: 'map' | 'inspect' | 'swap_hats';
@@ -190,6 +196,14 @@ export const SaboteurMobileController: React.FC<
     setRepairToolChoice(null);
   }, [room.sabCurrentPlayerId, room.sabRoundNumber, room.sabTurnIndex]);
 
+  // Safety guard: never keep a path card selected if player becomes blocked
+  useEffect(() => {
+    if (isBlockedFromPath && !discardMode && isSelectedPath) {
+      setSelectedCardId(null);
+      setRotated(false);
+    }
+  }, [isBlockedFromPath, discardMode, isSelectedPath]);
+
   // Reflect 180° rotation toggled from the iPad screen back onto the Mobile preview
   useEffect(() => {
     const draft = room.sabDraftSelection;
@@ -245,6 +259,11 @@ export const SaboteurMobileController: React.FC<
       return;
     }
 
+    const def = getSabCardDef(cardId);
+    if (isSaboteurPathCardLocked(def?.kind, isBlockedFromPath, discardMode)) {
+      return;
+    }
+
     if (selectedCardId === cardId) {
       setSelectedCardId(null);
       setRotated(false);
@@ -254,7 +273,6 @@ export const SaboteurMobileController: React.FC<
     } else {
       setSelectedCardId(cardId);
       setRotated(false);
-      const def = getSabCardDef(cardId);
       const isBoardTargetable =
         def?.kind === 'path' ||
         (def?.kind === 'action' && def.actionType === 'rockfall');
@@ -328,6 +346,9 @@ export const SaboteurMobileController: React.FC<
 
   return (
     <div className="space-y-3 pb-6 min-w-0">
+      {/* Golden Glowing Screen Frame when it's your active turn */}
+      <SaboteurActiveTurnEdgeGlow isMyTurn={isMyTurn} />
+
       {/* Turn & Status Strip */}
       <div
         className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
@@ -492,6 +513,26 @@ export const SaboteurMobileController: React.FC<
           {room.sabLastEvent.summaryTh}
         </div>
       )}
+
+      {/* High-Contrast Blocked / Cursed / Jailed Status Lock Banner */}
+      <SaboteurBlockedStatusBanner
+        isBlockedFromPath={isBlockedFromPath}
+        isJailed={isJailed}
+        brokenTools={brokenTools}
+        isMyTurn={isMyTurn}
+        discardMode={discardMode}
+        onEnterDiscardMode={() => {
+          setSelectedCardId(null);
+          setDiscardMode(true);
+          setDiscardSelectedIds([]);
+          setRepairToolChoice(null);
+          if (myPlayer && isMyTurn) {
+            void syncSaboteurDraftSelection(room.id, myPlayer.id, null).catch(
+              () => undefined
+            );
+          }
+        }}
+      />
 
       {/* Synced iPad Placement Status Strip */}
       {isMyTurn &&
@@ -709,6 +750,12 @@ export const SaboteurMobileController: React.FC<
         onPlaceTile={handlePlaceTile}
         onRockfallCoord={handleRockfallCoord}
         onMapGoalSlot={handleMapGoalSlot}
+      />
+
+      {/* Private Role-Swapped Alert Modal when another player swaps your role */}
+      <SaboteurRoleSwappedAlertModal
+        myPlayer={myPlayer}
+        suppressModal={Boolean(privateReveal)}
       />
     </div>
   );

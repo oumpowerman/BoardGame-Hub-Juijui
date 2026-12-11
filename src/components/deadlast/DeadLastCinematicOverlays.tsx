@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
+  DEAD_LAST_GOLD_BARS_PER_ROUND,
   DEAD_LAST_SHOWDOWN_CARDS,
   getDeadLastColorMeta,
 } from '../../data/deadLastData';
@@ -257,7 +258,7 @@ export const DeadLastCinematicOverlays: React.FC<
                       : `เริ่มรอบที่ ${room.dlRoundNumber || 1}`}
                   </div>
                   <div className="truncate text-xs font-bold text-white tabular-nums">
-                    กองทองกลางโต๊ะ {room.dlCenterPot?.length ?? 4} แท่ง ·
+                    กองทองกลางโต๊ะ {room.dlCenterPot?.length ?? DEAD_LAST_GOLD_BARS_PER_ROUND} แท่ง ·
                     ส่งสายตาแล้วล็อกไพ่!
                   </div>
                 </div>
@@ -410,7 +411,10 @@ export const DeadLastCinematicOverlays: React.FC<
 
             <div className="mt-3 flex items-center justify-center gap-1.5">
               {Array.from({
-                length: Math.min(room.dlCenterPot?.length ?? 4, 8),
+                length: Math.min(
+                  room.dlCenterPot?.length ?? DEAD_LAST_GOLD_BARS_PER_ROUND,
+                  8
+                ),
               }).map((_, idx) => (
                 <motion.span
                   key={`cutscene_bar_${idx}`}
@@ -430,7 +434,7 @@ export const DeadLastCinematicOverlays: React.FC<
             </div>
 
             <h2 className="mt-2.5 text-xl font-black text-white sm:text-3xl tabular-nums">
-              💰 ทองคำกองกลาง {room.dlCenterPot?.length ?? 4} แท่ง
+              💰 ทองคำกองกลาง {room.dlCenterPot?.length ?? DEAD_LAST_GOLD_BARS_PER_ROUND} แท่ง
             </h2>
             <p className="mt-1 text-xs font-bold text-amber-200/90 sm:text-sm">
               ส่งสายตา ขยิบตา และรวมหัวโหวตเป้าหมายบนมือถือ!

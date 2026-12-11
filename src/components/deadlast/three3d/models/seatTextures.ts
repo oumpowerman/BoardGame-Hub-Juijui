@@ -2,8 +2,56 @@ import * as THREE from 'three';
 import { FirestorePlayer } from '../../../../firebase/tableService';
 import { getDeadLastColorMeta } from '../../../../data/deadLastData';
 
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  if (typeof ctx.quadraticCurveTo === 'function') {
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  } else {
+    ctx.fillRect(x, y, w, h);
+  }
+}
+
+function resolveNameFontSize(
+  ctx: CanvasRenderingContext2D,
+  name: string,
+  maxWidth: number
+): number {
+  const baseSizes = [58, 52, 46, 40, 34];
+  if (typeof ctx.measureText !== 'function') {
+    if (name.length <= 8) return 58;
+    if (name.length <= 12) return 48;
+    return 40;
+  }
+  for (const size of baseSizes) {
+    ctx.font = `900 ${size}px "Plus Jakarta Sans", "Noto Sans Thai", sans-serif`;
+    if (ctx.measureText(name).width <= maxWidth) {
+      return size;
+    }
+  }
+  return 34;
+}
+
 /**
- * Creates a razor-sharp CanvasTexture for each player's 3D angled Nameplate
+ * Creates a high-DPI CanvasTexture for each player's camera-facing 3D Billboard Nameplate.
+ * - Living players: deep obsidian backing, crisp faction-color border, oversized legible name, gold score pill.
+ * - Eliminated players: powered-down dark charcoal, muted gray border/emblem, unmistakable OUT stamp badge.
  */
 export function createSeatNameplateTexture(options: {
   playerName: string;
@@ -15,59 +63,126 @@ export function createSeatNameplateTexture(options: {
   statusText: string;
   statusHex: string;
   isAlive: boolean;
+  isGrandChampion?: boolean;
   maxAnisotropy: number;
 }): THREE.CanvasTexture {
-  const w = 512;
-  const h = 216;
+  const w = 768;
+  const h = 320;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
+  const isPoweredDown = !options.isAlive && !options.isGrandChampion;
+
   if (ctx) {
-    ctx.fillStyle = options.isAlive ? '#12101b' : '#0b0a10';
-    ctx.fillRect(0, 0, w, h);
+    if (typeof ctx.clearRect === 'function') {
+      ctx.clearRect(0, 0, w, h);
+    }
 
-    ctx.strokeStyle = options.isAlive ? options.colorHex : '#3f3f46';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
+    // 1. Outer Dark Card Shell + Thick Faction Border
+    drawRoundedRectPath(ctx, 10, 10, w - 20, h - 20, 32);
+    ctx.fillStyle = isPoweredDown
+      ? 'rgba(15, 15, 20, 0.94)'
+      : 'rgba(11, 9, 20, 0.97)';
+    ctx.fill();
 
-    // Left Color Badge Square
-    ctx.fillStyle = options.colorHex;
-    ctx.fillRect(24, 26, 86, 86);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 50px "Plus Jakarta Sans", sans-serif';
+    ctx.strokeStyle = options.isGrandChampion
+      ? '#fbbf24'
+      : isPoweredDown
+      ? '#3f3f46'
+      : options.colorHex;
+    ctx.lineWidth = isPoweredDown ? 10 : 14;
+    ctx.stroke();
+
+    // Subtle top accent bar for living players
+    if (!isPoweredDown) {
+      ctx.fillStyle = options.isGrandChampion ? '#fbbf24' : options.colorHex;
+      ctx.fillRect(42, 16, w - 84, 7);
+    }
+
+    // 2. Left Faction Symbol Emblem Box
+    drawRoundedRectPath(ctx, 32, 40, 114, 114, 22);
+    ctx.fillStyle = isPoweredDown ? '#27272a' : options.colorHex;
+    ctx.fill();
+    if (isPoweredDown) {
+      ctx.strokeStyle = '#3f3f46';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = isPoweredDown ? '#71717a' : '#ffffff';
+    ctx.font = '900 66px "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(options.colorSymbol, 67, 69);
+    ctx.fillText(options.colorSymbol, 89, 98);
 
-    // Player Name
+    // 3. Top-Right Badge: OUT Stamp (when eliminated) OR Gold Score Pill (when alive)
+    if (isPoweredDown) {
+      drawRoundedRectPath(ctx, w - 168, 38, 134, 62, 16);
+      ctx.fillStyle = '#3b101b';
+      ctx.fill();
+      ctx.strokeStyle = '#e11d48';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fda4af';
+      ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('OUT', w - 101, 70);
+    } else {
+      drawRoundedRectPath(ctx, w - 190, 38, 156, 56, 16);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 32px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`★ ${options.score}/${options.targetScore}`, w - 112, 67);
+    }
+
+    // 4. Large High-Contrast Player Name (Auto-fitted to prevent harsh clipping)
+    const displayName = options.playerName.trim().slice(0, 16) || 'ผู้เล่น';
+    const nameMaxW = isPoweredDown ? w - 352 : w - 374;
+    const nameFontSize = resolveNameFontSize(ctx, displayName, nameMaxW);
     ctx.textAlign = 'left';
-    ctx.fillStyle = options.isAlive ? '#ffffff' : '#a1a1aa';
-    ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(options.playerName.slice(0, 13), 126, 52);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = isPoweredDown ? '#a1a1aa' : '#ffffff';
+    ctx.font = `900 ${nameFontSize}px "Plus Jakarta Sans", "Noto Sans Thai", sans-serif`;
+    ctx.fillText(displayName, 166, 76);
 
-    // Color Name + Gold Score on Right
-    ctx.fillStyle = '#fcd34d';
-    ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(
-      `${options.colorNameTh} · 💰 ${options.score}/${options.targetScore}★`,
-      126,
-      94
-    );
+    // 5. Subtitle: Faction Color Name (+ muted score when eliminated)
+    ctx.fillStyle = isPoweredDown ? '#71717a' : '#e4e4e7';
+    ctx.font = '800 28px "Plus Jakarta Sans", "Noto Sans Thai", sans-serif';
+    const subtitleText = isPoweredDown
+      ? `${options.colorNameTh} · ★ ${options.score}/${options.targetScore}`
+      : options.colorNameTh;
+    ctx.fillText(subtitleText, 166, 132);
 
-    // Bottom Status Bar
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    ctx.fillRect(20, 128, w - 40, 64);
+    // 6. Bottom Status Strip
+    drawRoundedRectPath(ctx, 32, 182, w - 64, 98, 20);
+    ctx.fillStyle = isPoweredDown
+      ? 'rgba(39, 39, 42, 0.72)'
+      : 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
 
-    ctx.fillStyle = options.statusHex;
-    ctx.font = '900 28px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = isPoweredDown ? '#d4d4d8' : options.statusHex;
+    ctx.font = '900 36px "Plus Jakarta Sans", "Noto Sans Thai", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(options.statusText.slice(0, 28), w * 0.5, 160);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(options.statusText.slice(0, 30), w * 0.5, 232);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.anisotropy = options.maxAnisotropy;
   tex.needsUpdate = true;
   return tex;

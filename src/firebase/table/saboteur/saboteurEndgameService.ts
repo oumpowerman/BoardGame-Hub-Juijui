@@ -150,6 +150,7 @@ export async function resetSaboteurToLobby(
         sabLastRoundGold: 0,
         sabPeekedGoals: {},
         sabInspectedRoles: {},
+        sabRoleSwapNotice: null,
       });
     }
     batch.update(doc(db, 'rooms', roomId), {

@@ -12,6 +12,7 @@ import {
 } from '../../firebase/tableService';
 import { tableAudio } from '../../utils/tableAudio';
 import { DeadLastShowdownChoice } from '../../data/deadLastData';
+import { pickPendingBotAmbusher } from '../../utils/deadLastEngine';
 import {
   EventAudioInstruction,
   PhaseAudioInstruction,
@@ -314,22 +315,32 @@ export function useDeadLastGameMaster({
         }
       }
 
-      // Staggered Auto-Reveal when timer hits 0 (iPad primary at 0ms, Host failover at 850ms if iPad connected)
-      if (
-        secs <= 0 &&
-        (isHost || isIpadBoardView) &&
-        autoRevealedDeadlineRef.current !== deadline
-      ) {
+      // Staggered Auto-Reveal when timer hits 0:
+      // iPad primary (0ms) -> Host failover (850ms if iPad connected) -> Guest failover (2400ms)
+      // Automatically resets latch on transient failure so the table can never freeze at 0:00.
+      if (secs <= 0 && autoRevealedDeadlineRef.current !== deadline) {
         autoRevealedDeadlineRef.current = deadline;
-        const shouldDeferToIpad = !isIpadBoardView && isIpadConnected;
-        if (shouldDeferToIpad) {
-          revealFailoverTimer = window.setTimeout(() => {
-            if (roomRef.current?.status === 'dl_collusion') {
-              void revealDeadLastVotes(roomId);
+        const delayMs = isIpadBoardView
+          ? 0
+          : isHost
+          ? isIpadConnected
+            ? 850
+            : 0
+          : 2400;
+
+        const attemptReveal = () => {
+          if (roomRef.current?.status !== 'dl_collusion') return;
+          void revealDeadLastVotes(roomId).catch(() => {
+            if (autoRevealedDeadlineRef.current === deadline) {
+              autoRevealedDeadlineRef.current = '';
             }
-          }, 850);
+          });
+        };
+
+        if (delayMs > 0) {
+          revealFailoverTimer = window.setTimeout(attemptReveal, delayMs);
         } else {
-          void revealDeadLastVotes(roomId);
+          attemptReveal();
         }
       }
     };
@@ -386,7 +397,11 @@ export function useDeadLastGameMaster({
         return;
       }
       autoRevealedAllLockedKeyRef.current = turnKey;
-      void revealDeadLastVotes(roomId);
+      void revealDeadLastVotes(roomId).catch(() => {
+        if (autoRevealedAllLockedKeyRef.current === turnKey) {
+          autoRevealedAllLockedKeyRef.current = '';
+        }
+      });
     }, delayMs);
 
     return () => window.clearTimeout(timer);
@@ -424,16 +439,15 @@ export function useDeadLastGameMaster({
       activeRoom.status === 'dl_ambush_revenge' &&
       (activeRoom.dlPendingAmbushers?.length || 0) > 0
     ) {
-      const entry = activeRoom.dlPendingAmbushers![0];
-      const botAmbusher = players.find((p) => p.id === entry.ambusherId);
-      if (
-        botAmbusher &&
-        entry.voterIds.length > 0 &&
-        isAutoControlledSeat(botAmbusher, currentUid)
-      ) {
-        return `revenge|${activeRoom.id}|r${round}|t${turn}|${botAmbusher.id}`;
-      }
-      return '';
+      const match = pickPendingBotAmbusher(
+        activeRoom.dlPendingAmbushers || [],
+        activeRoom.dlAliveIds || [],
+        players,
+        (p) => isAutoControlledSeat(p, currentUid)
+      );
+      return match
+        ? `revenge|${activeRoom.id}|r${round}|t${turn}|${match.ambusher.id}`
+        : '';
     }
 
     if (activeRoom.status === 'dl_showdown') {

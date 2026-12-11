@@ -36,7 +36,10 @@ import { SuperAdminPackagesTab } from './SuperAdminPackagesTab';
 import { SuperAdminActiveRoomsTab } from './SuperAdminActiveRoomsTab';
 import { SuperAdminUsersTab } from './SuperAdminUsersTab';
 import { SuperAdminLicensesTab } from './SuperAdminLicensesTab';
-import { SuperAdminStorefrontTab } from './SuperAdminStorefrontTab';
+import {
+  StorefrontSubTabId,
+  SuperAdminStorefrontTab,
+} from './SuperAdminStorefrontTab';
 import { SuperAdminSystemAndAuditTab } from './SuperAdminSystemAndAuditTab';
 
 interface SuperAdminDashboardScreenProps {
@@ -119,6 +122,10 @@ export const SuperAdminDashboardScreen: React.FC<
   const [roomInitialFilter, setRoomInitialFilter] = useState<
     'all' | 'lobby' | 'playing' | 'stale'
   >('all');
+  const [storefrontInitialSubTab, setStorefrontInitialSubTab] =
+    useState<StorefrontSubTabId>('storefront');
+  const [storefrontSubTabTrigger, setStorefrontSubTabTrigger] =
+    useState<number>(0);
 
   const [usersRefreshTick, setUsersRefreshTick] = useState<number>(0);
   const [bannerMsg, setBannerMsg] = useState<{
@@ -247,6 +254,7 @@ export const SuperAdminDashboardScreen: React.FC<
         licenseStatus?: 'all' | 'active' | 'expiring_soon' | 'inactive' | 'expired';
         openBatchLicenseModal?: boolean;
         roomFilter?: 'all' | 'lobby' | 'playing' | 'stale';
+        storefrontSubTab?: StorefrontSubTabId;
       }
     ) => {
       if (opts?.userFilter) setUsersInitialFilter(opts.userFilter);
@@ -255,6 +263,13 @@ export const SuperAdminDashboardScreen: React.FC<
         setBatchModalTrigger((n) => n + 1);
       }
       if (opts?.roomFilter) setRoomInitialFilter(opts.roomFilter);
+      if (opts?.storefrontSubTab) {
+        setStorefrontInitialSubTab(opts.storefrontSubTab);
+        setStorefrontSubTabTrigger((n) => n + 1);
+      } else if (section === 'storefront') {
+        setStorefrontInitialSubTab('storefront');
+        setStorefrontSubTabTrigger((n) => n + 1);
+      }
       setActiveTab(section);
       setMobileNavOpen(false);
     },
@@ -677,6 +692,8 @@ export const SuperAdminDashboardScreen: React.FC<
                 key="tab-storefront"
                 config={config}
                 notify={notify}
+                initialSubTab={storefrontInitialSubTab}
+                subTabTrigger={storefrontSubTabTrigger}
               />
             )}
 

@@ -20,7 +20,10 @@ import {
   getDeadLastColorMeta,
   getDeadLastTargetScore,
 } from '../../data/deadLastData';
-import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
+import {
+  countDeadLastPhaseLocks,
+  getEliminationReasonLabelTh,
+} from '../../utils/deadLastEngine';
 import {
   DeadLastShowdownFanDeck,
   DeadLastVoteFanDeck,
@@ -90,9 +93,10 @@ export const DeadLastMobileController: React.FC<
   const myScore = myPlayer ? scores[myPlayer.id] ?? 0 : 0;
   const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
   const livingPlayers = players.filter((p) => aliveSet.has(p.id));
-  const lockedVoteCount = livingPlayers.filter((p) =>
-    Boolean(p.dlVoteTargetId)
-  ).length;
+  const lockedVoteCount = countDeadLastPhaseLocks(room.status, livingPlayers);
+  const pendingAmbusherNames = (room.dlPendingAmbushers || [])
+    .map((a) => players.find((p) => p.id === a.ambusherId)?.name)
+    .filter((name): name is string => Boolean(name));
 
   const myAmbushPending = (room.dlPendingAmbushers || []).find(
     (a) => a.ambusherId === myPlayer?.id
@@ -232,7 +236,9 @@ export const DeadLastMobileController: React.FC<
                 คุณตกรอบนี้แล้ว · รอชมผลบนจอกลาง iPad
               </h3>
               <p className="text-xs text-zinc-400">
-                หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี!
+                {isTiebreakerRound
+                  ? 'รอบนี้เป็นศึกไทเบรกเกอร์ตัดสินแชมป์เฉพาะกลุ่มผู้นำ (ไม่มีการแจกทองปลอบใจ)'
+                  : 'หากไม่มีใครรอดหรือเกิด Double Steal คุณจะได้รับทองปลอบใจ 1 แท่งฟรี!'}
               </p>
             </div>
           ) : (
@@ -370,7 +376,9 @@ export const DeadLastMobileController: React.FC<
             </>
           ) : (
             <div className="text-sm font-bold text-rose-100">
-              รอผู้ซุ่มโจมตีเลือกเหยื่อสวนกลับบนจอกลาง...
+              {pendingAmbusherNames.length > 0
+                ? `รอ ${pendingAmbusherNames.join(' และ ')} เลือกเหยื่อสวนกลับบนมือถือ...`
+                : 'รอผู้ซุ่มโจมตีเลือกเหยื่อสวนกลับบนมือถือ...'}
             </div>
           )}
           </motion.div>
@@ -379,9 +387,9 @@ export const DeadLastMobileController: React.FC<
         {/* ========================================================= */}
         {/* PHASE 3: VOTE REVEAL SUMMARY                              */}
         {/* ========================================================= */}
-        {room.status === 'dl_vote_reveal' && lastVote && (
+        {room.status === 'dl_vote_reveal' && (
           <motion.div
-            key={`dl_mobile_reveal_${room.dlRoundNumber}_${lastVote.turnNumber}`}
+            key={`dl_mobile_reveal_${room.dlRoundNumber}_${lastVote?.turnNumber ?? room.dlVoteTurnNumber ?? 1}`}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
@@ -390,14 +398,14 @@ export const DeadLastMobileController: React.FC<
           >
           <div className="space-y-3 rounded-3xl border border-amber-500/45 bg-[#16131c] p-4">
             <div className="text-xs font-black text-amber-400">
-              ผลเปิดไพ่โหวต เทิร์นที่ {lastVote.turnNumber}
+              ผลเปิดไพ่โหวต เทิร์นที่ {lastVote?.turnNumber ?? room.dlVoteTurnNumber ?? 1}
             </div>
             <p className="text-sm font-black text-white">
-              {lastVote.summaryTh}
+              {lastVote?.summaryTh || room.dlLastEvent?.summaryTh || 'กำลังสรุปผลการเปิดไพ่โหวต...'}
             </p>
 
             {/* Show detailed vote list only when not in Card-Only Mode */}
-            {!isCardOnlyMode && (
+            {!isCardOnlyMode && lastVote && (
               <div className="space-y-1.5 pt-1">
                 {Object.entries(lastVote.votes).map(([voterId, voteVal]) => {
                   const voter = players.find((p) => p.id === voterId);
@@ -485,7 +493,9 @@ export const DeadLastMobileController: React.FC<
                 ศึกวัดใจ Final Showdown กำลังปะทะบนจอ iPad!
               </h3>
               <p className="text-xs text-zinc-400">
-                หากทั้งคู่เลือกหักหลังขโมยชนกัน (Double Steal) คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!
+                {isTiebreakerRound
+                  ? 'รอบนี้เป็นศึกไทเบรกเกอร์ตัดสินแชมป์เฉพาะ 2 ผู้นำ (ไม่มีทองปลอบใจ)'
+                  : 'หากทั้งคู่เลือกหักหลังขโมยชนกัน (Double Steal) คุณจะได้ทองปลอบใจ 1 แท่งฟรีทันที!'}
               </p>
             </div>
           ) : (

@@ -1,14 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  CheckCircle2,
   Clock,
-  Crosshair,
   Crown,
-  Lock,
-  ShieldAlert,
-  Skull,
-  Sparkles,
   Swords,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
@@ -17,8 +11,8 @@ import {
   getDeadLastColorMeta,
   getDeadLastTargetScore,
 } from '../../data/deadLastData';
-import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
 import { computeDeadLastArenaLayout } from './deadLastArenaLayout';
+import { DeadLast2DSeatCard } from './DeadLast2DSeatCard';
 
 interface DeadLastCircularHeistArenaProps {
   room: FirestoreRoom;
@@ -517,264 +511,43 @@ export const DeadLastCircularHeistArena: React.FC<
         </motion.div>
       </div>
 
-      {/* 3. Circular Player Seats (Static positioning wrapper + inner motion layer for zero CSS/Motion conflict) */}
+      {/* 3. Circular Player Seats (Modular High-Contrast Nameplates + Powered-Down OUT State) */}
       {seats.map((seat) => {
         const p = seat.player;
-        const col = getDeadLastColorMeta(p.dlColorId);
         const isAlive = aliveSet.has(p.id);
-        const isLocked = Boolean(p.dlVoteTargetId);
         const revealedVote = lastVote?.votes?.[p.id];
         const voteTargetPlayer =
           revealedVote && revealedVote !== 'AMBUSH'
             ? players.find((x) => x.id === revealedVote)
             : undefined;
-        const voteTargetColor = voteTargetPlayer
-          ? getDeadLastColorMeta(voteTargetPlayer.dlColorId)
-          : undefined;
-        const tallyCount = lastVote?.tally?.[p.id] ?? 0;
-        const isTarget = lastVote?.targetIds?.includes(p.id) ?? false;
-        const elimReason = elimMap.get(p.id);
         const isPendingAmbusher = (room.dlPendingAmbushers || []).some(
           (a) => a.ambusherId === p.id
         );
-        const score = scores[p.id] ?? 0;
-        const cardFlipDelay = Math.min(seat.index * 0.055, 0.36);
 
         return (
-          <div
+          <DeadLast2DSeatCard
             key={p.id}
-            style={{
-              left: `${seat.xPct}%`,
-              top: `${seat.yPct}%`,
-              width: `${arenaLayout.seatWidthPx}px`,
-            }}
-            className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-          >
-            <motion.div
-              key={`${p.id}_${isRevealingVotes && isTarget ? revealKey : 'idle'}`}
-              initial={{ scale: 0.84, opacity: 0 }}
-              animate={{
-                scale: isTarget && isRevealingVotes ? 1.06 : 1,
-                opacity: !isAlive && !elimReason ? 0.52 : 1,
-                x:
-                  isTarget && isRevealingVotes
-                    ? [0, -5, 5, -3, 3, 0]
-                    : 0,
-              }}
-              transition={{
-                scale: {
-                  delay: isTarget && isRevealingVotes ? impactBeatDelay : 0,
-                  type: 'spring',
-                  stiffness: 280,
-                  damping: 20,
-                },
-                opacity: { duration: 0.22 },
-                x: {
-                  delay: impactBeatDelay,
-                  duration: 0.38,
-                  ease: 'easeOut',
-                },
-              }}
-              className="relative w-full"
-            >
-              {/* Beat 3: Circular Crosshair Pulse Ring on Highest-Voted Target */}
-              {isRevealingVotes && isTarget && (
-                <motion.div
-                  initial={{ scale: 0.9, opacity: 0 }}
-                  animate={{ scale: [0.92, 1.26], opacity: [0.9, 0] }}
-                  transition={{
-                    delay: impactBeatDelay,
-                    duration: 1.3,
-                    repeat: Infinity,
-                    ease: 'easeOut',
-                  }}
-                  className="pointer-events-none absolute -inset-2 rounded-3xl border-2 border-rose-500"
-                />
-              )}
-
-              <div
-                className={`relative rounded-2xl border-2 shadow-2xl backdrop-blur-md ${
-                  isCompact ? 'p-1.5 sm:p-2' : 'p-2 sm:p-2.5'
-                } ${
-                  isPendingAmbusher
-                    ? 'border-rose-400 bg-rose-950/90 ring-2 ring-rose-400/60'
-                    : isRevealingVotes && isTarget
-                    ? 'border-rose-500 bg-rose-950/85'
-                    : elimReason
-                    ? 'border-rose-700/80 bg-zinc-950/90'
-                    : isLocked && room.status === 'dl_collusion'
-                    ? 'border-amber-400 bg-zinc-900/95 ring-1 ring-amber-400/40'
-                    : 'border-zinc-700/80 bg-zinc-900/90'
-                }`}
-              >
-                {/* Beat 3: Vote Tally Badge on Revealed Target */}
-                {isRevealingVotes && tallyCount > 0 && (
-                  <motion.span
-                    key={`tally_${revealKey}_${p.id}`}
-                    initial={{ scale: 0, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{
-                      delay: impactBeatDelay,
-                      type: 'spring',
-                      stiffness: 340,
-                      damping: 18,
-                    }}
-                    className="absolute -top-2.5 -right-2 rounded-full border border-rose-200 bg-rose-600 px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-black text-white shadow-lg tabular-nums whitespace-nowrap"
-                  >
-                    🎯 {tallyCount} โหวต
-                  </motion.span>
-                )}
-
-                {/* Top Row: Color Emblem + Name + Gold Score */}
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className={`flex shrink-0 items-center justify-center rounded-lg border border-white/20 font-black shadow ${
-                        isCompact ? 'h-6 w-6 text-xs' : 'h-7 w-7 text-sm'
-                      } ${col.bgClass} ${col.badgeTextClass}`}
-                    >
-                      {col.symbol}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-[11px] sm:text-xs font-black text-white leading-tight">
-                        {p.name}
-                      </div>
-                      {!isCompact && (
-                        <div className="truncate text-[10px] font-bold text-zinc-400 leading-tight">
-                          {col.nameTh}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <span className="shrink-0 rounded-md bg-amber-500/20 px-1 sm:px-1.5 py-0.5 font-mono text-[10px] sm:text-[11px] font-black text-amber-300 tabular-nums">
-                    ★{score}
-                    {!isCompact && `/${targetScore}`}
-                  </span>
-                </div>
-
-                {/* Bottom Row: True 2-Sided 3D Flipping Vote Card / Staggered Reveal */}
-                <div className="mt-1.5" style={{ perspective: '800px' }}>
-                  {room.status === 'dl_collusion' ? (
-                    isAlive ? (
-                      <motion.div
-                        animate={{ rotateY: isLocked ? 0 : 180 }}
-                        transition={{
-                          type: 'spring',
-                          stiffness: 260,
-                          damping: 20,
-                        }}
-                        style={{ transformStyle: 'preserve-3d' }}
-                        className="relative h-6 sm:h-7 w-full"
-                      >
-                        {/* Front Face (0deg): Locked Vote Card */}
-                        <div
-                          style={{
-                            backfaceVisibility: 'hidden',
-                            WebkitBackfaceVisibility: 'hidden',
-                          }}
-                          className="absolute inset-0 flex items-center justify-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-black text-amber-200"
-                        >
-                          <Lock className="h-3 w-3 shrink-0 text-emerald-400" />
-                          <span className="truncate">ล็อกไพ่แล้ว</span>
-                        </div>
-
-                        {/* Back Face (180deg): Aiming Target */}
-                        <div
-                          style={{
-                            backfaceVisibility: 'hidden',
-                            WebkitBackfaceVisibility: 'hidden',
-                            transform: 'rotateY(180deg)',
-                          }}
-                          className="absolute inset-0 flex items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-black text-zinc-300"
-                        >
-                          <Crosshair className="h-3 w-3 shrink-0 text-amber-400/80" />
-                          <span className="truncate">เล็งเป้า...</span>
-                        </div>
-                      </motion.div>
-                    ) : (
-                      <div className="flex h-6 sm:h-7 items-center justify-center gap-1 rounded-xl bg-zinc-950/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-zinc-500">
-                        <Skull className="h-3 w-3 shrink-0" />
-                        <span className="truncate">ตกรอบแล้ว</span>
-                      </div>
-                    )
-                  ) : isRevealingVotes ? (
-                    /* Beat 1: Clockwise Staggered 3D Vote Card Flip */
-                    <motion.div
-                      key={`flip_${revealKey}_${p.id}`}
-                      initial={{ rotateY: 90, scale: 0.88, opacity: 0 }}
-                      animate={{ rotateY: 0, scale: 1, opacity: 1 }}
-                      transition={{
-                        delay: cardFlipDelay,
-                        type: 'spring',
-                        stiffness: 270,
-                        damping: 19,
-                      }}
-                      className="space-y-1"
-                    >
-                      {revealedVote === 'AMBUSH' ? (
-                        <div className="flex items-center justify-center gap-1 rounded-xl border border-rose-400 bg-rose-600/30 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-black text-rose-200">
-                          <ShieldAlert className="h-3 w-3 shrink-0 text-rose-300" />
-                          <span className="truncate">AMBUSH!</span>
-                        </div>
-                      ) : voteTargetPlayer && voteTargetColor ? (
-                        <div className="flex items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950/90 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-black text-white">
-                          <span className="shrink-0 text-zinc-400">ยิง</span>
-                          <span
-                            className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[9px] font-black ${voteTargetColor.bgClass} ${voteTargetColor.badgeTextClass}`}
-                          >
-                            {voteTargetColor.symbol}
-                          </span>
-                          <span className="truncate">
-                            {voteTargetPlayer.name}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="rounded-xl bg-zinc-950/70 px-1.5 py-0.5 text-center text-[10px] font-bold text-zinc-500">
-                          {isAlive ? 'ไม่ได้โหวต' : 'ตกรอบก่อน'}
-                        </div>
-                      )}
-
-                      {elimReason && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ delay: impactBeatDelay, duration: 0.22 }}
-                          className="truncate text-center text-[9px] sm:text-[10px] font-black text-rose-300"
-                        >
-                          💥 {getEliminationReasonLabelTh(elimReason)}
-                        </motion.div>
-                      )}
-                      {isPendingAmbusher && (
-                        <motion.div
-                          initial={{ opacity: 0, scale: 0.85 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ delay: impactBeatDelay, duration: 0.22 }}
-                          className="truncate text-center text-[9px] sm:text-[10px] font-black text-amber-300"
-                        >
-                          ⚡ รอด! เลือกเชือด
-                        </motion.div>
-                      )}
-                    </motion.div>
-                  ) : (
-                    <div className="flex h-6 sm:h-7 items-center justify-center gap-1 rounded-xl bg-zinc-950/70 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-amber-200">
-                      {isAlive ? (
-                        <>
-                          <Sparkles className="h-3 w-3 shrink-0 text-amber-400" />
-                          <span className="truncate">รอดชีวิต</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="h-3 w-3 shrink-0 text-zinc-500" />
-                          <span className="truncate">รอรอบใหม่</span>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </div>
+            roomStatus={room.status}
+            player={p}
+            seatIndex={seat.index}
+            xPct={seat.xPct}
+            yPct={seat.yPct}
+            seatWidthPx={arenaLayout.seatWidthPx}
+            isCompact={isCompact}
+            isAlive={isAlive}
+            isLocked={Boolean(p.dlVoteTargetId)}
+            isRevealingVotes={isRevealingVotes}
+            revealKey={revealKey}
+            impactBeatDelay={impactBeatDelay}
+            revealedVote={revealedVote}
+            voteTargetPlayer={voteTargetPlayer}
+            tallyCount={lastVote?.tally?.[p.id] ?? 0}
+            isTarget={lastVote?.targetIds?.includes(p.id) ?? false}
+            elimReason={elimMap.get(p.id)}
+            isPendingAmbusher={isPendingAmbusher}
+            score={scores[p.id] ?? 0}
+            targetScore={targetScore}
+          />
         );
       })}
     </div>

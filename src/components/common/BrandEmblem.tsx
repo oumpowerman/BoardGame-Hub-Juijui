@@ -11,7 +11,7 @@ interface BrandEmblemProps {
 }
 
 export const BrandEmblem: React.FC<BrandEmblemProps> = ({
-  className = 'w-8 h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40',
+  className = 'w-8 h-8 rounded-xl',
   iconClassName = 'w-4 h-4',
   variant = '64',
   dataBrandGlyph = false,
@@ -27,7 +27,11 @@ export const BrandEmblem: React.FC<BrandEmblemProps> = ({
   return (
     <span
       data-brand-glyph={dataBrandGlyph ? 'true' : undefined}
-      className={`${className} overflow-hidden flex items-center justify-center shrink-0`}
+      className={`${className} overflow-hidden flex items-center justify-center shrink-0 ${
+        showCustomImage
+          ? 'bg-transparent shadow-[0_4px_16px_rgba(245,158,11,0.18)]'
+          : 'bg-[#1C1917] text-[#E8CFA0] shadow-sm'
+      }`}
     >
       {showCustomImage && customUrl ? (
         <img

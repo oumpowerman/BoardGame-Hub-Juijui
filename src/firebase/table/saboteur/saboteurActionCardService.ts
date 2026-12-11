@@ -14,6 +14,11 @@ import {
   coordKey,
 } from '../../../utils/saboteurEngine';
 import {
+  computeSaboteurRolePoolBreakdown,
+  pickDistinctSwapRole,
+  resolveSabRoleConfig,
+} from '../../../utils/saboteurRoleConfig';
+import {
   SabActionPayload,
   SabPrivateActionResult,
   buildRoundEndUpdates,
@@ -31,6 +36,9 @@ interface ActionExecutionContext {
   deck: string[];
   board: SabBoardMap;
   unusedRoles: SabRoleId[];
+  activeRoles: SabRoleId[];
+  eventId: string;
+  nowIso: string;
   actorUpdates: Record<string, unknown>;
   targetUpdates: Record<string, unknown>;
   handsById: Record<string, string[]>;
@@ -190,6 +198,9 @@ function applyRoleOrHandSwapAction(
     actorHand,
     deck,
     unusedRoles,
+    activeRoles,
+    eventId,
+    nowIso,
     actorUpdates,
     targetUpdates,
     handsById,
@@ -222,20 +233,35 @@ function applyRoleOrHandSwapAction(
       throw new Error('ไม่มีการ์ดบทบาทสำรองเหลือในกองแล้ว');
     }
     const oldRole = (target.role as SabRoleId) || 'sab_digger_blue';
-    const newRole = unusedRoles.shift() as SabRoleId;
-    unusedRoles.push(oldRole);
+    const { newRole, nextUnusedRoles } = pickDistinctSwapRole(
+      oldRole,
+      unusedRoles,
+      activeRoles
+    );
+    unusedRoles.splice(0, unusedRoles.length, ...nextUnusedRoles);
+
+    const swapNotice = {
+      eventId,
+      byPlayerId: actor.id,
+      byPlayerName: actor.name,
+      previousRole: oldRole,
+      newRole,
+      timestamp: nowIso,
+    };
 
     let privateResult: SabPrivateActionResult | undefined;
     if (target.id === actor.id) {
       actorUpdates.role = newRole;
+      actorUpdates.sabRoleSwapNotice = swapNotice;
       privateResult = {
         kind: 'swap_hats',
         title: 'คุณเปลี่ยนบทบาทใหม่แล้ว!',
-        detail: 'ดูบทบาทใหม่ของคุณและปรับแผนการขุดทันที',
+        detail: 'บทบาทของคุณถูกสุ่มสลับใหม่แล้ว ปรับแผนการขุดทันที',
         roleId: newRole,
       };
     } else {
       targetUpdates.role = newRole;
+      targetUpdates.sabRoleSwapNotice = swapNotice;
     }
 
     return {
@@ -390,6 +416,13 @@ export async function playSaboteurActionCard(
       handsById[p.id] = p.sabHand || [];
     }
 
+    const activeRoles = computeSaboteurRolePoolBreakdown(
+      players.length,
+      resolveSabRoleConfig(room)
+    ).activeRoles;
+    const nowIso = new Date().toISOString();
+    const actionEventId = `evt_act_${Date.now()}`;
+
     const actionOutcome = dispatchActionCardEffect({
       def,
       actor,
@@ -399,6 +432,9 @@ export async function playSaboteurActionCard(
       deck,
       board,
       unusedRoles,
+      activeRoles,
+      eventId: actionEventId,
+      nowIso,
       actorUpdates,
       targetUpdates,
       handsById,
@@ -433,8 +469,6 @@ export async function playSaboteurActionCard(
       handsById,
       deck.length
     );
-
-    const nowIso = new Date().toISOString();
 
     if (nextOutcome.roundEnded) {
       const updatedPlayers = players.map((p) => {
@@ -475,6 +509,7 @@ export async function playSaboteurActionCard(
           type: 'round_end',
           actorId: actor.id,
           actorName: actor.name,
+          ...(target ? { targetId: target.id, targetName: target.name } : {}),
           summaryTh: `${actionOutcome.summaryTh} — ไพ่หมดกอง! ${endData.scoreOut.winnerSummaryTh}`,
           timestamp: nowIso,
         },
@@ -490,11 +525,11 @@ export async function playSaboteurActionCard(
         sabTurnIndex: nextOutcome.nextTurnIndex,
         sabCurrentPlayerId: nextOutcome.nextPlayerId,
         sabLastEvent: {
-          id: `evt_act_${Date.now()}`,
+          id: actionEventId,
           type: actionOutcome.eventType,
           actorId: actor.id,
           actorName: actor.name,
-          ...(target ? { targetName: target.name } : {}),
+          ...(target ? { targetId: target.id, targetName: target.name } : {}),
           ...(actionOutcome.highlightCoord
             ? { highlightCoord: actionOutcome.highlightCoord }
             : {}),

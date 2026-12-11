@@ -161,7 +161,28 @@ function animateSeatsBeatSequence(
 
     const targetX = seat.basePos.x + seat.recoilDir.x * recoilOffset;
     const targetZ = seat.basePos.z + seat.recoilDir.y * recoilOffset;
-    const targetY = isInspected || seat.isGrandChampion ? 0.12 : 0;
+    const isSunkenDead =
+      !seat.isAlive &&
+      !seat.isGrandChampion &&
+      (!seat.isEliminatedThisTurn || phaseElapsed >= seat.impactBeatDelay + 0.35);
+
+    const targetY = isInspected
+      ? isSunkenDead
+        ? -0.02
+        : 0.12
+      : seat.isGrandChampion
+      ? 0.14
+      : isSunkenDead
+      ? -0.16
+      : 0;
+
+    if (isSunkenDead && !isInspected) {
+      seat.statusRingMat.emissiveIntensity = THREE.MathUtils.lerp(
+        seat.statusRingMat.emissiveIntensity,
+        0,
+        motionAlpha
+      );
+    }
 
     seat.root.position.x = THREE.MathUtils.lerp(
       seat.root.position.x,

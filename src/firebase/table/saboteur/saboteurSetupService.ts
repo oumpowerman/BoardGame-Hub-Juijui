@@ -147,6 +147,7 @@ export async function setupSaboteurRound(
       sabLastRoundGold: 0,
       sabPeekedGoals: {},
       sabInspectedRoles: {},
+      sabRoleSwapNotice: null,
     });
   });
 

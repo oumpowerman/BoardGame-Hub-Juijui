@@ -54,8 +54,12 @@ export function resolveVaultPlaqueCopy({
     subline = 'ผู้ซุ่มโจมตีกำลังเลือกเป้าเชือด';
     accentHex = '#c084fc';
   } else if (room.status === 'dl_showdown') {
+    const showdownLockedCount = players.filter(
+      (p) =>
+        (room.dlAliveIds || []).includes(p.id) && Boolean(p.dlShowdownChoice)
+    ).length;
     headline = '⚔️ FINAL SHOWDOWN';
-    subline = `ชิงทองกองกลาง ${potCount} แท่ง`;
+    subline = `ชิงทอง ${potCount} แท่ง · ล็อกไพ่ ${showdownLockedCount}/2`;
     accentHex = '#fde047';
   } else if (room.status === 'dl_round_end') {
     headline = `🏆 สรุปรอบที่ ${room.dlRoundNumber || 1}`;

@@ -81,6 +81,18 @@ export function resolveDeadLastVotes(
   submittedVotes: Record<string, string>,
   playerNames: Record<string, string>
 ): DeadLastVoteResolution {
+  if (aliveIds.length === 0) {
+    return {
+      votes: {},
+      tally: {},
+      topVoteCount: 0,
+      targetIds: [],
+      successfulAmbushers: [],
+      eliminated: [],
+      survivorsBeforeRevenge: [],
+      summaryTh: 'ไม่มีผู้รอดชีวิตในเทิร์นนี้',
+    };
+  }
   const aliveSet = new Set(aliveIds);
   const votes: Record<string, string> = {};
   const tally: Record<string, number> = {};
@@ -258,11 +270,15 @@ export function resolveDeadLastShowdown(
       payouts[finalistAId] = [pot[0]];
       payouts[finalistBId] = [pot[1]];
       remainingCenterPot = pot.slice(2);
+      summaryTh = `ชิ่งคู่! ${nameA} และ ${nameB} ต่างคว้าทองคนละ 1 แท่งหนี ทองที่เหลืออีก ${remainingCenterPot.length} แท่งค้างไว้รอบหน้า!`;
     } else if (pot.length === 1) {
       payouts[finalistAId] = [pot[0]];
       remainingCenterPot = [];
+      summaryTh = `ชิ่งคู่แต่กองกลางเหลือเพียง 1 แท่ง! ${nameA} คว้าทองแท่งสุดท้ายไป ส่วน ${nameB} มือเปล่า!`;
+    } else {
+      remainingCenterPot = [];
+      summaryTh = `ชิ่งคู่แต่กองกลางไม่มีทองเหลือให้คว้า!`;
     }
-    summaryTh = `ชิ่งคู่! ${nameA} และ ${nameB} ต่างคว้าทองคนละ 1 แท่งหนี ทองที่เหลืออีก ${remainingCenterPot.length} แท่งค้างไว้รอบหน้า!`;
   } else if (choiceA === 'grab') {
     // A grabbed 1, B gets all remaining (whether B chose share or steal)
     payouts[finalistAId] = pot.slice(0, 1);
@@ -312,4 +328,116 @@ export function evaluateDeadLastVictory(
     return { status: 'winner', winnerId: topIds[0], maxScore };
   }
   return { status: 'tiebreaker', tiedIds: topIds, maxScore };
+}
+
+/**
+ * Pure multi-ambusher revenge step: eliminates a valid living voter and prunes any other
+ * pending ambushers whose eligible living voter lists become empty (preventing softlocks).
+ */
+export function resolveDeadLastAmbushRevengeStep(params: {
+  aliveIds: string[];
+  pendingAmbushers: DeadLastAmbusherEntry[];
+  ambusherId: string;
+  victimId: string;
+}): {
+  valid: boolean;
+  nextAliveIds: string[];
+  remainingPending: DeadLastAmbusherEntry[];
+  nextStatus: 'dl_ambush_revenge' | 'dl_vote_reveal';
+} {
+  const { aliveIds, pendingAmbushers, ambusherId, victimId } = params;
+  const myEntry = pendingAmbushers.find((a) => a.ambusherId === ambusherId);
+  if (!myEntry) {
+    return {
+      valid: false,
+      nextAliveIds: aliveIds,
+      remainingPending: pendingAmbushers,
+      nextStatus: pendingAmbushers.length > 0 ? 'dl_ambush_revenge' : 'dl_vote_reveal',
+    };
+  }
+  const eligibleVoters = myEntry.voterIds.filter((vid) =>
+    aliveIds.includes(vid)
+  );
+  if (!eligibleVoters.includes(victimId)) {
+    return {
+      valid: false,
+      nextAliveIds: aliveIds,
+      remainingPending: pendingAmbushers,
+      nextStatus: pendingAmbushers.length > 0 ? 'dl_ambush_revenge' : 'dl_vote_reveal',
+    };
+  }
+
+  const nextAliveIds = aliveIds.filter((id) => id !== victimId);
+  const remainingPending = pendingAmbushers
+    .filter((a) => a.ambusherId !== ambusherId)
+    .map((a) => ({
+      ...a,
+      voterIds: a.voterIds.filter((vid) => nextAliveIds.includes(vid)),
+    }))
+    .filter((a) => a.voterIds.length > 0);
+
+  return {
+    valid: true,
+    nextAliveIds,
+    remainingPending,
+    nextStatus:
+      remainingPending.length > 0 ? 'dl_ambush_revenge' : 'dl_vote_reveal',
+  };
+}
+
+/**
+ * Counts how many living players have locked their card for the active Dead Last phase
+ * (`dlVoteTargetId` during collusion, `dlShowdownChoice` during Final Showdown).
+ */
+export function countDeadLastPhaseLocks(
+  status: string,
+  livingPlayers: ReadonlyArray<{
+    dlVoteTargetId?: string | null;
+    dlShowdownChoice?: string | null;
+  }>
+): number {
+  if (status === 'dl_showdown') {
+    return livingPlayers.filter((p) => Boolean(p.dlShowdownChoice)).length;
+  }
+  return livingPlayers.filter((p) => Boolean(p.dlVoteTargetId)).length;
+}
+
+/**
+ * Finds the first pending ambusher controlled by bot/auto-seat that still has at least 1 living voter.
+ */
+export function pickPendingBotAmbusher<T extends { id: string }>(
+  pendingAmbushers: ReadonlyArray<DeadLastAmbusherEntry>,
+  aliveIds: ReadonlyArray<string>,
+  players: ReadonlyArray<T>,
+  isAutoControlled: (player: T) => boolean
+): { ambusher: T; entry: DeadLastAmbusherEntry } | null {
+  const aliveSet = new Set(aliveIds);
+  for (const entry of pendingAmbushers) {
+    const hasLivingVoter = entry.voterIds.some((vid) => aliveSet.has(vid));
+    if (!hasLivingVoter) continue;
+    const player = players.find((p) => p.id === entry.ambusherId);
+    if (player && isAutoControlled(player)) {
+      return { ambusher: player, entry };
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves the authoritative Grand Champion player ID, preferring explicit `winnerId`
+ * from room state before falling back to highest-scoring standing.
+ */
+export function resolveDeadLastChampionId(
+  winnerId: string | undefined,
+  players: ReadonlyArray<{ id: string }>,
+  scores: Record<string, number>
+): string | undefined {
+  if (winnerId && players.some((p) => p.id === winnerId)) {
+    return winnerId;
+  }
+  if (players.length === 0) return undefined;
+  const sorted = [...players].sort(
+    (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
+  );
+  return sorted[0]?.id;
 }

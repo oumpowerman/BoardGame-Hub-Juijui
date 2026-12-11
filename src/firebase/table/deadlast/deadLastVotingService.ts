@@ -7,7 +7,10 @@ import {
 } from '../../config';
 import { FirestorePlayer, FirestoreRoom } from '../types';
 import { buildRoomActivityTimestamps } from '../roomHelpers';
-import { resolveDeadLastVotes } from '../../../utils/deadLastEngine';
+import {
+  resolveDeadLastAmbushRevengeStep,
+  resolveDeadLastVotes,
+} from '../../../utils/deadLastEngine';
 
 /**
  * Player privately locks in their target Color Card OR 'AMBUSH'.
@@ -154,24 +157,16 @@ export async function executeDeadLastAmbushRevenge(
       const room = roomSnap.data() as FirestoreRoom;
       if (room.status !== 'dl_ambush_revenge') return;
 
-      const pending = room.dlPendingAmbushers || [];
-      const myEntry = pending.find((a) => a.ambusherId === ambusherId);
-      if (!myEntry) return;
+      const step = resolveDeadLastAmbushRevengeStep({
+        aliveIds: room.dlAliveIds || [],
+        pendingAmbushers: room.dlPendingAmbushers || [],
+        ambusherId,
+        victimId,
+      });
+      if (!step.valid) return;
 
-      const currentAlive = room.dlAliveIds || [];
-      const eligibleVoters = myEntry.voterIds.filter((vid) =>
-        currentAlive.includes(vid)
-      );
-      if (!eligibleVoters.includes(victimId)) return;
-
-      const nextAlive = currentAlive.filter((id) => id !== victimId);
-      const remainingPending = pending
-        .filter((a) => a.ambusherId !== ambusherId)
-        .map((a) => ({
-          ...a,
-          voterIds: a.voterIds.filter((vid) => nextAlive.includes(vid)),
-        }))
-        .filter((a) => a.voterIds.length > 0);
+      const nextAlive = step.nextAliveIds;
+      const remainingPending = step.remainingPending;
 
       const [ambSnap, vicSnap] = await Promise.all([
         tx.get(doc(db, 'rooms', roomId, 'players', ambusherId)),

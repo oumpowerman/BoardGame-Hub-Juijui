@@ -445,6 +445,7 @@ export interface FirestoreRoom {
       | 'round_end';
     actorId: string;
     actorName: string;
+    targetId?: string;
     targetName?: string;
     summaryTh: string;
     highlightCoord?: string;
@@ -626,6 +627,14 @@ export interface FirestorePlayer {
   sabLastRoundGold?: number;
   sabPeekedGoals?: Record<string, 'gold' | 'stone'>;
   sabInspectedRoles?: Record<string, string>;
+  sabRoleSwapNotice?: {
+    eventId: string;
+    byPlayerId: string;
+    byPlayerName: string;
+    previousRole: PlayerRoleCard;
+    newRole: PlayerRoleCard;
+    timestamp: string;
+  } | null;
   // Dead Last Specific Fields
   dlColorId?: string;
   dlAlive?: boolean;

@@ -32,7 +32,7 @@ export function buildSeatsRenderKey({
       (p) =>
         `${p.id}:${p.name}:${p.dlColorId || ''}:${
           p.dlVoteTargetId ? 1 : 0
-        }:${room.dlScores?.[p.id] ?? 0}`
+        }:${p.dlShowdownChoice ? 1 : 0}:${room.dlScores?.[p.id] ?? 0}`
     )
     .join('|');
   const aliveKey = (room.dlAliveIds || []).join(',');
@@ -169,7 +169,10 @@ export function syncSeatsAndLasers(
       score: scores[player.id] ?? 0,
       targetScore,
       isAlive: aliveSet.has(player.id),
-      hasLockedVote: Boolean(player.dlVoteTargetId),
+      hasLockedVote:
+        room.status === 'dl_showdown'
+          ? Boolean(player.dlShowdownChoice)
+          : Boolean(player.dlVoteTargetId),
       isRevealingVotes,
       votedTargetPlayer,
       votedAmbush,

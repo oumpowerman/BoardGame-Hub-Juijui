@@ -471,6 +471,22 @@ class TableAudioSynthesizer {
     });
   }
 
+  // Saboteur 2 SFX: Subtle personal turn chime on next player's mobile phone
+  public playSaboteurTurnChime() {
+    this.withActiveContext((ctx) => {
+      const notes = [783.99, 1046.5]; // G5 -> C6 soft bell ping
+      notes.forEach((freq, idx) => {
+        this.scheduleTone(ctx, {
+          type: 'sine',
+          freqStart: freq,
+          delaySec: idx * 0.11,
+          durationSec: 0.42,
+          gainStart: 0.11,
+        });
+      });
+    });
+  }
+
   // Dead Last SFX: Collusion countdown tick (subtle heist watch tick)
   public playDeadLastTick(urgent: boolean = false) {
     this.withActiveContext((ctx) => {

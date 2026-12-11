@@ -62,12 +62,14 @@ export interface PlayerSeat3DHandle {
   playerId: string;
   seatIndex: number;
   root: THREE.Group;
+  nameplateSprite: THREE.Sprite;
   cardPivot: THREE.Group;
   cardBaseZ: number;
   cardTargetZ: number;
   cardTargetFlipZ: number;
   cardFlipDelay: number;
   impactBeatDelay: number;
+  isAlive: boolean;
   isTopTarget: boolean;
   isEliminatedThisTurn: boolean;
   isAmbushSurvivor: boolean;

@@ -316,7 +316,10 @@ export const DeadLastGameOverView: React.FC<DeadLastGameOverViewProps> = ({
   const sorted = [...players].sort(
     (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)
   );
-  const champion = sorted[0];
+  const champion =
+    (room.dlWinnerId
+      ? players.find((p) => p.id === room.dlWinnerId)
+      : undefined) ?? sorted[0];
   const champCol = getDeadLastColorMeta(champion?.dlColorId);
 
   return (

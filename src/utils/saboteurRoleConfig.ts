@@ -87,9 +87,7 @@ export function computeSaboteurRolePoolBreakdown(
     playerCount >= 8 ? 4 : playerCount >= 5 ? 2 : 1;
 
   const desiredTotal =
-    playerCount <= 4
-      ? playerCount + 1
-      : playerCount <= 7
+    playerCount <= 7
       ? playerCount + 2
       : Math.max(playerCount + 2, 11);
 
@@ -197,3 +195,78 @@ export function buildAdaptedSaboteurDeck(
   }
   return deck;
 }
+
+const DEFAULT_FALLBACK_SWAP_ROLES: SabRoleId[] = [
+  'sab_digger_blue',
+  'sab_digger_green',
+  'sab_saboteur',
+  'sab_boss',
+  'sab_profiteer',
+  'sab_geologist',
+];
+
+/**
+ * Randomly draws a replacement role for the Swap Hats action card while
+ * guaranteeing the target strictly receives a role different from `oldRole`.
+ * Returns the new role and the updated unused role pool (with `oldRole` returned).
+ */
+export function pickDistinctSwapRole(
+  oldRole: SabRoleId,
+  unusedRoles: SabRoleId[],
+  activeRolesFallback: SabRoleId[] = DEFAULT_FALLBACK_SWAP_ROLES,
+  rng: () => number = Math.random
+): { newRole: SabRoleId; nextUnusedRoles: SabRoleId[] } {
+  const nextUnusedRoles = [...unusedRoles];
+  const distinctIndices: number[] = [];
+
+  for (let i = 0; i < nextUnusedRoles.length; i += 1) {
+    if (nextUnusedRoles[i] !== oldRole) {
+      distinctIndices.push(i);
+    }
+  }
+
+  if (distinctIndices.length > 0) {
+    const pickPos = Math.min(
+      distinctIndices.length - 1,
+      Math.floor(rng() * distinctIndices.length)
+    );
+    const chosenIdx = distinctIndices[pickPos];
+    const [newRole] = nextUnusedRoles.splice(chosenIdx, 1);
+    nextUnusedRoles.push(oldRole);
+    return { newRole, nextUnusedRoles };
+  }
+
+  // Defensive fallback when every remaining spare role happens to match `oldRole`
+  // (e.g., an older in-progress room with only 1 spare card equal to `oldRole`).
+  const candidates = activeRolesFallback.filter((role) => role !== oldRole);
+  const safePool =
+    candidates.length > 0
+      ? candidates
+      : DEFAULT_FALLBACK_SWAP_ROLES.filter((role) => role !== oldRole);
+  const fallbackIdx = Math.min(
+    safePool.length - 1,
+    Math.floor(rng() * safePool.length)
+  );
+  const newRole = safePool[fallbackIdx];
+
+  if (nextUnusedRoles.length > 0) {
+    nextUnusedRoles.shift();
+  }
+  nextUnusedRoles.push(oldRole);
+
+  return { newRole, nextUnusedRoles };
+}
+
+/**
+ * Returns true when a Saboteur hand card is a Path tile that must be locked
+ * from normal tap-to-place interaction due to broken tools or jail status.
+ * Automatically unlocks while the player is in Discard / 2-Card Repair mode.
+ */
+export function isSaboteurPathCardLocked(
+  cardKind: 'path' | 'action' | undefined,
+  isBlockedFromPath: boolean,
+  discardMode: boolean
+): boolean {
+  return cardKind === 'path' && isBlockedFromPath && !discardMode;
+}
+

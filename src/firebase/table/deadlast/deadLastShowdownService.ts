@@ -291,9 +291,7 @@ export async function submitDeadLastShowdownChoice(
         });
       }
 
-      // All reads complete — now apply all writes atomically
-      tx.update(myPlayerRef, { dlShowdownChoice: choice });
-
+      // All reads complete — now apply all writes atomically (strictly 1 tx.update per player doc)
       const outcome = resolveDeadLastShowdown(
         idA,
         effectiveChoiceA,
@@ -312,16 +310,26 @@ export async function submitDeadLastShowdownChoice(
         ...outcome.consolationPayouts,
       };
 
+      let updatedSubmittingPlayer = false;
       for (const [pid, bars] of Object.entries(combinedPayouts)) {
         const gain = bars.reduce((s, v) => s + v, 0);
         const pData = playerMap.get(pid);
         const nextScore = (scores[pid] ?? pData?.dlScore ?? 0) + gain;
         scores[pid] = nextScore;
-        tx.update(doc(db, 'rooms', roomId, 'players', pid), {
+        const playerPatch: Record<string, unknown> = {
           dlGoldCards: [...(pData?.dlGoldCards || []), ...bars],
           dlScore: nextScore,
           dlLastRoundGain: gain,
-        });
+        };
+        if (pid === playerId) {
+          playerPatch.dlShowdownChoice = choice;
+          updatedSubmittingPlayer = true;
+        }
+        tx.update(doc(db, 'rooms', roomId, 'players', pid), playerPatch);
+      }
+
+      if (!updatedSubmittingPlayer) {
+        tx.update(myPlayerRef, { dlShowdownChoice: choice });
       }
 
       tx.update(roomRef, {

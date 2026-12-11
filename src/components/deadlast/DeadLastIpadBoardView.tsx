@@ -141,7 +141,10 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
     isVoiceEnabled &&
     ttsSnapshot.status === 'needs_unlock';
 
-  const champion = sortedStandings[0];
+  const champion =
+    (room.dlWinnerId
+      ? players.find((p) => p.id === room.dlWinnerId)
+      : undefined) ?? sortedStandings[0];
   const championCol = getDeadLastColorMeta(champion?.dlColorId);
 
   return (
@@ -202,13 +205,13 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                       return (
                         <div
                           key={`hud_gold_avatar_${p.id}`}
-                          title={`${p.name} (${score}★)`}
+                          title={`${p.name} (${score}★)${isAlive ? '' : ' · OUT'}`}
                           className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-[10px] font-black ${
-                            idx === 0 && score > 0
+                            idx === 0 && score > 0 && isAlive
                               ? 'border-amber-300 bg-amber-400 text-zinc-950'
                               : isAlive
                               ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                              : 'border-zinc-800 bg-zinc-950 text-zinc-500 opacity-60'
+                              : 'border-zinc-800 bg-zinc-950 text-zinc-500 grayscale opacity-60'
                           }`}
                         >
                           <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
@@ -223,11 +226,17 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
                               p.name.slice(0, 2).toUpperCase()
                             )}
                           </span>
-                          <span
-                            className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full border border-zinc-950 text-[7px] font-black ${col.bgClass} ${col.badgeTextClass}`}
-                          >
-                            {col.symbol}
-                          </span>
+                          {isAlive ? (
+                            <span
+                              className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full border border-zinc-950 text-[7px] font-black ${col.bgClass} ${col.badgeTextClass}`}
+                            >
+                              {col.symbol}
+                            </span>
+                          ) : (
+                            <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-rose-950/95 px-1 text-[7px] font-black tracking-tight text-rose-200 border border-rose-500/70">
+                              OUT
+                            </span>
+                          )}
                           {score > 0 && (
                             <span className="absolute -top-1.5 -right-1.5 rounded-full bg-amber-400 px-1 font-mono text-[8px] font-black text-zinc-950 tabular-nums">
                               {score}

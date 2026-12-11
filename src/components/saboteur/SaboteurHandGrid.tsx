@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { LayoutGrid, RotateCw, Sparkles, Trash2 } from 'lucide-react';
+import { LayoutGrid, Lock, RotateCw, Sparkles, Trash2 } from 'lucide-react';
 import { getSabCardDef } from '../../data/saboteurCards';
+import { isSaboteurPathCardLocked } from '../../utils/saboteurRoleConfig';
 import { SaboteurActionCardVisual, SaboteurTileSvg } from './SaboteurTileSvg';
 import { useLongPressInspect } from './useLongPressInspect';
 import { SaboteurCardInspectOverlay } from './SaboteurCardInspectOverlay';
@@ -69,9 +70,17 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>พัดไพ่คนแคระบนมือ ({hand.length} ใบ)</span>
           </div>
-          <div className="text-[11px] text-stone-400 truncate">
+          <div
+            className={`text-[11px] truncate ${
+              isMyTurn && isBlockedFromPath && !discardMode
+                ? 'text-rose-300 font-bold'
+                : 'text-stone-400'
+            }`}
+          >
             {isMyTurn
-              ? 'แตะไพ่เพื่อให้เด้งลอยขึ้น · กดค้างเพื่อส่องกติกาการ์ด'
+              ? isBlockedFromPath && !discardMode
+                ? 'ติดสถานะห้ามปูทาง · การ์ดอุโมงค์ติดกุญแจ (เล่นแอ็กชันหรือทิ้งไพ่/ซ่อมได้)'
+                : 'แตะไพ่เพื่อให้เด้งลอยขึ้น · กดค้างเพื่อส่องกติกาการ์ด'
               : 'รอเทิร์น · กดค้างที่ไพ่เพื่ออ่านกติกาการ์ดได้'}
           </div>
         </div>
@@ -138,7 +147,12 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                 ? discardSelectedIds.includes(cid)
                 : selectedCardId === cid;
               const isInspecting = inspectedCardId === cid;
-              const canTapSelect = isMyTurn && !isBusy;
+              const isPathLocked = isSaboteurPathCardLocked(
+                def.kind,
+                isBlockedFromPath,
+                discardMode
+              );
+              const canTapSelect = isMyTurn && !isBusy && !isPathLocked;
               const holdHandlers = getCardHoldHandlers(cid);
 
               const offsetFromMid = idx - midIndex;
@@ -150,7 +164,11 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                   key={cid}
                   type="button"
                   aria-disabled={!canTapSelect}
-                  aria-label={`${def.nameTh} — กดค้างเพื่อดูรายละเอียด`}
+                  aria-label={
+                    isPathLocked
+                      ? `${def.nameTh} — ถูกล็อกห้ามปูทางขณะติดสถานะ กดค้างเพื่อดูรายละเอียด`
+                      : `${def.nameTh} — กดค้างเพื่อดูรายละเอียด`
+                  }
                   onPointerDown={holdHandlers.onPointerDown}
                   onPointerMove={holdHandlers.onPointerMove}
                   onContextMenu={holdHandlers.onContextMenu}
@@ -161,7 +179,7 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                   }}
                   initial={{ opacity: 0, y: 28, scale: 0.85 }}
                   animate={{
-                    opacity: 1,
+                    opacity: isPathLocked ? 0.62 : 1,
                     rotate: isSelected ? 0 : fanAngle,
                     y: isSelected ? -22 : fanArcY,
                     scale: isSelected ? 1.12 : 1,
@@ -171,7 +189,7 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                       ? { y: isSelected ? -24 : fanArcY - 10, scale: 1.07 }
                       : undefined
                   }
-                  whileTap={{ scale: 0.95 }}
+                  whileTap={canTapSelect ? { scale: 0.95 } : undefined}
                   transition={{
                     type: 'spring',
                     stiffness: 340,
@@ -182,10 +200,16 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                     marginLeft: idx === 0 ? 0 : '-12px',
                   }}
                   className={`relative w-24 sm:w-28 aspect-[3/4] rounded-2xl p-1.5 flex flex-col justify-between border-2 text-left select-none touch-manipulation [-webkit-touch-callout:none] shadow-xl ${
-                    canTapSelect ? 'cursor-pointer' : 'cursor-help opacity-80'
+                    isPathLocked
+                      ? 'cursor-not-allowed'
+                      : canTapSelect
+                      ? 'cursor-pointer'
+                      : 'cursor-help opacity-80'
                   } ${
                     isInspecting
                       ? 'border-amber-300 bg-amber-500/30 shadow-[0_0_24px_rgba(251,191,36,0.6)]'
+                      : isPathLocked
+                      ? 'border-rose-700/85 bg-stone-950'
                       : isSelected
                       ? 'border-amber-400 bg-gradient-to-b from-amber-500/30 to-stone-900 shadow-[0_0_24px_rgba(245,158,11,0.5)]'
                       : 'border-stone-700 bg-stone-900 hover:border-amber-500/60'
@@ -202,17 +226,34 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                           stiffness: 300,
                           damping: 22,
                         }}
-                        className="w-full aspect-square pointer-events-none"
+                        className={`w-full aspect-square pointer-events-none ${
+                          isPathLocked ? 'grayscale brightness-75' : ''
+                        }`}
                       >
                         <SaboteurTileSvg cardId={cid} rotated={false} />
                       </motion.div>
-                      <span className="text-[10px] font-black text-stone-100 leading-tight truncate w-full text-center mt-0.5 pointer-events-none">
+                      <span
+                        className={`text-[10px] font-black leading-tight truncate w-full text-center mt-0.5 pointer-events-none ${
+                          isPathLocked ? 'text-rose-200/80' : 'text-stone-100'
+                        }`}
+                      >
                         {def.nameTh}
                       </span>
                     </>
                   ) : (
                     <div className="w-full h-full pointer-events-none">
                       <SaboteurActionCardVisual cardId={cid} compact />
+                    </div>
+                  )}
+
+                  {isPathLocked && (
+                    <div className="absolute inset-0 rounded-2xl bg-stone-950/55 flex flex-col items-center justify-center gap-1 p-1.5 pointer-events-none">
+                      <span className="w-8 h-8 rounded-full bg-rose-950/95 border border-rose-400/85 text-rose-200 flex items-center justify-center shadow">
+                        <Lock className="w-4 h-4" />
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-rose-900/95 border border-rose-400/70 text-[9px] font-black text-rose-100 leading-none whitespace-nowrap">
+                        ห้ามปูทาง
+                      </span>
                     </div>
                   )}
 
@@ -236,7 +277,12 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
               ? discardSelectedIds.includes(cid)
               : selectedCardId === cid;
             const isInspecting = inspectedCardId === cid;
-            const canTapSelect = isMyTurn && !isBusy;
+            const isPathLocked = isSaboteurPathCardLocked(
+              def.kind,
+              isBlockedFromPath,
+              discardMode
+            );
+            const canTapSelect = isMyTurn && !isBusy && !isPathLocked;
             const holdHandlers = getCardHoldHandlers(cid);
 
             return (
@@ -244,7 +290,11 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                 key={cid}
                 type="button"
                 aria-disabled={!canTapSelect}
-                aria-label={`${def.nameTh} — กดค้างเพื่อดูรายละเอียด`}
+                aria-label={
+                  isPathLocked
+                    ? `${def.nameTh} — ถูกล็อกห้ามปูทางขณะติดสถานะ กดค้างเพื่อดูรายละเอียด`
+                    : `${def.nameTh} — กดค้างเพื่อดูรายละเอียด`
+                }
                 onPointerDown={holdHandlers.onPointerDown}
                 onPointerMove={holdHandlers.onPointerMove}
                 onContextMenu={holdHandlers.onContextMenu}
@@ -253,12 +303,18 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                   if (!canTapSelect) return;
                   onCardTap(cid);
                 }}
-                whileTap={{ scale: 0.96 }}
+                whileTap={canTapSelect ? { scale: 0.96 } : undefined}
                 className={`relative aspect-[3/4] rounded-xl p-1 flex flex-col justify-between border-2 text-left select-none touch-manipulation [-webkit-touch-callout:none] ${
-                  canTapSelect ? 'cursor-pointer' : 'cursor-help opacity-75'
+                  isPathLocked
+                    ? 'cursor-not-allowed opacity-65'
+                    : canTapSelect
+                    ? 'cursor-pointer'
+                    : 'cursor-help opacity-75'
                 } ${
                   isInspecting
                     ? 'border-amber-300 bg-amber-500/25 shadow-[0_0_18px_rgba(251,191,36,0.45)]'
+                    : isPathLocked
+                    ? 'border-rose-700/85 bg-stone-950'
                     : isSelected
                     ? 'border-amber-400 bg-amber-500/20 shadow-[0_0_16px_rgba(245,158,11,0.35)]'
                     : 'border-stone-700 bg-stone-900 hover:border-stone-500'
@@ -275,17 +331,34 @@ export const SaboteurHandGrid: React.FC<SaboteurHandGridProps> = ({
                         stiffness: 300,
                         damping: 22,
                       }}
-                      className="w-full aspect-square pointer-events-none"
+                      className={`w-full aspect-square pointer-events-none ${
+                        isPathLocked ? 'grayscale brightness-75' : ''
+                      }`}
                     >
                       <SaboteurTileSvg cardId={cid} rotated={false} />
                     </motion.div>
-                    <span className="text-[10px] font-bold text-stone-200 leading-tight truncate w-full text-center mt-0.5 pointer-events-none">
+                    <span
+                      className={`text-[10px] font-bold leading-tight truncate w-full text-center mt-0.5 pointer-events-none ${
+                        isPathLocked ? 'text-rose-200/80' : 'text-stone-200'
+                      }`}
+                    >
                       {def.nameTh}
                     </span>
                   </>
                 ) : (
                   <div className="w-full h-full pointer-events-none">
                     <SaboteurActionCardVisual cardId={cid} compact />
+                  </div>
+                )}
+
+                {isPathLocked && (
+                  <div className="absolute inset-0 rounded-xl bg-stone-950/55 flex flex-col items-center justify-center gap-1 p-1 pointer-events-none">
+                    <span className="w-7 h-7 rounded-full bg-rose-950/95 border border-rose-400/85 text-rose-200 flex items-center justify-center shadow">
+                      <Lock className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-rose-900/95 border border-rose-400/70 text-[9px] font-black text-rose-100 leading-none whitespace-nowrap">
+                      ห้ามปูทาง
+                    </span>
                   </div>
                 )}
 
