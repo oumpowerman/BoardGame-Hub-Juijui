@@ -75,6 +75,7 @@ export interface CommercialConfigDoc {
   maintenanceEstimatedReturn?: string;
   maintenanceUpdatedAt?: string;
   appBranding?: AppBrandingPublicMeta;
+  gameTutorialVideos?: Record<string, string>;
   updatedAt: string;
   hasPinConfigured?: boolean;
   pinManagedByEnv?: boolean;
@@ -365,6 +366,7 @@ export function buildDefaultCommercialConfig(): CommercialConfigDoc {
     maintenanceEstimatedReturn: '',
     maintenanceUpdatedAt: '',
     appBranding: buildDefaultAppBrandingMeta(),
+    gameTutorialVideos: {},
     updatedAt: new Date().toISOString(),
   };
 }

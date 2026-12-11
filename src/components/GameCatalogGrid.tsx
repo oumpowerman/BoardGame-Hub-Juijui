@@ -6,6 +6,7 @@ import { getPluginBySlug, PlayableGameSlug } from '../config/gameRegistry';
 import { RoomInviteDoc } from '../firebase/userService';
 import { GameCatalogCard } from './GameCatalogCard';
 import { GameQuickPreviewModal } from './GameQuickPreviewModal';
+import { GameVideoTutorialModal } from './GameVideoTutorialModal';
 
 const CATEGORY_TABS: ReadonlyArray<{ id: GameCategoryId; label: string }> = [
   { id: 'all', label: 'ทั้งหมด' },
@@ -68,6 +69,7 @@ interface GameCatalogGridProps {
   onJoinRoomAsIpadBoard?: (code: string) => Promise<void> | void;
   onAcceptRoomInvite?: (invite: RoomInviteDoc) => Promise<void> | void;
   onDismissRoomInvite?: (inviteId: string) => Promise<void> | void;
+  tutorialVideosMap?: Record<string, string>;
 }
 
 export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
@@ -84,6 +86,7 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   onJoinRoomAsIpadBoard,
   onAcceptRoomInvite,
   onDismissRoomInvite,
+  tutorialVideosMap,
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const [[selectedCategory, categoryDirection], setCategoryState] = useState<
@@ -92,6 +95,7 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
   const [customCovers, setCustomCovers] = useState<Record<string, string>>({});
   const [previewGame, setPreviewGame] = useState<BoardGame | null>(null);
+  const [videoTutorialGame, setVideoTutorialGame] = useState<BoardGame | null>(null);
   const [quickRoomCodeInput, setQuickRoomCodeInput] = useState<string>('');
   const [isJoiningByCode, setIsJoiningByCode] = useState<boolean>(false);
 
@@ -208,6 +212,8 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
   const renderCard = (game: BoardGame, dealIndex: number) => {
     const plugin = getPluginBySlug(game.slug);
     const liveRoomsCount = plugin ? liveRoomCountsByGame[plugin.slug] || 0 : 0;
+    const tutorialVideoUrl =
+      tutorialVideosMap?.[game.slug] || game.tutorialVideoUrl || null;
 
     return (
       <GameCatalogCard
@@ -220,12 +226,14 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
         lockedInfo={plugin ? lockedGamesMap?.[plugin.slug] || null : null}
         dealIndex={dealIndex}
         dealDirection={categoryDirection}
+        tutorialVideoUrl={tutorialVideoUrl}
         onImageError={() =>
           setImgErrors((prev) => ({ ...prev, [game.id]: true }))
         }
         onEnterGame={onEnterGame}
         onLockedGameClick={onLockedGameClick}
         onOpenPreview={setPreviewGame}
+        onOpenVideoTutorial={setVideoTutorialGame}
       />
     );
   };
@@ -633,6 +641,34 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
         onLockedGameClick={onLockedGameClick}
         onOpenGameSubForum={onOpenGameSubForum}
         onSaveCustomCover={handleSaveCustomCover}
+      />
+
+      {/* Video Tutorial Modal (Triggered by 650ms long press or quick video button) */}
+      <GameVideoTutorialModal
+        isOpen={Boolean(videoTutorialGame)}
+        game={videoTutorialGame}
+        videoUrl={
+          videoTutorialGame
+            ? tutorialVideosMap?.[videoTutorialGame.slug] ||
+              videoTutorialGame.tutorialVideoUrl
+            : null
+        }
+        onClose={() => setVideoTutorialGame(null)}
+        onEnterGame={(g) => {
+          const plugin = getPluginBySlug(g.slug);
+          if (!plugin) {
+            setPreviewGame(g);
+            return;
+          }
+          if (lockedGamesMap?.[plugin.slug] && onLockedGameClick) {
+            onLockedGameClick(
+              plugin.slug,
+              lockedGamesMap[plugin.slug]!.requiredTierName
+            );
+            return;
+          }
+          onEnterGame(plugin.slug);
+        }}
       />
     </div>
   );

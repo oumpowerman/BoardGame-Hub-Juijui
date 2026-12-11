@@ -8,6 +8,7 @@ import {
   Receipt,
   ShieldAlert,
   Store,
+  Video,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -22,8 +23,9 @@ import { sanitizeHowToPlayCards } from '../../utils/howToPlayMedia';
 import { SuperAdminAppBrandingCard } from './SuperAdminAppBrandingCard';
 import { SuperAdminHowToPlayCardsEditor } from './SuperAdminHowToPlayCardsEditor';
 import { SuperAdminSlipOkSection } from './SuperAdminSlipOkSection';
+import { SuperAdminGameVideosCard } from './SuperAdminGameVideosCard';
 
-export type StorefrontSubTabId = 'storefront' | 'slips' | 'branding';
+export type StorefrontSubTabId = 'storefront' | 'slips' | 'branding' | 'videos';
 
 interface SuperAdminStorefrontTabProps {
   config: CommercialConfigDoc;
@@ -168,6 +170,13 @@ export const SuperAdminStorefrontTab: React.FC<
       icon: Palette,
       statusText: `${howToPlayCardCount.toLocaleString()} การ์ด`,
       statusToneClass: 'text-slate-500 font-mono tabular-nums',
+    },
+    {
+      id: 'videos',
+      label: 'วิดีโอสอนเล่นเกม',
+      icon: Video,
+      statusText: `${Object.keys(config.gameTutorialVideos || {}).filter((k) => Boolean(config.gameTutorialVideos?.[k])).length} เกม`,
+      statusToneClass: 'text-amber-700 font-mono tabular-nums',
     },
   ];
 
@@ -515,6 +524,23 @@ export const SuperAdminStorefrontTab: React.FC<
 
             {/* LANDING PAGE HOW-TO-PLAY MEDIA CAROUSEL MANAGER */}
             <SuperAdminHowToPlayCardsEditor config={config} notify={notify} />
+          </motion.div>
+        )}
+
+        {activeSubTab === 'videos' && (
+          <motion.div
+            key="subtab-videos"
+            id="storefront-panel-videos"
+            role="tabpanel"
+            aria-labelledby="storefront-tab-videos"
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: SMOOTH_EASE }}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* GAME TUTORIAL VIDEOS MANAGER (GOOGLE DRIVE, YOUTUBE, DIRECT) */}
+            <SuperAdminGameVideosCard config={config} notify={notify} />
           </motion.div>
         )}
       </AnimatePresence>

@@ -343,6 +343,7 @@ export const AppHubWorkspace: React.FC<AppHubWorkspaceProps> = ({
                         onJoinRoomAsIpadBoard={onJoinRoomAsIpadBoardFromHub}
                         onAcceptRoomInvite={onAcceptRoomInvite}
                         onDismissRoomInvite={onDismissRoomInvite}
+                        tutorialVideosMap={commercialConfig.gameTutorialVideos}
                       />
                     )}
 

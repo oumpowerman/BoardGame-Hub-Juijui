@@ -33,6 +33,7 @@ export interface BoardGame {
     faction: 'good' | 'evil' | 'neutral';
     ability: string;
   }[];
+  tutorialVideoUrl?: string;
 }
 
 export interface RoomChatMessage {

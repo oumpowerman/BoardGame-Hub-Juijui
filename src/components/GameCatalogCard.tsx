@@ -11,6 +11,7 @@ import { BookOpen, Lock, Play } from 'lucide-react';
 import { BoardGame } from '../types/boardgame';
 import { parseGoogleDriveUrl } from '../utils/googleDriveMedia';
 import { GamePluginManifest, PlayableGameSlug } from '../config/gameRegistry';
+import { useLongPress } from '../hooks/useLongPress';
 
 export interface GameCatalogCardProps {
   game: BoardGame;
@@ -21,6 +22,7 @@ export interface GameCatalogCardProps {
   lockedInfo?: { requiredTierName: string } | null;
   dealIndex?: number;
   dealDirection?: number;
+  tutorialVideoUrl?: string | null;
   onImageError: () => void;
   onEnterGame: (slug: PlayableGameSlug) => void;
   onLockedGameClick?: (
@@ -28,6 +30,7 @@ export interface GameCatalogCardProps {
     requiredTierName: string
   ) => void;
   onOpenPreview: (game: BoardGame) => void;
+  onOpenVideoTutorial?: (game: BoardGame) => void;
 }
 
 const TILT_SPRING = { stiffness: 260, damping: 24, mass: 0.65 };
@@ -58,15 +61,45 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   lockedInfo = null,
   dealIndex = 0,
   dealDirection = 1,
+  tutorialVideoUrl,
   onImageError,
   onEnterGame,
   onLockedGameClick,
   onOpenPreview,
+  onOpenVideoTutorial,
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
   const cardRef = useRef<HTMLDivElement>(null);
   const [isPointerHovering, setIsPointerHovering] = useState<boolean>(false);
   const [tapSweepNonce, setTapSweepNonce] = useState<number>(0);
+
+  const handleCardActivate = () => {
+    if (!plugin) {
+      onOpenPreview(game);
+      return;
+    }
+    if (lockedInfo && onLockedGameClick) {
+      onLockedGameClick(plugin.slug, lockedInfo.requiredTierName);
+      return;
+    }
+    onEnterGame(plugin.slug);
+  };
+
+  const hasTutorialVideo = Boolean(tutorialVideoUrl || game.tutorialVideoUrl);
+
+  const { isPressing, progress, handlers: longPressHandlers } = useLongPress({
+    thresholdMs: 650,
+    moveThresholdPx: 12,
+    disabled: !onOpenVideoTutorial,
+    onLongPress: () => {
+      if (onOpenVideoTutorial) {
+        onOpenVideoTutorial(game);
+      }
+    },
+    onClick: () => {
+      handleCardActivate();
+    },
+  });
 
   // Zero-rerender pointer-tracking motion values for 60fps 3D tilt & gold sheen
   const mouseXNorm = useMotionValue(0);
@@ -96,6 +129,7 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   const borderGleamBackground = useMotionTemplate`radial-gradient(280px circle at ${smoothSheenX}% ${smoothSheenY}%, rgba(212, 176, 116, 0.32), transparent 65%)`;
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    longPressHandlers.onPointerMove(e);
     if (prefersReducedMotion || e.pointerType !== 'mouse') return;
     const el = cardRef.current;
     if (!el) return;
@@ -116,6 +150,7 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   };
 
   const handlePointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    longPressHandlers.onPointerCancel(e);
     if (e.pointerType !== 'mouse') return;
     mouseXNorm.set(0);
     mouseYNorm.set(0);
@@ -124,23 +159,12 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    longPressHandlers.onPointerDown(e);
     if (prefersReducedMotion) return;
     // Trigger subtle diagonal gold shimmer sweep on touch/tap
     if (e.pointerType !== 'mouse') {
       setTapSweepNonce((n) => n + 1);
     }
-  };
-
-  const handleCardActivate = () => {
-    if (!plugin) {
-      onOpenPreview(game);
-      return;
-    }
-    if (lockedInfo && onLockedGameClick) {
-      onLockedGameClick(plugin.slug, lockedInfo.requiredTierName);
-      return;
-    }
-    onEnterGame(plugin.slug);
   };
 
   const { thaiTitle, englishTitle, thaiBaseGlyphCount } =
@@ -194,7 +218,6 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
         ref={cardRef}
         role="button"
         tabIndex={0}
-        onClick={handleCardActivate}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
@@ -204,6 +227,9 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onPointerDown={handlePointerDown}
+        onPointerUp={longPressHandlers.onPointerUp}
+        onPointerCancel={longPressHandlers.onPointerCancel}
+        onContextMenu={longPressHandlers.onContextMenu}
         whileTap={prefersReducedMotion ? undefined : { scale: 0.968 }}
         animate={
           prefersReducedMotion
@@ -349,6 +375,27 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             )
           )}
 
+          {/* Top-Right Tutorial Video Quick Trigger */}
+          {hasTutorialVideo && onOpenVideoTutorial && (
+            <motion.button
+              type="button"
+              whileHover={prefersReducedMotion ? undefined : { scale: 1.08 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+              transition={PRESS_SPRING}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenVideoTutorial(game);
+              }}
+              aria-label={`ดูวิดีโอสอนเล่น ${game.titleTh}`}
+              title="ดูวิดีโอสอนเล่น (หรือกดค้างที่การ์ด)"
+              className="absolute top-2 right-12 z-10 h-8 px-2.5 rounded-full bg-slate-900/85 hover:bg-slate-950 text-amber-300 hover:text-amber-200 border border-amber-400/50 shadow-xs flex items-center gap-1 cursor-pointer text-[10.5px] font-bold backdrop-blur-xs"
+            >
+              <Play className="w-3 h-3 fill-amber-300 shrink-0" />
+              <span className="hidden sm:inline">วิดีโอ</span>
+            </motion.button>
+          )}
+
           {/* Top-Right Discreet Rules & Community Preview Trigger */}
           <motion.button
             type="button"
@@ -367,6 +414,42 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             <BookOpen className="w-3.5 h-3.5" />
           </motion.button>
         </div>
+
+        {/* Long Press 650ms Visual Progress Overlay */}
+        {isPressing && (
+          <div className="absolute inset-0 z-30 pointer-events-none flex flex-col items-center justify-center bg-black/60 backdrop-blur-xs select-none">
+            <div className="relative w-16 h-16 flex items-center justify-center">
+              <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  className="stroke-white/20 fill-none"
+                  strokeWidth="4"
+                />
+                <circle
+                  cx="32"
+                  cy="32"
+                  r="26"
+                  className="stroke-amber-400 fill-none"
+                  strokeWidth="4"
+                  strokeDasharray={2 * Math.PI * 26}
+                  strokeDashoffset={2 * Math.PI * 26 * (1 - progress)}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <div className="absolute inset-0 flex items-center justify-center text-amber-300">
+                <Play className="w-6 h-6 fill-amber-400 translate-x-0.5" />
+              </div>
+            </div>
+            <span className="mt-2 text-xs font-bold text-amber-200 drop-shadow-md">
+              กดค้างดูวิดีโอสอนเล่น
+            </span>
+            <span className="text-[10px] text-white/85 font-mono tabular-nums">
+              {Math.round(progress * 100)}%
+            </span>
+          </div>
+        )}
 
         {/* Crisp Ivory Card Info Body — Single-Line Thai Title + Parenthesized English Subtitle */}
         <div className="flex-1 flex flex-col justify-between px-3 py-2.5 sm:px-3.5 sm:py-3 gap-2 min-w-0">
