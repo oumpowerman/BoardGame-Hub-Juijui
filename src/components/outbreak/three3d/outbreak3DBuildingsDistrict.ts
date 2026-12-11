@@ -12,6 +12,7 @@ import {
   buildRescueParkingModel,
   OutbreakBuildingBuildContext,
 } from './outbreak3DBuildingsCore';
+import { getLocationPlacementProfile } from './outbreak3DPlacementProfiles';
 import { getHazardStripeTexture } from './outbreak3DTextures';
 
 function makeStd(
@@ -96,9 +97,33 @@ function buildArcadeShopModel(ctx: OutbreakBuildingBuildContext): THREE.Group {
   const g = new THREE.Group();
   const glow = ctx.isBlackout ? 0.08 : 1.75;
   addBox(g, 1.08, 0.62, 0.76, 0, 0.31, -0.08, makeStd(0x1e1b4b, 0.58, 0.2));
-  // Neon arcade marquee sign
-  addBox(g, 0.96, 0.16, 0.08, 0, 0.56, 0.32, makeStd(0xd946ef, 0.25, 0.15, 0xe879f9, glow), false);
-  addBox(g, 0.74, 0.06, 0.09, 0, 0.42, 0.31, makeStd(0x06b6d4, 0.25, 0.15, 0x22d3ee, glow), false);
+  // Neon arcade marquee sign with subtle cyberpunk flicker
+  const marqueeA = addBox(
+    g,
+    0.96,
+    0.16,
+    0.08,
+    0,
+    0.56,
+    0.32,
+    makeStd(0xd946ef, 0.25, 0.15, 0xe879f9, glow),
+    false
+  );
+  marqueeA.userData.flickerPhase = 3.1;
+  marqueeA.userData.flickerBase = glow;
+  const marqueeB = addBox(
+    g,
+    0.74,
+    0.06,
+    0.09,
+    0,
+    0.42,
+    0.31,
+    makeStd(0x06b6d4, 0.25, 0.15, 0x22d3ee, glow),
+    false
+  );
+  marqueeB.userData.flickerPhase = 4.4;
+  marqueeB.userData.flickerBase = glow;
   // Steel security shutter (highlights cyan-emerald when safe shield still available)
   const shutterMat = makeStd(
     ctx.safeActive ? 0x64748b : 0x334155,
@@ -197,6 +222,16 @@ function buildChurchModel(ctx: OutbreakBuildingBuildContext): THREE.Group {
   addBox(g, 0.14, 0.04, 0.04, 0, 1.4, -0.34, goldMat);
   // Warm stained-glass sanctuary window
   addBox(g, 0.2, 0.24, 0.03, 0, 0.26, 0.53, makeStd(0xfde68a, 0.2, 0.2, 0xf59e0b, ctx.isBlackout ? 0.15 : 1.15), false);
+  // Sanctuary cypress tree swaying in the wind
+  const cypress = new THREE.Group();
+  cypress.position.set(0.56, 0, -0.26);
+  cypress.userData.windSwayPhase = 2.2;
+  addCyl(cypress, 0.022, 0.03, 0.16, 6, 0, 0.08, 0, makeStd(0x4b3621, 0.9, 0.04));
+  const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.44, 7), makeStd(0x14532d, 0.88, 0.03));
+  foliage.position.y = 0.34;
+  foliage.castShadow = true;
+  cypress.add(foliage);
+  g.add(cypress);
   return g;
 }
 
@@ -226,9 +261,11 @@ function buildMilitaryCheckpointModel(ctx: OutbreakBuildingBuildContext): THREE.
 
 function buildRiverBridgeModel(ctx: OutbreakBuildingBuildContext): THREE.Group {
   const g = new THREE.Group();
-  // Dark water river channel running underneath
+  // Dark water river channel running underneath with subtle shimmer animation
   const waterMat = makeStd(0x0c4a6e, 0.18, 0.55, 0x0369a1, ctx.isBlackout ? 0.06 : 0.3);
-  addBox(g, 1.54, 0.03, 0.76, 0, 0.015, 0, waterMat, false);
+  const water = addBox(g, 1.54, 0.03, 0.76, 0, 0.015, 0, waterMat, false);
+  water.userData.waterShimmer = true;
+  water.userData.waterBase = ctx.isBlackout ? 0.06 : 0.3;
   // Elevated bridge road deck
   addBox(g, 0.78, 0.09, 1.52, 0, 0.22, 0, makeStd(0x334155, 0.8, 0.12));
   // Twin red-rust steel side arches
@@ -256,16 +293,17 @@ function buildAbandonedAlleyHouseModel(_ctx: OutbreakBuildingBuildContext): THRE
   // Crooked brick chimney
   const chim = addBox(g, 0.12, 0.34, 0.12, 0.18, 0.66, -0.18, makeStd(0x7f1d1d, 0.88, 0.05));
   chim.rotation.z = -0.09;
-  // Overgrown shadow bush
+  // Overgrown shadow bush swaying gently in the wind
   const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), makeStd(0x14532d, 0.92, 0.02));
   bush.position.set(0.42, 0.16, 0.22);
+  bush.userData.windSwayPhase = 1.4;
   g.add(bush);
   return g;
 }
 
-export function buildOutbreakLocationModel(
+function buildRawLocationModel(
   typeId: OutbreakTileTypeId,
-  ctx: OutbreakBuildingBuildContext = {}
+  ctx: OutbreakBuildingBuildContext
 ): THREE.Group {
   switch (typeId) {
     case 'crossroads_start':
@@ -307,10 +345,35 @@ export function buildOutbreakLocationModel(
   }
 }
 
+export function buildOutbreakLocationModel(
+  typeId: OutbreakTileTypeId,
+  ctx: OutbreakBuildingBuildContext = {}
+): THREE.Group {
+  const wrapper = new THREE.Group();
+  const profile = getLocationPlacementProfile(typeId, true);
+  const rawModel = buildRawLocationModel(typeId, ctx);
+
+  rawModel.scale.setScalar(profile.buildingScale);
+  rawModel.position.z = profile.buildingOffsetZ;
+  wrapper.add(rawModel);
+
+  // Subtle front sidewalk plaza apron where survivors stand visibly in front of rear buildings
+  if (profile.showFrontApron) {
+    const apronMat = makeStd(0x2a3444, 0.88, 0.08);
+    const apron = addBox(wrapper, 1.54, 0.022, 0.56, 0, 0.024, 0.28, apronMat, false);
+    apron.name = 'front_plaza_apron';
+    // Subtle front curb edge line
+    addBox(wrapper, 1.5, 0.012, 0.025, 0, 0.036, 0.54, makeStd(0x475569, 0.72, 0.15), false);
+  }
+
+  return wrapper;
+}
+
 export function createFogOfWarTileGroup(): THREE.Group {
   const g = new THREE.Group();
+  g.userData.isFogCluster = true;
   const fogMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
+    color: 0x3b495e,
     roughness: 0.95,
     metalness: 0.02,
     transparent: true,
@@ -320,15 +383,18 @@ export function createFogOfWarTileGroup(): THREE.Group {
     [0, 0.34, 0, 0.44],
     [-0.36, 0.26, -0.22, 0.34],
     [0.34, 0.28, -0.18, 0.32],
-    [-0.24, 0.24, 0.3, 0.3],
-    [0.28, 0.25, 0.26, 0.31],
+    [-0.24, 0.24, 0.26, 0.3],
+    [0.28, 0.25, 0.24, 0.31],
   ];
   puffOffsets.forEach(([px, py, pz, rad], idx) => {
     const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), fogMat);
     puff.position.set(px, py, pz);
     puff.scale.set(1.15, 0.65, 1.1);
-    puff.userData.fogBobPhase = idx * 1.1;
+    puff.userData.fogBobPhase = idx * 1.15;
+    puff.userData.fogBaseX = px;
     puff.userData.fogBaseY = py;
+    puff.userData.fogBaseZ = pz;
+    puff.userData.fogOrbitRadius = 0.045 + (idx % 3) * 0.016;
     g.add(puff);
   });
   return g;

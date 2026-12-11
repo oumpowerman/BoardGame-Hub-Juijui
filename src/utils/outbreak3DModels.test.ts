@@ -122,18 +122,27 @@ test('Outbreak 3D Actors & FX: all 8 survivors, zombies, Mutant Tank, helicopter
     for (const charId of OUTBREAK_CHARACTER_IDS) {
       const activePawn = createSurvivorMiniature({
         characterId: charId,
+        displayName: 'ผู้รอดชีวิต',
         isActiveTurn: true,
         bittenThisRound: true,
       });
       assert.ok(
-        countMeshes(activePawn) >= 6,
-        `Survivor "${charId}" must be a composite miniature`
+        countMeshes(activePawn) >= 8,
+        `Survivor "${charId}" must be an articulated composite miniature`
+      );
+      assert.ok(activePawn.getObjectByName('body_rig'), 'Expected body_rig sub-group');
+      assert.ok(activePawn.getObjectByName('upper_body'), 'Expected upper_body sub-group');
+      assert.ok(activePawn.getObjectByName('head_group'), 'Expected head_group sub-group');
+      assert.ok(
+        activePawn.getObjectByName('survivor_badge') instanceof THREE.Sprite,
+        'Expected overhead survivor micro-badge sprite'
       );
       disposeObjectTree(activePawn);
     }
 
     const zombie = createZombieMiniature(2);
     assert.ok(countMeshes(zombie) >= 5);
+    assert.ok(zombie.getObjectByName('zombie_upper'));
     disposeObjectTree(zombie);
 
     const tank = createMutantTankMiniature(3);
@@ -156,3 +165,54 @@ test('Outbreak 3D Actors & FX: all 8 survivors, zombies, Mutant Tank, helicopter
     restoreDom();
   }
 });
+
+test('Outbreak 3D Anti-Occlusion Profiles & Living Ambience: rooftop/bridge elevations, front aprons, and wind/leaf/foliage loop work cleanly', async () => {
+  const restoreDom = installMockCanvasForNode();
+  try {
+    const {
+      getLocationPlacementProfile,
+      getSurvivorSlotOffset,
+      getZombieSlotOffset,
+    } = await import('../components/outbreak/three3d/outbreak3DPlacementProfiles');
+    const { createOutbreakCityAmbience } = await import(
+      '../components/outbreak/three3d/outbreak3DAmbience'
+    );
+
+    // 1. Mall rooftop & River bridge elevate actors ON TOP of the deck
+    const roofProfile = getLocationPlacementProfile('mall_rooftop', true);
+    assert.ok(roofProfile.actorBaseY >= 0.45, 'Mall rooftop actors must stand on top of helipad deck');
+    const roofSlot = getSurvivorSlotOffset('mall_rooftop', true, 0, 2);
+    assert.ok(roofSlot.y >= 0.45);
+
+    const bridgeProfile = getLocationPlacementProfile('river_bridge', true);
+    assert.ok(bridgeProfile.actorBaseY >= 0.25, 'Bridge actors must stand on elevated roadway');
+
+    // 2. Enclosed buildings anchor to the rear with an open front plaza apron (z > 0.15)
+    const clinicProfile = getLocationPlacementProfile('clinic_pharmacy', true);
+    assert.equal(clinicProfile.layoutKind, 'rear_building');
+    assert.ok(clinicProfile.buildingOffsetZ < -0.25);
+    assert.equal(clinicProfile.showFrontApron, true);
+    for (let s = 0; s < 4; s++) {
+      const slot = getSurvivorSlotOffset('clinic_pharmacy', true, s, 4);
+      assert.ok(slot.z >= 0.15, `Survivor slot ${s} at clinic must stand in front apron`);
+    }
+    const flankZombie = getZombieSlotOffset('clinic_pharmacy', true, 0, 2);
+    assert.ok(Math.abs(flankZombie.x) >= 0.55, 'Zombies at enclosed buildings must stand on open flanks');
+
+    // 3. Living city ambience builds instanced leaves, dust, wind streaks, swaying trees and updates across all 3 moods
+    const ambience = createOutbreakCityAmbience(7.68, 5.76);
+    assert.equal(ambience.leafMesh.count, 48);
+    assert.equal(ambience.dustMesh.count, 56);
+    assert.equal(ambience.windStreaks.length, 6);
+    assert.ok(ambience.swayingTrees.length >= 8);
+
+    ambience.updateAmbience(0.016, 1.2, 'coop');
+    ambience.updateAmbience(0.016, 2.4, 'panic');
+    ambience.updateAmbience(0.016, 3.6, 'blackout');
+
+    disposeObjectTree(ambience.group);
+  } finally {
+    restoreDom();
+  }
+});
+

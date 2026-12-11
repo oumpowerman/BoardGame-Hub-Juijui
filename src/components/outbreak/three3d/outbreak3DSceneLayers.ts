@@ -13,11 +13,18 @@ import {
   createThreatBillboard,
   createZombieMiniature,
 } from './outbreak3DActorsAndFx';
+import { OutbreakCityAmbienceRig } from './outbreak3DAmbience';
 import {
   buildOutbreakLocationModel,
   createFogOfWarTileGroup,
   createTileObstacleOverlays,
 } from './outbreak3DBuildingsDistrict';
+import {
+  getLocationPlacementProfile,
+  getSurvivorSlotOffset,
+  getTankSlotOffset,
+  getZombieSlotOffset,
+} from './outbreak3DPlacementProfiles';
 import { OutbreakStageRig } from './outbreak3DStage';
 import { createTileCoordPlaqueTexture } from './outbreak3DTextures';
 
@@ -43,8 +50,14 @@ export function getDefaultCameraDistance(rows: number, cols: number): number {
 
 export interface SurvivorActorEntry {
   group: THREE.Group;
+  bodyRig: THREE.Object3D | null;
+  upperBody: THREE.Object3D | null;
+  headGroup: THREE.Object3D | null;
+  activeHalo: THREE.Mesh | null;
   targetX: number;
+  targetY: number;
   targetZ: number;
+  phaseSeed: number;
   signature: string;
 }
 
@@ -57,6 +70,7 @@ export interface ActiveBurstEntry {
 export interface Outbreak3DSceneContext {
   camera: THREE.PerspectiveCamera;
   stageRig: OutbreakStageRig;
+  ambienceRig: OutbreakCityAmbienceRig;
   tilesLayer: THREE.Group;
   survivorsLayer: THREE.Group;
   zombiesLayer: THREE.Group;
@@ -204,7 +218,7 @@ export function syncOutbreak3DSceneLayers(
       new THREE.MeshBasicMaterial({ map: plaqueTex })
     );
     plaque.rotation.x = -Math.PI / 2;
-    plaque.position.set(0, 0.032, 0.72);
+    plaque.position.set(0, 0.034, 0.74);
     tileGroup.add(plaque);
 
     const contentGroup = new THREE.Group();
@@ -277,7 +291,7 @@ export function syncOutbreak3DSceneLayers(
     });
   }
 
-  // 4. Smoothly positioned Survivor Miniatures
+  // 4. Smoothly positioned Survivor Miniatures (front plaza aprons + elevated rooftop/bridge decks)
   const activeSurvivorIds = new Set<string>();
   livingByTile.forEach((occupants, tileIndex) => {
     const tile = st.tiles[tileIndex];
@@ -285,16 +299,18 @@ export function syncOutbreak3DSceneLayers(
     const basePos = getTileWorldPos(tile.row, tile.col, st.gridRows, st.gridCols);
     occupants.forEach((p, slotIdx) => {
       activeSurvivorIds.add(p.id);
-      const angle =
-        occupants.length === 1
-          ? Math.PI * 0.35
-          : (slotIdx / occupants.length) * Math.PI * 1.15 - Math.PI * 0.1;
-      const radius = occupants.length === 1 ? 0.42 : 0.5;
-      const tx = basePos.x + Math.cos(angle) * radius;
-      const tz = basePos.z + Math.sin(angle) * radius * 0.72 + 0.16;
+      const offset = getSurvivorSlotOffset(
+        tile.typeId,
+        tile.revealed,
+        slotIdx,
+        occupants.length
+      );
+      const tx = basePos.x + offset.x;
+      const ty = offset.y;
+      const tz = basePos.z + offset.z;
 
       const isActiveTurn = st.subPhase === 'action' && st.activePlayerId === p.id;
-      const sig = `${p.characterId}:${isActiveTurn ? 1 : 0}:${
+      const sig = `${p.characterId}:${p.name}:${isActiveTurn ? 1 : 0}:${
         p.bittenThisRound ? 1 : 0
       }`;
       const existing = ctx.survivorActors.get(p.id);
@@ -307,19 +323,38 @@ export function syncOutbreak3DSceneLayers(
         }
         const mesh = createSurvivorMiniature({
           characterId: p.characterId,
+          displayName: p.name,
           isActiveTurn,
           bittenThisRound: p.bittenThisRound,
         });
-        mesh.position.set(prevPos ? prevPos.x : tx, 0.04, prevPos ? prevPos.z : tz);
+        mesh.position.set(
+          prevPos ? prevPos.x : tx,
+          prevPos ? prevPos.y : ty,
+          prevPos ? prevPos.z : tz
+        );
         ctx.survivorsLayer.add(mesh);
+
+        // Deterministic per-player animation phase offset so characters breathe/look independently
+        let hash = 0;
+        for (let c = 0; c < p.id.length; c++) {
+          hash = (hash * 31 + p.id.charCodeAt(c)) % 997;
+        }
+        const haloObj = mesh.getObjectByName('active_halo');
         ctx.survivorActors.set(p.id, {
           group: mesh,
+          bodyRig: mesh.getObjectByName('body_rig') ?? null,
+          upperBody: mesh.getObjectByName('upper_body') ?? null,
+          headGroup: mesh.getObjectByName('head_group') ?? null,
+          activeHalo: haloObj instanceof THREE.Mesh ? haloObj : null,
           targetX: tx,
+          targetY: ty,
           targetZ: tz,
+          phaseSeed: (hash / 997) * Math.PI * 2,
           signature: sig,
         });
       } else {
         existing.targetX = tx;
+        existing.targetY = ty;
         existing.targetZ = tz;
       }
     });
@@ -333,7 +368,7 @@ export function syncOutbreak3DSceneLayers(
     }
   }
 
-  // 5. Zombie Horde & Mutant Tank miniatures + threat badges
+  // 5. Zombie Horde & Mutant Tank miniatures + threat badges (matching elevated/flank profiles)
   while (ctx.zombiesLayer.children.length > 0) {
     const ch = ctx.zombiesLayer.children[0];
     ctx.zombiesLayer.remove(ch);
@@ -343,28 +378,26 @@ export function syncOutbreak3DSceneLayers(
   st.tiles.forEach((tile) => {
     if (tile.zombies <= 0 && tile.tankHp <= 0) return;
     const basePos = getTileWorldPos(tile.row, tile.col, st.gridRows, st.gridCols);
+    const tileProfile = getLocationPlacementProfile(tile.typeId, tile.revealed);
     const visualZombies = Math.min(4, tile.zombies);
     for (let z = 0; z < visualZombies; z++) {
       const zModel = createZombieMiniature(tile.index * 5 + z);
-      const angle = Math.PI + (z - (visualZombies - 1) / 2) * 0.62;
-      zModel.position.set(
-        basePos.x + Math.cos(angle) * 0.56,
-        0.04,
-        basePos.z + Math.sin(angle) * 0.44 - 0.12
-      );
+      const zOff = getZombieSlotOffset(tile.typeId, tile.revealed, z, visualZombies);
+      zModel.position.set(basePos.x + zOff.x, zOff.y, basePos.z + zOff.z);
       zModel.rotation.y = Math.atan2(
         basePos.x - zModel.position.x,
-        basePos.z - zModel.position.z
+        basePos.z + 0.35 - zModel.position.z
       );
       ctx.zombiesLayer.add(zModel);
     }
     if (tile.tankHp > 0) {
       const tank = createMutantTankMiniature(tile.tankHp);
-      tank.position.set(basePos.x + 0.46, 0.04, basePos.z - 0.32);
+      const tOff = getTankSlotOffset(tile.typeId, tile.revealed);
+      tank.position.set(basePos.x + tOff.x, tOff.y, basePos.z + tOff.z);
       ctx.zombiesLayer.add(tank);
     }
     const badge = createThreatBillboard(tile.zombies, tile.tankHp);
-    badge.position.set(basePos.x + 0.52, 0.96, basePos.z - 0.46);
+    badge.position.set(basePos.x + 0.56, tileProfile.actorBaseY + 0.94, basePos.z - 0.44);
     ctx.zombiesLayer.add(badge);
   });
 

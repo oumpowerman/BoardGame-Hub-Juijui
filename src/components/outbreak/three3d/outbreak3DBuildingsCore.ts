@@ -189,8 +189,8 @@ export function buildMallRooftopModel(ctx: OutbreakBuildingBuildContext): THREE.
   ]) {
     addCyl(g, 0.04, 0.05, 0.08, 8, bx, 0.48, bz, beaconMat, false);
   }
-  // Rooftop HVAC box
-  addBox(g, 0.24, 0.14, 0.16, -0.48, 0.5, 0.56, makeStd(0x64748b, 0.45, 0.55));
+  // Rooftop HVAC box tucked neatly at far rear-left corner so front rim is open for survivors
+  addBox(g, 0.22, 0.12, 0.16, -0.56, 0.5, -0.56, makeStd(0x64748b, 0.45, 0.55));
   return g;
 }
 
@@ -222,6 +222,19 @@ export function buildHighSchoolModel(ctx: OutbreakBuildingBuildContext): THREE.G
   }
   // Entrance steps
   addBox(g, 0.36, 0.07, 0.24, 0, 0.035, 0.22, makeStd(0x94a3b8, 0.85, 0.05));
+  // Small courtyard tree at rear-left corner that sways with the wind
+  const treeGroup = new THREE.Group();
+  treeGroup.position.set(-0.68, 0, -0.18);
+  treeGroup.userData.windSwayPhase = 0.6;
+  addCyl(treeGroup, 0.025, 0.035, 0.2, 6, 0, 0.1, 0, makeStd(0x5c4033, 0.9, 0.04));
+  const crown = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.14, 0),
+    makeStd(0x166534, 0.88, 0.03)
+  );
+  crown.position.y = 0.27;
+  crown.castShadow = true;
+  treeGroup.add(crown);
+  g.add(treeGroup);
   return g;
 }
 
@@ -233,8 +246,20 @@ export function buildConvenienceStoreModel(ctx: OutbreakBuildingBuildContext): T
   // Branded fascia strips (orange/green/red 24h style)
   addBox(g, 1.24, 0.09, 0.84, 0, 0.51, -0.1, makeStd(0xf97316, 0.4, 0.1, 0xf97316, glow * 0.55));
   addBox(g, 1.24, 0.05, 0.84, 0, 0.58, -0.1, makeStd(0x10b981, 0.4, 0.1, 0x10b981, glow * 0.55));
-  // Bright glass storefront
-  addBox(g, 0.94, 0.28, 0.04, 0, 0.18, 0.27, makeStd(0xbaf7ff, 0.15, 0.35, 0xfef9c3, glow), false);
+  // Bright glass storefront with subtle neon/fluorescent micro-flicker
+  const storefront = addBox(
+    g,
+    0.94,
+    0.28,
+    0.04,
+    0,
+    0.18,
+    0.27,
+    makeStd(0xbaf7ff, 0.15, 0.35, 0xfef9c3, glow),
+    false
+  );
+  storefront.userData.flickerPhase = 1.9;
+  storefront.userData.flickerBase = glow;
   // Rooftop condenser
   addBox(g, 0.26, 0.14, 0.22, -0.32, 0.66, -0.18, makeStd(0x64748b, 0.45, 0.6));
   // Side vending machine
@@ -249,8 +274,12 @@ export function buildClinicPharmacyModel(ctx: OutbreakBuildingBuildContext): THR
   addBox(g, 1.12, 0.09, 0.82, 0, 0.57, -0.1, makeStd(0x0d9488, 0.45, 0.15));
   // Glowing green pharmacy cross on roof
   const crossMat = makeStd(0x22c55e, 0.25, 0.1, 0x22c55e, glow);
-  addBox(g, 0.28, 0.09, 0.07, 0, 0.76, 0.18, crossMat);
-  addBox(g, 0.09, 0.28, 0.07, 0, 0.76, 0.18, crossMat);
+  const crossH = addBox(g, 0.28, 0.09, 0.07, 0, 0.76, 0.18, crossMat);
+  const crossV = addBox(g, 0.09, 0.28, 0.07, 0, 0.76, 0.18, crossMat);
+  crossH.userData.flickerPhase = 0.7;
+  crossH.userData.flickerBase = glow;
+  crossV.userData.flickerPhase = 0.7;
+  crossV.userData.flickerBase = glow;
   // Clinic glass entrance & canopy
   addBox(g, 0.48, 0.28, 0.04, 0, 0.16, 0.29, makeStd(0x99f6e4, 0.15, 0.4, 0x5eead4, glow * 0.45), false);
   addBox(g, 0.56, 0.05, 0.22, 0, 0.34, 0.36, makeStd(0x14b8a6, 0.45, 0.2));

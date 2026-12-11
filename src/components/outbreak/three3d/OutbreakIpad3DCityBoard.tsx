@@ -6,6 +6,7 @@ import {
   dampAlpha,
 } from '../../../utils/three3d/rendererCore';
 import { createRescueHelicopterModel } from './outbreak3DActorsAndFx';
+import { createOutbreakCityAmbience } from './outbreak3DAmbience';
 import {
   getDefaultCameraDistance,
   getTileWorldPos,
@@ -160,6 +161,8 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
     const boardW = gameStateRef.current.gridCols * TILE_PITCH;
     const boardD = gameStateRef.current.gridRows * TILE_PITCH;
     const stageRig = createOutbreakCityStage(scene, isSoftGl, boardW, boardD);
+    const ambienceRig = createOutbreakCityAmbience(boardW, boardD);
+    scene.add(ambienceRig.group);
 
     const tilesLayer = new THREE.Group();
     const survivorsLayer = new THREE.Group();
@@ -175,6 +178,7 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
     sceneRefs.current = {
       camera,
       stageRig,
+      ambienceRig,
       tilesLayer,
       survivorsLayer,
       zombiesLayer,
@@ -250,6 +254,7 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
         ? 'panic'
         : 'coop';
       ctx.stageRig.updateAtmosphere(dt, elapsed, mood);
+      ctx.ambienceRig.updateAmbience(dt, elapsed, mood);
 
       const orb = orbitRef.current;
       const camAlpha = dampAlpha(8.5, dt);
@@ -290,11 +295,22 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
       );
       camera.lookAt(_lookTarget);
 
+      // Living survivor locomotion (X/Y/Z glide + walk-hop) & idle micro-animations
       const moveAlpha = dampAlpha(7.5, dt);
+      const rotAlpha = dampAlpha(9, dt);
       ctx.survivorActors.forEach((entry) => {
+        const dx = entry.targetX - entry.group.position.x;
+        const dz = entry.targetZ - entry.group.position.z;
+        const horizDist = Math.hypot(dx, dz);
+
         entry.group.position.x = THREE.MathUtils.lerp(
           entry.group.position.x,
           entry.targetX,
+          moveAlpha
+        );
+        entry.group.position.y = THREE.MathUtils.lerp(
+          entry.group.position.y,
+          entry.targetY,
           moveAlpha
         );
         entry.group.position.z = THREE.MathUtils.lerp(
@@ -302,8 +318,47 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
           entry.targetZ,
           moveAlpha
         );
+
+        const isMoving = horizDist > 0.035;
+        if (entry.bodyRig) {
+          // Gentle tabletop walk-hop when relocating between tiles
+          entry.bodyRig.position.y = isMoving
+            ? Math.abs(Math.sin(elapsed * 12 + entry.phaseSeed)) * 0.09
+            : 0;
+          const targetYaw = isMoving
+            ? Math.atan2(dx, dz)
+            : Math.sin(elapsed * 0.55 + entry.phaseSeed) * 0.16;
+          entry.bodyRig.rotation.y = THREE.MathUtils.lerp(
+            entry.bodyRig.rotation.y,
+            targetYaw,
+            rotAlpha
+          );
+        }
+
+        // Subtle torso breathing & breeze sway
+        if (entry.upperBody) {
+          const breath = Math.sin(elapsed * 2.35 + entry.phaseSeed);
+          entry.upperBody.scale.set(1 - breath * 0.015, 1 + breath * 0.028, 1);
+          entry.upperBody.rotation.z =
+            Math.sin(elapsed * 1.3 + entry.phaseSeed) * (mood === 'panic' ? 0.05 : 0.026);
+        }
+
+        // Natural cautious look-around head turns
+        if (entry.headGroup) {
+          const lookWave = Math.sin(elapsed * 0.9 + entry.phaseSeed * 1.7);
+          const quickGlance = Math.sin(elapsed * 2.1 + entry.phaseSeed * 2.3) * 0.12;
+          entry.headGroup.rotation.y = lookWave * 0.34 + quickGlance;
+          entry.headGroup.rotation.x = Math.sin(elapsed * 1.65 + entry.phaseSeed) * 0.05;
+        }
+
+        // Smooth breathing glow on active turn ring
+        if (entry.activeHalo) {
+          const pulse = 1 + 0.09 * Math.sin(elapsed * 3.8);
+          entry.activeHalo.scale.setScalar(pulse);
+        }
       });
 
+      const foliageSwayAmp = mood === 'panic' ? 0.12 : mood === 'blackout' ? 0.045 : 0.075;
       ctx.tileGroupsByIndex.forEach((entry) => {
         const content = entry.group.getObjectByName('tile_content');
         if (content && entry.revealScale < 0.999) {
@@ -315,9 +370,44 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
             obj.rotation.y += obj.userData.spinSpeed * dt;
           }
           if (typeof obj.userData.fogBobPhase === 'number') {
+            const ph = obj.userData.fogBobPhase as number;
+            const orbitR = Number(obj.userData.fogOrbitRadius ?? 0.045);
+            const driftSpeed = mood === 'panic' ? 0.95 : 0.55;
+            obj.position.x =
+              Number(obj.userData.fogBaseX ?? obj.position.x) +
+              Math.cos(elapsed * driftSpeed + ph) * orbitR;
             obj.position.y =
-              obj.userData.fogBaseY +
-              Math.sin(elapsed * 1.4 + obj.userData.fogBobPhase) * 0.032;
+              Number(obj.userData.fogBaseY ?? 0.28) +
+              Math.sin(elapsed * 1.35 + ph) * 0.036;
+            obj.position.z =
+              Number(obj.userData.fogBaseZ ?? obj.position.z) +
+              Math.sin(elapsed * driftSpeed * 0.8 + ph) * orbitR * 0.8;
+            obj.rotation.y = Math.sin(elapsed * 0.32 + ph) * 0.22;
+          }
+          if (typeof obj.userData.windSwayPhase === 'number') {
+            const wp = obj.userData.windSwayPhase as number;
+            obj.rotation.z =
+              -Math.abs(Math.sin(elapsed * 1.7 + wp)) * foliageSwayAmp - foliageSwayAmp * 0.25;
+            obj.rotation.x = Math.cos(elapsed * 1.2 + wp) * foliageSwayAmp * 0.45;
+          }
+          if (typeof obj.userData.flickerPhase === 'number' && obj instanceof THREE.Mesh) {
+            const mat = obj.material as THREE.MeshStandardMaterial;
+            if (typeof mat.emissiveIntensity === 'number') {
+              const base = Number(obj.userData.flickerBase ?? 1);
+              const fp = obj.userData.flickerPhase as number;
+              const jitter =
+                mood === 'blackout'
+                  ? Math.sin(elapsed * 13 + fp) > 0.72
+                    ? 2.2
+                    : 0.45
+                  : 0.9 + 0.1 * Math.sin(elapsed * 6.5 + fp) * Math.cos(elapsed * 2.3 + fp);
+              mat.emissiveIntensity = base * jitter;
+            }
+          }
+          if (obj.userData.waterShimmer && obj instanceof THREE.Mesh) {
+            const mat = obj.material as THREE.MeshStandardMaterial;
+            const base = Number(obj.userData.waterBase ?? 0.28);
+            mat.emissiveIntensity = base + 0.1 * Math.sin(elapsed * 2.6);
           }
           if (obj.userData.pulseEmber) {
             obj.scale.setScalar(0.88 + 0.18 * Math.sin(elapsed * 5.2));
@@ -327,7 +417,15 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
 
       ctx.zombiesLayer.children.forEach((ch) => {
         if (typeof ch.userData.zombieSwayPhase === 'number') {
-          ch.rotation.z = Math.sin(elapsed * 2.4 + ch.userData.zombieSwayPhase) * 0.08;
+          const zp = ch.userData.zombieSwayPhase as number;
+          const upper = ch.getObjectByName('zombie_upper') ?? ch;
+          const speed = mood === 'panic' ? 3.2 : 2.3;
+          upper.rotation.z = Math.sin(elapsed * speed + zp) * 0.1;
+          upper.rotation.x = Math.cos(elapsed * speed * 0.7 + zp) * 0.06;
+          if (ch.userData.isMutantTank) {
+            const heave = 1 + Math.sin(elapsed * 2.2 + zp) * 0.04;
+            upper.scale.set(heave, 1 + Math.sin(elapsed * 2.2 + zp) * 0.03, heave);
+          }
         }
       });
 
@@ -337,6 +435,9 @@ export const OutbreakIpad3DCityBoard: React.FC<OutbreakIpad3DCityBoardProps> = (
         const tz = Number(ctx.helicopterGroup.userData.targetZ ?? 0);
         const landed = Boolean(ctx.helicopterGroup.userData.landed);
         const hoverBob = landed ? 0 : Math.sin(elapsed * 2.5) * 0.12;
+        if (!landed) {
+          ctx.helicopterGroup.rotation.y = Math.sin(elapsed * 0.55) * 0.18;
+        }
         const hAlpha = dampAlpha(3.2, dt);
         ctx.helicopterGroup.position.x = THREE.MathUtils.lerp(
           ctx.helicopterGroup.position.x,

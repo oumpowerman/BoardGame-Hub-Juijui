@@ -247,3 +247,58 @@ export function createThreatBadgeTexture(count: number, hasTank: boolean): THREE
   }
   return finalizeTexture(canvas, key);
 }
+
+export function createSurvivorBadgeTexture(opts: {
+  displayName: string;
+  roleShortTh: string;
+  roleHex: string;
+  isActiveTurn: boolean;
+  bittenThisRound: boolean;
+}): THREE.CanvasTexture {
+  const cleanName = (opts.displayName || 'ผู้รอดชีวิต').trim();
+  const shortName = cleanName.length > 7 ? `${cleanName.slice(0, 6)}…` : cleanName;
+  const key = `surv_badge_${shortName}_${opts.roleShortTh}_${opts.roleHex}_${
+    opts.isActiveTurn ? 1 : 0
+  }_${opts.bittenThisRound ? 1 : 0}`;
+  const cached = textureCache.get(key);
+  if (cached) return cached;
+
+  const { canvas, ctx } = createCanvas(256, 76);
+  if (ctx) {
+    // High-contrast rounded pill backing
+    ctx.fillStyle = opts.isActiveTurn ? 'rgba(24, 18, 6, 0.94)' : 'rgba(11, 18, 32, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 244, 64, 18);
+    ctx.fill();
+
+    // Border highlights active turn (amber) or public bitten alert (rose)
+    ctx.strokeStyle = opts.isActiveTurn
+      ? '#fbbf24'
+      : opts.bittenThisRound
+      ? '#fb7185'
+      : 'rgba(148, 163, 184, 0.72)';
+    ctx.lineWidth = opts.isActiveTurn ? 5 : 3.5;
+    ctx.stroke();
+
+    // Role color accent tab on left
+    ctx.fillStyle = opts.roleHex;
+    ctx.beginPath();
+    ctx.roundRect(12, 12, 68, 52, 12);
+    ctx.fill();
+
+    ctx.fillStyle = '#090d12';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.roleShortTh, 46, 39);
+
+    // Player short display name
+    ctx.fillStyle = opts.isActiveTurn ? '#fef08a' : '#f8fafc';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(shortName, 90, 39);
+  }
+  return finalizeTexture(canvas, key);
+}
+
