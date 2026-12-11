@@ -14,6 +14,8 @@ import {
   PlayRoyalDecreePayload,
 } from '../../../utils/ayutthayaEngine';
 
+import { AYUTTHAYA_DARK_MODAL_PROPS } from './ayutthayaModalTheme';
+
 export interface AyutthayaDecreeModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -57,15 +59,16 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
       onClose={onClose}
       title="📜 สารตราจากราชสำนักอโยธยา (Royal Decrees)"
       maxWidth="lg"
+      {...AYUTTHAYA_DARK_MODAL_PROPS}
     >
       <div className="space-y-4 text-sm text-slate-100">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-950/30 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-950/85 p-3.5">
           <div>
             <div className="font-bold text-amber-200">
               📜 จั่วการ์ดสารตราใหม่ (คงเหลือในสำรับ{' '}
               {gameState.decreeDeck.length} ใบ)
             </div>
-            <div className="mt-0.5 text-xs text-amber-100/80">
+            <div className="mt-0.5 text-xs text-amber-100/90">
               ต้นทุน: 🌾 ข้าว 1 + 🧣 ผ้าไหม 1 + 🏺 ดีบุก/เครื่องเทศ 1
             </div>
           </div>
@@ -73,14 +76,14 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
             type="button"
             disabled={!canBuy}
             onClick={onBuyDecree}
-            className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:opacity-40"
+            className="cursor-pointer rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:cursor-default disabled:opacity-40"
           >
             + จั่วการ์ดสารตรา 1 ใบ
           </button>
         </div>
 
-        <div className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-3 text-xs">
-          <div className="mb-2 font-bold text-slate-300">
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3 text-xs">
+          <div className="mb-2 font-bold text-amber-100">
             ตัวเลือกทรัพยากรสำหรับการ์ด &ldquo;เจ้ากรมท่า&rdquo; หรือ
             &ldquo;ผูกขาดพระคลังสินค้า&rdquo;:
           </div>
@@ -146,12 +149,12 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs font-bold text-slate-300">
+          <div className="text-xs font-bold text-amber-100">
             การ์ดสารตราในครอบครองของคุณ ({decreeHand.length} ใบ · ใช้ได้เทิร์นละ
             1 ใบ):
           </div>
           {decreeHand.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-6 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-6 text-center text-xs text-slate-300">
               ยังไม่มีการ์ดสารตราในมือ
             </div>
           ) : (
@@ -177,8 +180,8 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
                     key={card.id}
                     className={`flex flex-col justify-between rounded-xl border p-3 ${
                       card.played
-                        ? 'border-slate-800 bg-slate-900/40 opacity-60'
-                        : 'border-amber-500/40 bg-slate-900/90'
+                        ? 'border-slate-800 bg-slate-900/80 opacity-60'
+                        : 'border-amber-500/45 bg-slate-900/95'
                     }`}
                   >
                     <div>
@@ -200,7 +203,7 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
                             : 'พร้อมใช้งาน'}
                         </span>
                       </div>
-                      <p className="mt-1.5 text-xs text-slate-300">
+                      <p className="mt-1.5 text-xs text-slate-200">
                         {meta.descTh}
                       </p>
                     </div>
@@ -217,7 +220,7 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
                           });
                           onClose();
                         }}
-                        className="mt-3 w-full rounded-lg bg-amber-500 py-1.5 text-xs font-extrabold text-slate-950 shadow disabled:opacity-40"
+                        className="mt-3 w-full cursor-pointer rounded-lg bg-amber-500 py-1.5 text-xs font-extrabold text-slate-950 shadow disabled:cursor-default disabled:opacity-40"
                       >
                         ประกาศใช้สารตรานี้
                       </button>
@@ -233,7 +236,7 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300"
+            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
           >
             ปิดหน้าต่าง
           </button>

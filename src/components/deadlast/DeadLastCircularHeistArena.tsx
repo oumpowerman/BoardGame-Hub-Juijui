@@ -15,6 +15,7 @@ import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
   DEAD_LAST_SHOWDOWN_CARDS,
   getDeadLastColorMeta,
+  getDeadLastTargetScore,
 } from '../../data/deadLastData';
 import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
 import { computeDeadLastArenaLayout } from './deadLastArenaLayout';
@@ -76,7 +77,7 @@ export const DeadLastCircularHeistArena: React.FC<
     [room.dlAliveIds]
   );
   const scores = room.dlScores || {};
-  const targetScore = room.dlTargetScore || 25;
+  const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
   const centerPotCount = room.dlCenterPot?.length ?? 0;
   const lastVote = room.dlLastVoteResult;
   const showdown = room.dlShowdownResult;

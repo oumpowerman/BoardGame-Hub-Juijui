@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { BrandWordmark } from '../common/BrandWordmark';
 
 export type CafeCurtainDirection = 'forward' | 'backward';
 type CurtainPhase = 'idle' | 'entering' | 'holding' | 'exiting';
@@ -141,7 +142,7 @@ export const CafeRouteCurtain: React.FC<CafeRouteCurtainProps> = ({ state }) => 
             'radial-gradient(circle at 50% 42%, rgba(217, 119, 6, 0.10), transparent 62%)',
         }}
       >
-        {/* Centered TabletopNexus Emblem Only (Zero Text Clutter) */}
+        {/* Centered Boardgame ฮับ Emblem Only (Zero Text Clutter) */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: isForward ? 14 : -14 }}
           animate={
@@ -160,9 +161,7 @@ export const CafeRouteCurtain: React.FC<CafeRouteCurtainProps> = ({ state }) => 
             <span className="w-12 h-12 rounded-2xl bg-amber-800 text-white flex items-center justify-center shadow-md">
               <Dices className="w-6 h-6" />
             </span>
-            <span className="font-display font-extrabold text-3xl sm:text-4xl tracking-tight text-slate-900">
-              TabletopNexus
-            </span>
+            <BrandWordmark className="text-3xl sm:text-4xl tracking-tight" />
           </div>
 
           <motion.div

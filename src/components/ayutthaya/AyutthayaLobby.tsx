@@ -17,6 +17,7 @@ interface AyutthayaLobbyProps {
   currentUser: UserProfile;
   friends: UserProfile[];
   isLoading: boolean;
+  isIpadBoardView?: boolean;
   activeSpeakerMode: 'ipad' | 'host';
   isVoiceEnabled: boolean;
   isSfxEnabled: boolean;
@@ -31,6 +32,7 @@ interface AyutthayaLobbyProps {
   onOpenShareModal: () => void;
   onOpenRuleGuide: () => void;
   onOpenIpadModeHere: () => void;
+  onExitIpadModeHere?: () => void;
   onTestGmVoice: () => void;
   onToggleSpeakerMode: () => void;
   onInviteFriend: (friendUid: string) => void;
@@ -43,6 +45,7 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
   currentUser,
   friends,
   isLoading,
+  isIpadBoardView = false,
   activeSpeakerMode,
   isVoiceEnabled,
   isSfxEnabled,
@@ -57,6 +60,7 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
   onOpenShareModal,
   onOpenRuleGuide,
   onOpenIpadModeHere,
+  onExitIpadModeHere,
   onTestGmVoice,
   onToggleSpeakerMode,
   onInviteFriend,
@@ -77,6 +81,7 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
       minPlayers={3}
       maxPlayers={4}
       isIpadConnected={Boolean(room.ipadConnected)}
+      isIpadBoardView={isIpadBoardView}
       activeSpeakerMode={activeSpeakerMode}
       isVoiceEnabled={isVoiceEnabled}
       isSfxEnabled={isSfxEnabled}
@@ -88,12 +93,16 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
       subtitleText="3–4 คน · บริหารทรัพยากร 5 ชนิด ขุดคลอง สร้างเรือนแพ อัปเกรดเมืองท่า และใช้การ์ดสารตรา 25 ใบเพื่อพิชิต 10 คะแนนบารมี!"
       guideButtonLabel="คู่มือกติกาเจ้าสัว"
       testVoiceButtonLabel="ทดสอบเสียงพากย์เจ้ากรมท่า"
+      rulesDrawerTitle="เป้าหมายบารมี, แผนที่ & เสียงเจ้ากรมท่า"
+      rulesDrawerSummary={`เป้าหมาย ${gameState.targetPrestige} บารมี · แผนที่ #${gameState.mapSeed}`}
+      rulesDrawerStatusText={`${gameState.targetPrestige} บารมี`}
+      rulesDrawerStatusTone="neutral"
       ipadCardTitle="เชื่อมจอกลาง iPad แผนที่ลุ่มน้ำเจ้าพระยา"
       ipadCardSubtitle="วาง iPad กลางโต๊ะเพื่อแสดงแผนที่เกาะเมือง 19 ช่อง ท่าเรือสำเภา 9 แห่ง และทำเนียบคะแนนบารมี"
       ipadCardDescription="สแกน QR ด้วย iPad เพื่อเปิดโหมดจอกลางอัตโนมัติพร้อมเสียงพากย์เจ้ากรมท่าภาษาไทย"
       seatedSectionTitle="ทำเนียบเจ้าสัวในสำเภา"
       friendsInvitePromptText="เชิญสหายร่วมขบวนสำเภา:"
-      startButtonReadyLabel={`เปิดศึกการค้าอโยธยา (${players.length} เจ้าสัว)`}
+      startButtonReadyLabel={`เปิดศึกอโยธยา (${players.length} คน)`}
       waitingForHostText={`รอเจ้าภาพสำเภา (${room.hostName}) กดเริ่มบุกเบิกอโยธยา...`}
       onAddBot={onAddBot}
       onRemovePlayer={onRemovePlayer}
@@ -101,6 +110,7 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
       onOpenShareModal={onOpenShareModal}
       onOpenGuide={onOpenRuleGuide}
       onOpenIpadModeHere={onOpenIpadModeHere}
+      onExitIpadModeHere={onExitIpadModeHere}
       onTestGmVoice={onTestGmVoice}
       onToggleSpeakerMode={onToggleSpeakerMode}
       onInviteFriend={onInviteFriend}
@@ -135,8 +145,8 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
         <div className="space-y-3">
           {/* Quick Solo / Auto-fill 4 Merchant Lords Banner */}
           {isHost && players.length < 4 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-950/50 p-3">
-              <div className="min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-950/50 p-3">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-xs font-black text-amber-200">
                   ต้องการเล่นคนเดียวหรือเติมบอทเจ้าสัวให้ครบวง 4 คน?
                 </p>
@@ -148,7 +158,7 @@ export const AyutthayaLobby: React.FC<AyutthayaLobbyProps> = ({
                 type="button"
                 disabled={isLoading}
                 onClick={onAutoFillBots}
-                className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-black whitespace-nowrap text-slate-950 shadow hover:bg-amber-400 disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex min-h-[42px] sm:shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-black whitespace-nowrap text-slate-950 shadow hover:bg-amber-400 disabled:opacity-50"
               >
                 <Bot className="h-4 w-4 shrink-0" />
                 <span>เติมบอทเจ้าสัวครบ 4 คน</span>

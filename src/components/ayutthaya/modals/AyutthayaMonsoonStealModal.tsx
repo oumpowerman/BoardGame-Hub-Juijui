@@ -7,6 +7,7 @@ import {
   FLOODPLAIN_META,
 } from '../../../data/ayutthayaData';
 import { getTotalResourceCount } from '../../../utils/ayutthayaEngine';
+import { AYUTTHAYA_DARK_MODAL_PROPS } from './ayutthayaModalTheme';
 
 export interface AyutthayaMonsoonStealModalProps {
   isOpen: boolean;
@@ -44,6 +45,7 @@ export const AyutthayaMonsoonStealModal: React.FC<
       onClose={onClose}
       title="🌊 เลือกเจ้าสัวที่จะริบทรัพยากร"
       maxWidth="md"
+      {...AYUTTHAYA_DARK_MODAL_PROPS}
     >
       <div className="space-y-4 text-sm text-slate-100">
         <div className="rounded-xl border border-sky-500/40 bg-slate-900/95 p-3 text-xs text-sky-100">

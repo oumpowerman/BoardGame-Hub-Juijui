@@ -27,7 +27,10 @@ import {
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
-import { getDeadLastColorMeta } from '../../data/deadLastData';
+import {
+  getDeadLastColorMeta,
+  getDeadLastTargetScore,
+} from '../../data/deadLastData';
 import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
 import { DeadLastCircularHeistArena } from './DeadLastCircularHeistArena';
 import { DeadLastCinematicOverlays } from './DeadLastCinematicOverlays';
@@ -126,7 +129,7 @@ export const DeadLastIpadBoardView: React.FC<DeadLastIpadBoardViewProps> = ({
 
   const aliveSet = new Set(room.dlAliveIds || []);
   const scores = room.dlScores || {};
-  const targetScore = room.dlTargetScore || 25;
+  const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
   const livingPlayers = players.filter((p) => aliveSet.has(p.id));
 
   const sortedStandings = [...players].sort(

@@ -12,6 +12,7 @@ import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import {
   DEAD_LAST_SHOWDOWN_CARDS,
   getDeadLastColorMeta,
+  getDeadLastTargetScore,
 } from '../../data/deadLastData';
 
 interface DeadLastRuleGuideModalProps {
@@ -37,8 +38,8 @@ export const DeadLastRuleGuideModal: React.FC<DeadLastRuleGuideModalProps> = ({
           </h4>
           <p>
             แต่ละรอบจะวางแท่งทองคำคว่ำหน้าไว้กลางโต๊ะเพิ่ม{' '}
-            <strong>4 แท่ง</strong> (แต้มลับใบละ 3, 4 หรือ 5 แต้ม — หากมีทองค้างจากรอบก่อนจะทบเพิ่มเป็น 6–8+ แท่ง!) ผู้เล่นที่สะสมทองครบ{' '}
-            <strong>25 แต้ม</strong> (สำหรับ 4–9 คน) หรือ <strong>24 แต้ม</strong>{' '}
+            <strong>3 แท่ง</strong> (แต้มลับใบละ 1, 2 หรือ 3 แต้ม — หากมีทองค้างจากรอบก่อนจะทบเพิ่มได้!) ผู้เล่นที่สะสมทองครบ{' '}
+            <strong>15 แต้ม</strong> (สำหรับ 4–9 คน) หรือ <strong>12 แต้ม</strong>{' '}
             (สำหรับ 10–12 คน) เป็นคนแรกจะชนะเกม! หากคะแนนนำเสมอกัน 2 คนจะตัดสินด้วย Final Showdown หรือหากเสมอ 3 คนขึ้นไปจะดวลคัดออกเฉพาะกลุ่มผู้นำที่เสมอกัน
           </p>
         </section>
@@ -133,7 +134,7 @@ export const DeadLastRoundEndView: React.FC<DeadLastRoundEndViewProps> = ({
   const summary = room.dlRoundSummary;
   const showdown = room.dlShowdownResult;
   const scores = room.dlScores || {};
-  const targetScore = room.dlTargetScore || 25;
+  const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
 
   const sortedPlayers = [...players].sort(
     (a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0)

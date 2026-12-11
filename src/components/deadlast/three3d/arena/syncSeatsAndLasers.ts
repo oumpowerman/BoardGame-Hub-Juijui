@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { getDeadLastColorMeta } from '../../../../data/deadLastData';
+import {
+  getDeadLastColorMeta,
+  getDeadLastTargetScore,
+} from '../../../../data/deadLastData';
 import { FirestorePlayer, FirestoreRoom } from '../../../../firebase/tableService';
 import { getEliminationReasonLabelTh } from '../../../../utils/deadLastEngine';
 import {
@@ -93,7 +96,7 @@ export function syncSeatsAndLasers(
   );
   const aliveSet = new Set(room.dlAliveIds || []);
   const scores = room.dlScores || {};
-  const targetScore = room.dlTargetScore || 25;
+  const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
   const lastVote = room.dlLastVoteResult;
   const isRevealingVotes =
     room.status === 'dl_vote_reveal' || room.status === 'dl_ambush_revenge';

@@ -331,7 +331,7 @@ export const SuperAdminDashboardScreen: React.FC<
               Admin Command Center
             </div>
             <div className="text-sm font-bold text-slate-900 truncate mt-0.5">
-              TabletopNexus Ops
+              Boardgame ฮับ Ops
             </div>
           </div>
           <button

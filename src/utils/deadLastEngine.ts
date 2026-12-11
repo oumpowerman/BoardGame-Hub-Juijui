@@ -150,16 +150,29 @@ export function resolveDeadLastVotes(
     }
   }
 
+  const survivorSet = new Set(survivorsBeforeRevenge);
+  const filteredAmbushers = successfulAmbushers
+    .map((a) => ({
+      ...a,
+      voterIds: a.voterIds.filter((vid) => survivorSet.has(vid)),
+    }))
+    .filter((a) => a.voterIds.length > 0);
+
   const targetLabel = targetIds
     .map((id) => playerNames[id] || 'ผู้เล่น')
     .join(' และ ');
 
   let summaryTh = '';
-  if (successfulAmbushers.length > 0) {
-    const ambNames = successfulAmbushers
+  if (filteredAmbushers.length > 0) {
+    const ambNames = filteredAmbushers
       .map((a) => playerNames[a.ambusherId] || 'ผู้เล่น')
       .join(' และ ');
     summaryTh = `หักมุม! ${ambNames} รู้ทันเปิด AMBUSH รอดตายสำเร็จ และกำลังเลือกสวนกลับคนที่โหวต!`;
+  } else if (successfulAmbushers.length > 0) {
+    const ambNames = successfulAmbushers
+      .map((a) => playerNames[a.ambusherId] || 'ผู้เล่น')
+      .join(' และ ');
+    summaryTh = `หักมุม! ${ambNames} รอดตายด้วย AMBUSH และผู้โหวตทั้งหมดตกรอบไปพร้อมกันแล้ว!`;
   } else {
     const minorityCount = eliminated.filter(
       (e) => e.reason === 'minority_vote' || e.reason === 'failed_ambush'
@@ -175,7 +188,7 @@ export function resolveDeadLastVotes(
     tally,
     topVoteCount,
     targetIds,
-    successfulAmbushers,
+    successfulAmbushers: filteredAmbushers,
     eliminated,
     survivorsBeforeRevenge,
     summaryTh,
@@ -277,7 +290,7 @@ export function resolveDeadLastShowdown(
 }
 
 /**
- * Checks whether someone has reached or exceeded targetScore (25 for 4-9p, 24 for 10-12p).
+ * Checks whether someone has reached or exceeded targetScore (15 for 4-9p, 12 for 10-12p).
  */
 export function evaluateDeadLastVictory(
   scores: Record<string, number>,

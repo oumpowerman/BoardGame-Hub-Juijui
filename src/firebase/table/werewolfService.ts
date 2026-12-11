@@ -1,4 +1,9 @@
-import { doc, runTransaction, updateDoc } from '../../services/roomPersistenceBridge';
+import {
+  doc,
+  getDoc,
+  runTransaction,
+  updateDoc,
+} from '../../services/roomPersistenceBridge';
 import { db, handleFirestoreError, OperationType } from '../config';
 import { FirestorePlayer, FirestoreRoom } from './types';
 import {
@@ -105,8 +110,12 @@ export async function autoFillWerewolfBots(
   roomId: string,
   targetCount: number = 5
 ): Promise<void> {
-  const clampedTarget = Math.max(3, Math.min(10, targetCount));
   try {
+    const roomSnap = await getDoc(doc(db, 'rooms', roomId));
+    const roomMax = roomSnap.exists()
+      ? Math.max(3, Math.min(10, Number((roomSnap.data() as FirestoreRoom).maxPlayers) || 10))
+      : 10;
+    const clampedTarget = Math.max(3, Math.min(roomMax, Math.round(targetCount)));
     const seated = await ensureMinimumPlayersWithBots(roomId, clampedTarget);
     await syncRoomPlayerCount(roomId);
     await updateWerewolfLobbySettings(roomId, {
@@ -395,6 +404,7 @@ export async function submitWerewolfVote(
 ): Promise<void> {
   const roomRef = doc(db, 'rooms', roomId);
   let resolvedForElo: WerewolfResolution | null = null;
+  let seatedEloParticipants: FirestorePlayer[] = players;
   let shouldRecordElo = false;
 
   try {
@@ -431,6 +441,17 @@ export async function submitWerewolfVote(
         };
         resolvedForElo = resolution;
         shouldRecordElo = !current.eloRecorded;
+        const playerById = new Map(players.map((p) => [p.id, p]));
+        seatedEloParticipants = Object.values(current.seatRoles).map(
+          (seat) =>
+            playerById.get(seat.playerId) || {
+              id: seat.playerId,
+              name: seat.playerName,
+              isHost: false,
+              isReady: true,
+              joinedAt: room.createdAt,
+            }
+        );
 
         tx.update(roomRef, {
           status: 'ww_finished',
@@ -454,11 +475,15 @@ export async function submitWerewolfVote(
       const winnerSet = new Set<string>(
         (resolvedForElo as WerewolfResolution).winnerPlayerIds
       );
-      await recordGameEloUpdates(
-        players,
-        'คืนหมาป่า (One Night Werewolf)',
-        (p) => winnerSet.has(p.id)
-      );
+      try {
+        await recordGameEloUpdates(
+          seatedEloParticipants,
+          'คืนหมาป่า (One Night Werewolf)',
+          (p) => winnerSet.has(p.id)
+        );
+      } catch (eloError) {
+        console.warn('Werewolf ELO update skipped:', eloError);
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -471,6 +496,7 @@ export async function forceResolveWerewolfVotes(
 ): Promise<void> {
   const roomRef = doc(db, 'rooms', roomId);
   let resolvedForElo: WerewolfResolution | null = null;
+  let seatedEloParticipants: FirestorePlayer[] = players;
   let shouldRecordElo = false;
 
   try {
@@ -491,6 +517,17 @@ export async function forceResolveWerewolfVotes(
       };
       resolvedForElo = resolution;
       shouldRecordElo = !current.eloRecorded;
+      const playerById = new Map(players.map((p) => [p.id, p]));
+      seatedEloParticipants = Object.values(current.seatRoles).map(
+        (seat) =>
+          playerById.get(seat.playerId) || {
+            id: seat.playerId,
+            name: seat.playerName,
+            isHost: false,
+            isReady: true,
+            joinedAt: room.createdAt,
+          }
+      );
 
       tx.update(roomRef, {
         status: 'ww_finished',
@@ -504,11 +541,15 @@ export async function forceResolveWerewolfVotes(
       const winnerSet = new Set<string>(
         (resolvedForElo as WerewolfResolution).winnerPlayerIds
       );
-      await recordGameEloUpdates(
-        players,
-        'คืนหมาป่า (One Night Werewolf)',
-        (p) => winnerSet.has(p.id)
-      );
+      try {
+        await recordGameEloUpdates(
+          seatedEloParticipants,
+          'คืนหมาป่า (One Night Werewolf)',
+          (p) => winnerSet.has(p.id)
+        );
+      } catch (eloError) {
+        console.warn('Werewolf ELO update skipped:', eloError);
+      }
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -566,11 +607,14 @@ export async function forceSkipCurrentNightStep(roomId: string): Promise<void> {
       const nextIdx = current.nightStepIndex + 1;
       const nowMs = Date.now();
       if (nextIdx < current.nightQueue.length) {
+        const nextRole = current.nightQueue[nextIdx];
         tx.update(roomRef, {
           gameState: {
             ...current,
             nightStepIndex: nextIdx,
             nightStepStartedAt: new Date(nowMs).toISOString(),
+            lastEventId: `ww_skip_${nextIdx}_${nowMs}`,
+            lastEventSummaryTh: `ข้ามไปคิวกลางคืนลำดับที่ ${nextIdx + 1}: ${nextRole}`,
           } as unknown as Record<string, unknown>,
           ...buildRoomActivityTimestamps(nowMs),
         });
@@ -583,6 +627,8 @@ export async function forceSkipCurrentNightStep(roomId: string): Promise<void> {
             nightStepIndex: current.nightQueue.length,
             nightStepStartedAt: null,
             discussionEndsAt: new Date(nowMs + discussionMs).toISOString(),
+            lastEventId: `ww_dawn_skip_${nowMs}`,
+            lastEventSummaryTh: 'อรุณสวัสดิ์! เริ่มจับเวลาถกเถียงหาตัวมนุษย์หมาป่า',
           } as unknown as Record<string, unknown>,
           ...buildRoomActivityTimestamps(nowMs),
         });

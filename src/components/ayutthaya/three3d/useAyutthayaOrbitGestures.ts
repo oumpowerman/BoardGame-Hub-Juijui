@@ -26,11 +26,33 @@ export interface UseAyutthayaOrbitOptions {
   maxPanZ?: number;
   isPanModeRef: React.MutableRefObject<boolean>;
   onUserInteract?: () => void;
+  onTap?: (clientX: number, clientY: number) => void;
 }
 
 interface ActivePointer {
   x: number;
   y: number;
+}
+
+export interface AyutthayaTapReleaseCheck {
+  eventType: string;
+  wasTracked: boolean;
+  remainingPointers: number;
+  moved: boolean;
+  wasMultiTouch: boolean;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+}
+
+export function evaluateAyutthayaTapRelease(
+  check: AyutthayaTapReleaseCheck
+): boolean {
+  if (check.eventType === 'pointercancel') return false;
+  if (!check.wasTracked || check.remainingPointers !== 0) return false;
+  if (check.moved || check.wasMultiTouch) return false;
+  return Math.hypot(check.endX - check.startX, check.endY - check.startY) <= 10;
 }
 
 /**
@@ -50,10 +72,13 @@ export function useAyutthayaOrbitGestures(options: UseAyutthayaOrbitOptions) {
     maxPanZ = 4.2,
     isPanModeRef,
     onUserInteract,
+    onTap,
   } = options;
 
   const onUserInteractRef = useRef(onUserInteract);
   onUserInteractRef.current = onUserInteract;
+  const onTapRef = useRef(onTap);
+  onTapRef.current = onTap;
 
   const orbitRef = useRef<AyutthayaOrbitState>({
     targetAzimuth: defaultAzimuth,
@@ -217,7 +242,30 @@ export function useAyutthayaOrbitGestures(options: UseAyutthayaOrbitOptions) {
 
   const handlePointerUpOrCancel = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      const wasTracked = pointersRef.current.has(e.pointerId);
       pointersRef.current.delete(e.pointerId);
+
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+
+      const tg = tapGuardRef.current;
+      if (
+        evaluateAyutthayaTapRelease({
+          eventType: e.type,
+          wasTracked,
+          remainingPointers: pointersRef.current.size,
+          moved: tg.moved,
+          wasMultiTouch: tg.wasMultiTouch,
+          startX: tg.startX,
+          startY: tg.startY,
+          endX: e.clientX,
+          endY: e.clientY,
+        })
+      ) {
+        onTapRef.current?.(e.clientX, e.clientY);
+      }
+
       if (pointersRef.current.size < 2) {
         pinchPrevDistRef.current = null;
       }

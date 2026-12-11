@@ -176,6 +176,7 @@ export function useAyutthayaGameMaster({
   }, [
     activeRoom,
     players,
+    currentUid,
     coordinatorOffsetMs,
     gameState.subPhase,
     gameState.activePlayerId,

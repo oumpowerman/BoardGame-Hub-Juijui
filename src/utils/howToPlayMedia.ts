@@ -253,7 +253,7 @@ export function sanitizeHowToPlayCards(
     const stepLabel = String(item.stepLabel || fallbackStepLabel)
       .trim()
       .slice(0, 40);
-    const title = String(item.title || 'ตัวอย่างการเล่น TabletopNexus')
+    const title = String(item.title || 'ตัวอย่างการเล่น Boardgame ฮับ')
       .trim()
       .slice(0, 100);
     const caption = String(item.caption || '').trim().slice(0, 240);
@@ -261,7 +261,7 @@ export function sanitizeHowToPlayCards(
     cleaned.push({
       id: uniqueId,
       stepLabel: stepLabel || fallbackStepLabel,
-      title: title || 'ตัวอย่างการเล่น TabletopNexus',
+      title: title || 'ตัวอย่างการเล่น Boardgame ฮับ',
       caption,
       mediaType,
       mediaUrl,

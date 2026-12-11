@@ -14,6 +14,7 @@ import { LandingGamesGallery } from './LandingGamesGallery';
 import { LandingPricingSection } from './LandingPricingSection';
 import type { PaidPackageTierId } from './LandingPurchaseModal';
 import { LandingFaqSection } from './LandingFaqSection';
+import { BrandWordmark } from '../common/BrandWordmark';
 
 const LazyLandingPurchaseModal = lazy(() =>
   import('./LandingPurchaseModal').then((mod) => ({
@@ -210,9 +211,7 @@ export const LandingPageScreen: React.FC<LandingPageScreenProps> = ({
             <span className="w-8 h-8 rounded-lg bg-amber-800 text-white flex items-center justify-center">
               <Dices className="w-4 h-4" />
             </span>
-            <span className="font-display font-extrabold text-lg tracking-tight text-slate-900">
-              TabletopNexus
-            </span>
+            <BrandWordmark className="text-lg tracking-tight" />
           </a>
 
           {/* Zone 2: 4 Single-line Anchor Links */}
@@ -479,9 +478,7 @@ export const LandingPageScreen: React.FC<LandingPageScreenProps> = ({
               <span className="w-7 h-7 rounded-md bg-amber-800 text-white flex items-center justify-center">
                 <Dices className="w-3.5 h-3.5" />
               </span>
-              <span className="font-display font-extrabold text-base text-slate-900">
-                TabletopNexus
-              </span>
+              <BrandWordmark className="text-base" />
             </div>
             <p className="text-xs text-stone-500 mt-2">
               คลัง {TOTAL_GAMES} ปาร์ตี้บอร์ดเกมภาษาไทย · เล่นสดผ่านเบราว์เซอร์กับแก๊งเพื่อน

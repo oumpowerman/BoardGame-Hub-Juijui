@@ -48,7 +48,8 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
   onHideHeader,
 }) => {
   return (
-    <div className="max-w-4xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2 pb-3">
+    <header className="sticky top-0 z-30 -mx-3 sm:-mx-6 -mt-3 sm:-mt-6 px-3 sm:px-6 py-2.5 mb-3 bg-[#FFFDF9]/92 backdrop-blur-md border-b border-amber-200/70">
+      <div className="max-w-4xl mx-auto w-full min-w-0 flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         <button
           type="button"
@@ -132,6 +133,7 @@ export const DoraemonTopBar: React.FC<DoraemonTopBarProps> = ({
           </button>
         )}
       </div>
-    </div>
+      </div>
+    </header>
   );
 };

@@ -217,6 +217,7 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
         openShareModal,
         openGuideModal,
         openIpadModeHere,
+        exitIpadModeHere,
       }) => {
         const handleStartGame = async () => {
           await runStartGameWithTransition(async () => {
@@ -279,15 +280,7 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
               onOpenShareModal={openShareModal}
               onOpenRuleGuide={openGuideModal}
               onOpenIpadModeHere={() => void openIpadModeHere()}
-              onSwitchBackToMobileSeat={() => {
-                setIsIpadBoardView(false);
-                void joinTableRoom(
-                  room.id,
-                  currentUser.accountName,
-                  currentUser.avatarUrl
-                );
-                showToast('สลับกลับเป็นโหมดผู้เล่นบนมือถือแล้ว');
-              }}
+              onSwitchBackToMobileSeat={() => void exitIpadModeHere()}
               onTestGmVoice={audio.testGmVoice}
               onToggleSpeakerMode={() => void audio.toggleSpeakerMode()}
               onInviteFriend={(fUid) => {

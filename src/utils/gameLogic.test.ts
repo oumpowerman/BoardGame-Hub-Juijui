@@ -104,6 +104,7 @@ test('ELO delta and leaderboard update sort players accurately', () => {
         doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        'outbreak-district': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
       },
     },
     {
@@ -131,6 +132,7 @@ test('ELO delta and leaderboard update sort players accurately', () => {
         doraemon: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         saboteur: { elo: 1500, matches: 0, wins: 0, winRate: 0 },
         'dead-last': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
+        'outbreak-district': { elo: 1500, matches: 0, wins: 0, winRate: 0 },
       },
     },
   ];

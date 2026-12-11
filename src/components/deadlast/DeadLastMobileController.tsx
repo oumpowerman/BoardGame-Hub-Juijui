@@ -18,6 +18,7 @@ import {
   DEAD_LAST_SHOWDOWN_CARDS,
   DeadLastShowdownChoice,
   getDeadLastColorMeta,
+  getDeadLastTargetScore,
 } from '../../data/deadLastData';
 import { getEliminationReasonLabelTh } from '../../utils/deadLastEngine';
 import {
@@ -87,7 +88,7 @@ export const DeadLastMobileController: React.FC<
   const myColor = getDeadLastColorMeta(myPlayer?.dlColorId);
   const scores = room.dlScores || {};
   const myScore = myPlayer ? scores[myPlayer.id] ?? 0 : 0;
-  const targetScore = room.dlTargetScore || 25;
+  const targetScore = room.dlTargetScore || getDeadLastTargetScore(players.length);
   const livingPlayers = players.filter((p) => aliveSet.has(p.id));
   const lockedVoteCount = livingPlayers.filter((p) =>
     Boolean(p.dlVoteTargetId)

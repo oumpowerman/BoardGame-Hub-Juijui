@@ -11,6 +11,7 @@ import { FirestorePlayer, FirestoreRoom } from './types';
 import { PlayableGameSlug } from '../../config/gameSlugs';
 import { buildDefaultLobbyWerewolfState } from '../../utils/werewolfEngine';
 import { buildDefaultLobbyAyutthayaState } from '../../utils/ayutthayaEngine';
+import { buildDefaultLobbyOutbreakState } from '../../utils/outbreak/outbreakMapAndSetup';
 
 export const ROOM_INACTIVITY_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours from last activity
 export const EMPTY_ROOM_INACTIVITY_TTL_MS = 15 * 60 * 1000; // 15 minutes for abandoned 0-player rooms
@@ -154,6 +155,15 @@ export function buildInitialGameScopedRoomFields(
           0,
           Math.floor(Math.random() * 9000000) + 1000000
         ) as unknown as Record<string, unknown>,
+      };
+    case 'outbreak-district':
+      return {
+        ipadConnected: false,
+        speakerMode: 'ipad',
+        gameState: buildDefaultLobbyOutbreakState('quick', 4, 0) as unknown as Record<
+          string,
+          unknown
+        >,
       };
   }
 }

@@ -9,6 +9,7 @@ import { FirestorePlayer, FirestoreRoom } from '../types';
 import { buildRoomActivityTimestamps } from '../roomHelpers';
 import { recordGameEloUpdates } from '../leaderboardService';
 import {
+  DEAD_LAST_GOLD_BARS_PER_ROUND,
   buildShuffledGoldDeck,
   drawGoldBars,
   getDeadLastTargetScore,
@@ -103,7 +104,7 @@ export async function advanceDeadLastNextRoundOrFinish(
           const carryoverPot = room.dlCenterPot || [];
           const drawnRes = drawGoldBars(
             room.dlGoldDeck || buildShuffledGoldDeck(),
-            4
+            DEAD_LAST_GOLD_BARS_PER_ROUND
           );
           const nextPot = [...carryoverPot, ...drawnRes.drawn];
 
@@ -125,6 +126,8 @@ export async function advanceDeadLastNextRoundOrFinish(
 
           tx.update(roomRef, {
             status: 'dl_showdown',
+            dlRoundNumber: (room.dlRoundNumber || 1) + 1,
+            dlVoteTurnNumber: 1,
             dlGoldDeck: drawnRes.remainingDeck,
             dlCenterPot: nextPot,
             dlAliveIds: check.tiedIds,

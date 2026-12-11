@@ -17,6 +17,7 @@ interface SaboteurLobbyProps {
   currentUser: UserProfile;
   friends: UserProfile[];
   isLoading: boolean;
+  isIpadBoardView?: boolean;
   activeSpeakerMode: 'ipad' | 'host';
   isVoiceEnabled: boolean;
   isSfxEnabled: boolean;
@@ -30,6 +31,7 @@ interface SaboteurLobbyProps {
   onOpenShareModal: () => void;
   onOpenRoleGuide: () => void;
   onOpenIpadModeHere: () => void;
+  onExitIpadModeHere?: () => void;
   onTestGmVoice: () => void;
   onToggleSpeakerMode: () => void;
   onInviteFriend: (friendUid: string) => void;
@@ -42,6 +44,7 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
   currentUser,
   friends,
   isLoading,
+  isIpadBoardView = false,
   activeSpeakerMode,
   isVoiceEnabled,
   isSfxEnabled,
@@ -55,6 +58,7 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
   onOpenShareModal,
   onOpenRoleGuide,
   onOpenIpadModeHere,
+  onExitIpadModeHere,
   onTestGmVoice,
   onToggleSpeakerMode,
   onInviteFriend,
@@ -68,6 +72,11 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
     previewPlayerCount,
     roleConfig
   );
+  const enabledSpecialCount = [
+    roleConfig.enableBoss,
+    roleConfig.enableProfiteer,
+    roleConfig.enableGeologist,
+  ].filter(Boolean).length;
 
   return (
     <TabletopLobbyTemplate
@@ -81,6 +90,7 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
       minPlayers={3}
       maxPlayers={10}
       isIpadConnected={Boolean(room.sabIpadConnected)}
+      isIpadBoardView={isIpadBoardView}
       activeSpeakerMode={activeSpeakerMode}
       isVoiceEnabled={isVoiceEnabled}
       isSfxEnabled={isSfxEnabled}
@@ -91,12 +101,18 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
       subtitleText="ภาคเสริมเต็มรูปแบบ: ทีมน้ำเงิน vs ทีมเขียว, Boss, Profiteer, Geologist, ประตูทีม, สะพาน, บันได และคริสตัล"
       guideButtonLabel="กติกา & บทบาท"
       testVoiceButtonLabel="ทดสอบเสียงพากย์ GM & เอฟเฟกต์เหมือง"
+      rulesDrawerTitle="จำนวนรอบ, บทบาทพิเศษ & เสียง GM"
+      rulesDrawerSummary={`${
+        totalRounds === 1 ? '1 รอบไว' : '3 รอบสะสมทอง'
+      } · เปิดบทพิเศษ ${enabledSpecialCount}/3 บท`}
+      rulesDrawerStatusText={`${totalRounds} รอบ`}
+      rulesDrawerStatusTone="neutral"
       ipadCardTitle="เชื่อมจอกลาง iPad เป็นกระดานเหมืองใหญ่"
       ipadCardSubtitle="สแกน QR ด้วย iPad เพื่อโชว์แผนที่กลางโต๊ะ (มือถือทุกคนไว้ถือไพ่และกดวาง)"
       ipadCardDescription="เปิดกล้องบน iPad สแกน QR นี้เพื่อเข้าสู่โหมดกระดานเหมืองกลางโต๊ะทันที โดย iPad จะไม่ถูกนับเป็นที่นั่งผู้เล่นและไม่แอบโชว์บทบาทลับของใคร"
       seatedSectionTitle="ผู้เล่นที่โต๊ะ"
       friendsInvitePromptText="เพื่อนที่พร้อมชวนเข้าโต๊ะ:"
-      startButtonReadyLabel={`เริ่มขุดเหมือง Saboteur 2 (${totalRounds} รอบ · ${players.length} คน)`}
+      startButtonReadyLabel={`เริ่มขุดเหมือง (${players.length} คน)`}
       waitingForHostText={`รอโฮสต์ (${room.hostName}) กดเริ่มเกมซาโบทัว 2...`}
       onAddBot={onAddBot}
       onRemovePlayer={onRemovePlayer}
@@ -104,6 +120,7 @@ export const SaboteurLobby: React.FC<SaboteurLobbyProps> = ({
       onOpenShareModal={onOpenShareModal}
       onOpenGuide={onOpenRoleGuide}
       onOpenIpadModeHere={onOpenIpadModeHere}
+      onExitIpadModeHere={onExitIpadModeHere}
       onTestGmVoice={onTestGmVoice}
       onToggleSpeakerMode={onToggleSpeakerMode}
       onInviteFriend={onInviteFriend}

@@ -160,12 +160,12 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
     return (
       <div className="space-y-5 py-1">
         {/* Active Account Display */}
-        <div className="p-4 bg-white/95 border border-amber-200/80 rounded-2xl shadow-xs flex items-center justify-between gap-3">
-          <div>
+        <div className="p-4 bg-white/95 border border-amber-200/80 rounded-2xl shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="min-w-0">
             <span className="text-xs text-slate-500 block">
               เข้าเล่นในชื่อ Account:
             </span>
-            <span className="text-base font-extrabold text-slate-900">
+            <span className="text-base font-extrabold text-slate-900 break-words">
               {playerName}
             </span>
           </div>
@@ -173,7 +173,7 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
             <button
               type="button"
               onClick={onOpenFriendModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-xs font-bold rounded-xl transition-colors cursor-pointer sm:shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5 text-rose-600" />
               <span>จัดการเพื่อน ({friends.length})</span>
@@ -533,20 +533,26 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
 
       {/* Seated Players Grid (4 to 8 Players) */}
       <div className="p-4 sm:p-5 bg-white border border-amber-100 rounded-3xl shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100">
-          <span className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-            <Users className="w-4 h-4 text-amber-600" />
-            <span>ที่นั่งรอบก้อนชีส ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน · เล่นได้ 4–{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน)</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-100">
+          <span className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5 min-w-0">
+            <Users className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              ที่นั่งรอบก้อนชีส ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน ·{' '}
+              {(Math.max(2, Number(currentRoom.maxPlayers) || 8)) <= 4
+                ? `เล่นได้ ${Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน`
+                : `เล่นได้ 4–${Math.max(2, Number(currentRoom.maxPlayers) || 8)} คน`}
+              )
+            </span>
           </span>
 
           {isHost && players.length < Math.max(2, Number(currentRoom.maxPlayers) || 8) && onAddPracticeTablemate && (
             <button
               type="button"
               onClick={onAddPracticeTablemate}
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 px-3 py-1.5 rounded-xl transition-colors cursor-pointer min-h-[34px]"
+              className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 px-3 py-1.5 rounded-xl transition-colors cursor-pointer sm:shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5 text-amber-700" />
-              <span>+ เติมบอท 1 ที่นั่ง ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)})</span>
+              <span>เติมบอท 1 ที่นั่ง ({players.length}/{Math.max(2, Number(currentRoom.maxPlayers) || 8)})</span>
             </button>
           )}
         </div>
@@ -555,13 +561,13 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
           {players.map((p, idx) => (
             <div
               key={p.id}
-              className={`p-3 rounded-2xl border flex items-center justify-between text-xs sm:text-sm ${
+              className={`p-3 rounded-2xl border flex items-center justify-between gap-2 min-w-0 text-xs sm:text-sm ${
                 p.id === currentUid
                   ? 'bg-amber-50/80 border-amber-300 text-amber-900 font-bold'
                   : 'bg-slate-50/60 border-slate-200 text-slate-700'
               }`}
             >
-              <div className="flex items-center gap-2.5 truncate">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div className="relative shrink-0">
                   {p.avatarUrl ? (
                     <img
@@ -639,34 +645,41 @@ export const InPersonLobby: React.FC<InPersonLobbyProps> = ({
       />
 
       {/* Lobby Step Progression Actions */}
-      <div className="flex flex-col sm:flex-row gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-start gap-3 pt-1">
         <button
           type="button"
           onClick={onToggleReady}
-          className={`py-3 px-4 font-bold text-sm rounded-2xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2 min-h-[48px] ${
+          className={`py-3 px-4 font-bold text-sm rounded-2xl shadow-xs transition-all cursor-pointer flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap shrink-0 ${
             myPlayer?.isReady
               ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
               : 'bg-white hover:bg-slate-50 border border-slate-300 text-slate-800'
           }`}
         >
-          <CheckCircle2 className="w-4 h-4" />
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{myPlayer?.isReady ? 'สถานะ: พร้อมแล้ว' : 'กดพร้อมเล่น'}</span>
         </button>
 
         {isHost && (
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={onStartGame}
-            className="flex-1 py-3.5 px-4 font-extrabold text-sm bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-amber-950 rounded-2xl shadow-xs transition-all hover:scale-[1.01] active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px]"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>
-              {players.length < 4
-                ? `เริ่มเกมทันที (ระบบจะเติมบอทให้ครบ 4 คนอัตโนมัติ)`
-                : `เริ่มเกมและสับแจกการ์ด (${players.length} คน) →`}
-            </span>
-          </button>
+          <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={onStartGame}
+              className="w-full py-3.5 px-4 font-extrabold text-sm bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-amber-950 rounded-2xl shadow-xs transition-all hover:scale-[1.01] active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap"
+            >
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>
+                {players.length < 4
+                  ? 'เริ่มเกมทันที'
+                  : `เริ่มเกมและแจกการ์ด (${players.length} คน)`}
+              </span>
+            </button>
+            {players.length < 4 && (
+              <p className="text-[11px] font-semibold text-amber-800/80 text-center">
+                ระบบจะเติมบอทให้ครบ 4 คนอัตโนมัติ
+              </p>
+            )}
+          </div>
         )}
       </div>
     </div>

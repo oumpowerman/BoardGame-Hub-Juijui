@@ -207,6 +207,8 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
         openShareModal,
         openGuideModal,
         openIpadModeHere,
+        exitIpadModeHere,
+        isIpadBoardView: activeIpadMode,
       }) => {
         const handleStartGame = async () => {
           const rounds: 1 | 3 = room.sabTotalRounds === 1 ? 1 : 3;
@@ -289,6 +291,7 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
                 currentUser={currentUser}
                 friends={friends}
                 isLoading={isLoading}
+                isIpadBoardView={activeIpadMode}
                 activeSpeakerMode={audio.activeSpeakerMode}
                 isVoiceEnabled={audio.isVoiceEnabled}
                 isSfxEnabled={audio.isSfxEnabled}
@@ -312,6 +315,7 @@ export const SaboteurScreen: React.FC<SaboteurScreenProps> = ({
                 onOpenShareModal={openShareModal}
                 onOpenRoleGuide={openGuideModal}
                 onOpenIpadModeHere={() => void openIpadModeHere()}
+                onExitIpadModeHere={() => void exitIpadModeHere()}
                 onTestGmVoice={audio.testGmVoice}
                 onToggleSpeakerMode={() => void audio.toggleSpeakerMode()}
                 onInviteFriend={(fUid) => {

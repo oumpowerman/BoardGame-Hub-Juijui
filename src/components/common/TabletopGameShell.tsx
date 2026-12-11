@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -19,6 +19,7 @@ import { IpadFullscreenViewport } from './IpadFullscreenViewport';
 import { LobbyHostPackageCapacityBanner } from './LobbyHostPackageCapacityBanner';
 import { GameSceneTransition } from '../transitions/GameSceneTransition';
 import { useRoomTransition } from '../../hooks/useRoomTransition';
+import { useTabletopAutoJoin } from '../../hooks/useTabletopAutoJoin';
 import {
   FirestorePlayer,
   FirestoreRoom,
@@ -37,7 +38,6 @@ import {
 import { UserProfile } from '../../firebase/userService';
 import {
   clearActiveRoomSession,
-  getActiveRoomSession,
   saveActiveRoomSession,
 } from '../../utils/activeRoomPersistence';
 import { thaiGameMaster } from '../../utils/thaiGameMasterTTS';
@@ -76,6 +76,8 @@ export interface TabletopActiveRoomRenderContext {
   openShareModal: () => void;
   openGuideModal: () => void;
   openIpadModeHere: () => Promise<void>;
+  exitIpadModeHere: () => Promise<void>;
+  isIpadBoardView: boolean;
 }
 
 export interface TabletopIpadBoardRenderContext {
@@ -196,9 +198,25 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
     runStartGameTransition,
   } = useRoomTransition(gameSlug);
 
+  const toastTimerRef = useRef<number | null>(null);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    window.setTimeout(() => setToastMessage(null), 3500);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMessage(null);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // Notify App when entering/exiting iPad Central Board mode so global listeners pause on iPad
@@ -209,96 +227,22 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
     };
   }, [isIpadBoardView, onIpadBoardModeChange]);
 
-  // Auto-join from URL (?game=...&mode=board&room=XXXX for iPad) or initialRoomCode / initialRoomId
-  useEffect(() => {
-    const params =
-      typeof window !== 'undefined'
-        ? new URLSearchParams(window.location.search)
-        : null;
-    const roomFromUrl = params?.get('room') || params?.get('code') || '';
-    const targetCode = (initialRoomCode || roomFromUrl).trim();
-    const savedSession = getActiveRoomSession();
-    const isSavedBoardForTarget =
-      Boolean(savedSession?.isIpadBoard) &&
-      savedSession?.gameId === gameSlug &&
-      (!targetCode ||
-        savedSession.roomCode === targetCode.toUpperCase() ||
-        savedSession.roomId === targetCode);
-    const isBoardMode =
-      supportsIpadBoard &&
-      (params?.get('mode') === 'board' ||
-        initialBoardMode ||
-        isSavedBoardForTarget);
-
-    if (isBoardMode) {
-      setIsIpadBoardView(true);
-    }
-
-    if (targetCode && !selectedRoomId) {
-      if (targetCode.length === 4) {
-        setQuickJoinCode(targetCode);
-      }
-      void (async () => {
-        try {
-          const foundInList = rooms.find(
-            (r) =>
-              r.id === targetCode ||
-              (targetCode.length === 4 && r.roomCode === targetCode.toUpperCase())
-          );
-          const found =
-            foundInList ||
-            (await findRoomByIdOrCode(
-              targetCode,
-              params?.get('code') || undefined
-            ));
-          if (found && found.gameId === gameSlug) {
-            if (isBoardMode) {
-              setIsIpadBoardView(true);
-              await detachPlayerSeatForIpadMode(found.id);
-              await onRegisterIpadBoard(found.id);
-              saveActiveRoomSession({
-                roomId: found.id,
-                roomCode: found.roomCode,
-                gameId: gameSlug,
-                isIpadBoard: true,
-              });
-              setSelectedRoomId(found.id);
-              showToast(`เชื่อมต่อจอกลาง iPad กับโต๊ะ #${found.roomCode} สำเร็จ!`);
-            } else {
-              await joinTableRoom(
-                found.id,
-                currentUser.accountName,
-                currentUser.avatarUrl
-              );
-              setSelectedRoomId(found.id);
-            }
-          }
-        } catch (err) {
-          if (err instanceof Error && err.message) {
-            setErrorMessage(err.message);
-            if (err.name === 'RoomCapacityGateError' && supportsIpadBoard) {
-              setFullRoomFallbackCode(
-                params?.get('code')?.trim().toUpperCase() || targetCode
-              );
-            }
-          }
-        }
-      })();
-    }
-  }, [
+  useTabletopAutoJoin({
+    gameSlug,
     initialRoomCode,
     initialBoardMode,
-    currentUser.uid,
-    currentUser.accountName,
-    currentUser.avatarUrl,
-    selectedRoomId,
-    gameSlug,
-    rooms,
     supportsIpadBoard,
+    selectedRoomId,
+    rooms,
+    currentUser,
     onRegisterIpadBoard,
+    setSelectedRoomId,
     setIsIpadBoardView,
+    setQuickJoinCode,
+    setErrorMessage,
+    setFullRoomFallbackCode,
     showToast,
-  ]);
+  });
 
   // Real-time Firestore room & players subscriptions
   useEffect(() => {
@@ -488,6 +432,35 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
     showToast,
   ]);
 
+  const handleExitIpadModeHere = useCallback(async () => {
+    if (!activeRoom) return;
+    setIsIpadBoardView(false);
+    const alreadySeated = players.some((p) => p.id === currentUser.uid);
+    if (!alreadySeated) {
+      try {
+        await joinTableRoom(
+          activeRoom.id,
+          currentUser.accountName,
+          currentUser.avatarUrl
+        );
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถดึงที่นั่งบนมือถือกลับเข้าโต๊ะได้'
+        );
+      }
+    }
+    showToast('สลับกลับเป็นโหมดผู้เล่นบนมือถือแล้ว');
+  }, [
+    activeRoom,
+    currentUser.accountName,
+    currentUser.avatarUrl,
+    players,
+    setIsIpadBoardView,
+    showToast,
+  ]);
+
   const handleLeaveOrClose = async () => {
     if (!activeRoom) return;
     thaiGameMaster.cancel();
@@ -582,25 +555,29 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
   // =========================================================
   if (!activeRoom) {
     return (
-      <div className="w-full max-w-4xl mx-auto min-w-0 box-border px-4 sm:px-6 py-4 sm:py-6 space-y-3">
-        <div className="w-full max-w-2xl mx-auto flex items-center justify-between gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onBackToCatalog}
-            className="min-h-[42px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4 shrink-0" />
-            <span>กลับหน้ารวมบอร์ดเกม</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsGuideModalOpen(true)}
-            className="min-h-[42px] px-3 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer min-w-0 max-w-[54%] sm:max-w-none"
-          >
-            <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="truncate">{hubConfig.guideButtonLabel}</span>
-          </button>
-        </div>
+      <div className="min-h-dvh w-full">
+        <header className="sticky top-0 z-30 w-full bg-[#FAF7F2]/92 backdrop-blur-md border-b border-stone-200/75 px-4 sm:px-6 py-2.5">
+          <div className="w-full max-w-2xl mx-auto flex items-center justify-between gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBackToCatalog}
+              className="min-h-[40px] px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>กลับหน้ารวมบอร์ดเกม</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsGuideModalOpen(true)}
+              className="min-h-[40px] px-3 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer min-w-0 max-w-[54%] sm:max-w-none"
+            >
+              <BookOpen className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="truncate">{hubConfig.guideButtonLabel}</span>
+            </button>
+          </div>
+        </header>
+
+        <div className="w-full max-w-4xl mx-auto min-w-0 box-border px-4 sm:px-6 py-4 sm:py-6 space-y-3">
 
         {errorMessage && (
           <div className="w-full max-w-2xl mx-auto p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs font-bold space-y-2.5 min-w-0">
@@ -681,6 +658,7 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
           onClose: () => setIsGuideModalOpen(false),
         })}
         <GameSceneTransition {...transitionProps} />
+        </div>
       </div>
     );
   }
@@ -697,7 +675,7 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
     <div className={`min-h-dvh ${tokens.rootBg}`}>
       {/* Slim Room Top Bar with Separate GM Voice & SFX Switches */}
       <header
-        className={`sticky top-0 z-20 h-14 px-2.5 sm:px-5 backdrop-blur border-b flex items-center justify-between gap-1.5 sm:gap-2 overflow-x-clip ${tokens.headerBg}`}
+        className={`sticky top-0 z-30 h-14 px-2.5 sm:px-5 backdrop-blur-md border-b flex items-center justify-between gap-1.5 sm:gap-2 overflow-x-clip ${tokens.headerBg}`}
       >
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <button
@@ -875,6 +853,8 @@ export const TabletopGameShell: React.FC<TabletopGameShellProps> = ({
           openShareModal: () => setIsShareModalOpen(true),
           openGuideModal: () => setIsGuideModalOpen(true),
           openIpadModeHere: handleOpenIpadModeHere,
+          exitIpadModeHere: handleExitIpadModeHere,
+          isIpadBoardView,
         })}
       </main>
 

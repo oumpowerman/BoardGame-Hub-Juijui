@@ -255,6 +255,7 @@ const PLUS_DEFAULT_GAME_LIST: string[] = [
   'undercover',
   'hues-cues',
   'doraemon',
+  'outbreak-district',
 ];
 
 const PRO_DEFAULT_GAME_LIST: string[] = [

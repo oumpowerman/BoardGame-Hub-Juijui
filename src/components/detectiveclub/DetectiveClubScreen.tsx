@@ -87,11 +87,11 @@ const DETECTIVE_CLUB_HUB_CONFIG: TabletopHubConfig = {
   title: 'สมาคมนักสืบ (Detective Club)',
   description:
     'เล่นคู่กับไพ่จริงบนโต๊ะ! ผู้ตั้งโจทย์พิมพ์คำลับลงในสมุดลับดิจิทัล นักสืบทุกคนจะได้รับคำลับ ส่วน Conspirator ได้สมุดว่างเปล่า วางการ์ดจริง 2 ใบ ถกเถียงหาเหตุผล และชี้ตัวสายลับที่แอบเนียน',
-  createButtonLabel: '+ สร้างห้องใหม่ (โฮสต์โต๊ะ 4–8 คน)',
+  createButtonLabel: 'สร้างห้องใหม่ (โฮสต์โต๊ะ 4–8 คน)',
   activeRoomsTitle: 'โต๊ะ Detective Club ที่เปิดรอผู้เล่น',
   emptyRoomsTitle: 'ยังไม่มีโต๊ะ Detective Club ที่เปิดอยู่ขณะนี้',
   emptyRoomsSubtitle:
-    'กดปุ่ม "+ สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนนำไพ่จริงมาล้อมวงเล่นด้วยกันได้เลย',
+    'กดปุ่ม "สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนนำไพ่จริงมาล้อมวงเล่นด้วยกันได้เลย',
   guideButtonLabel: 'กติกา & การนับคะแนน Detective Club',
   phaseLabels: DETECTIVE_CLUB_PHASE_LABELS,
 };

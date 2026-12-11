@@ -88,11 +88,11 @@ const INSIDER_HUB_CONFIG: TabletopHubConfig = {
   title: 'จอมบงการคำใบ้ (Insider)',
   description:
     'ช่วยกันถามคำถาม "ใช่ / ไม่ใช่" กับผู้คุมคำใบ้ (Master) เพื่อทายคำศัพท์ลับให้ทันเวลา และจับผิดจอมบงการ (Insider) ที่แอบรู้คำตอบแต่แรก!',
-  createButtonLabel: '+ สร้างห้องใหม่ (โฮสต์โต๊ะ 4–8 คน)',
+  createButtonLabel: 'สร้างห้องใหม่ (โฮสต์โต๊ะ 4–8 คน)',
   activeRoomsTitle: 'โต๊ะ Insider ที่เปิดรอผู้เล่น',
   emptyRoomsTitle: 'ยังไม่มีโต๊ะ Insider ที่เปิดอยู่ขณะนี้',
   emptyRoomsSubtitle:
-    'กดปุ่ม "+ สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาทายคำศัพท์ลับกันเลย',
+    'กดปุ่ม "สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาทายคำศัพท์ลับกันเลย',
   guideButtonLabel: 'คู่มือกติกา & บทบาท',
   phaseLabels: INSIDER_PHASE_LABELS,
 };

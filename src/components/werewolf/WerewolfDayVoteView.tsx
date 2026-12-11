@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
@@ -65,6 +65,10 @@ export const WerewolfDayVoteView: React.FC<WerewolfDayVoteViewProps> = ({
   const [privateClaims, setPrivateClaims] = useState<
     Record<string, WerewolfRoleId | ''>
   >({});
+
+  useEffect(() => {
+    setSelectedVoteTarget('');
+  }, [ww.roundNumber, room.status]);
 
   const uniqueDeckRoles = Array.from(new Set(ww.selectedDeck));
 

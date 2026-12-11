@@ -370,8 +370,8 @@ export const CompactHubFriendsCard: React.FC<CompactHubFriendsCardProps> = ({
 
   return (
     <div className="w-full min-w-0 overflow-hidden bg-white border border-rose-100 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-        <div className="min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+        <div className="min-w-0 sm:flex-1">
           <span className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
             <Users className="w-4 h-4 text-rose-500 shrink-0" />
             <span className="truncate">
@@ -543,8 +543,8 @@ export const CompactLobbyFriendPullBar: React.FC<
     <div
       className={`p-3.5 sm:p-4 ${style.stripBg} border ${style.stripBorder} rounded-2xl space-y-2.5`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="min-w-0 sm:flex-1">
           <span
             className={`text-xs font-extrabold ${style.titleText} flex items-center gap-1.5`}
           >

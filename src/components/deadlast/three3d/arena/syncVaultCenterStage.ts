@@ -146,7 +146,7 @@ export function syncCenterVaultObjects(
         ? fromShowdown
         : fromSummary.length > 0
         ? fromSummary
-        : [4, 4, 4, 4];
+        : [2, 2, 2];
   }
 
   const cappedBars = displayBars.slice(0, 8);

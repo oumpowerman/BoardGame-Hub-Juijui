@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BaseModal } from '../../ui/BaseModal';
 import {
   AYUTTHAYA_RESOURCE_IDS,
@@ -7,6 +7,7 @@ import {
   AyutthayaResourceId,
 } from '../../../data/ayutthayaData';
 import { createEmptyResources } from '../../../utils/ayutthayaEngine';
+import { AYUTTHAYA_DARK_MODAL_PROPS } from './ayutthayaModalTheme';
 
 export interface AyutthayaMonsoonDiscardModalProps {
   isOpen: boolean;
@@ -24,6 +25,16 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
 
   const merchant = gameState.merchants[currentPlayerId];
   const requiredCount = merchant?.pendingDiscardCount ?? 0;
+
+  useEffect(() => {
+    setSelected(createEmptyResources());
+  }, [
+    isOpen,
+    requiredCount,
+    gameState.roundNumber,
+    gameState.turnNumber,
+    currentPlayerId,
+  ]);
 
   const totalSelected =
     selected.rice +
@@ -47,11 +58,15 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
     <BaseModal
       isOpen={isOpen}
       onClose={() => {}}
+      showCloseButton={false}
+      closeOnBackdropClick={false}
+      closeOnEscape={false}
       title="🌊 พายุน้ำหลากพัดถล่มลุ่มน้ำเจ้าพระยา! (ทอยได้ 7)"
       maxWidth="md"
+      {...AYUTTHAYA_DARK_MODAL_PROPS}
     >
       <div className="space-y-4 text-sm text-slate-100">
-        <div className="rounded-xl border border-sky-500/40 bg-sky-950/40 p-3 text-xs text-sky-100">
+        <div className="rounded-xl border border-sky-500/45 bg-sky-950/90 p-3 text-xs text-sky-100">
           คุณถือทรัพยากรในมือเกิน 7 ใบ ต้องสละทรัพยากรลงแม่น้ำครึ่งหนึ่ง จำนวน{' '}
           <strong className="text-amber-300">{requiredCount} ใบ</strong> (เลือกแล้ว{' '}
           {totalSelected}/{requiredCount} ใบ)
@@ -65,13 +80,13 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
             return (
               <div
                 key={`discard_${resId}`}
-                className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-2"
+                className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-2"
               >
                 <div>
-                  <span className="font-bold">
+                  <span className="font-bold text-white">
                     {meta.emoji} {meta.nameTh}
                   </span>
-                  <span className="ml-2 text-xs text-slate-400">
+                  <span className="ml-2 text-xs text-slate-300">
                     (มีในมือ {owned} ใบ)
                   </span>
                 </div>
@@ -80,7 +95,7 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
                     type="button"
                     disabled={picked <= 0}
                     onClick={() => adjustResource(resId, -1)}
-                    className="h-7 w-7 rounded-lg bg-slate-800 font-bold text-white disabled:opacity-40"
+                    className="h-7 w-7 cursor-pointer rounded-lg bg-slate-800 font-bold text-white disabled:cursor-default disabled:opacity-40"
                   >
                     -
                   </button>
@@ -93,7 +108,7 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
                       picked >= owned || totalSelected >= requiredCount
                     }
                     onClick={() => adjustResource(resId, 1)}
-                    className="h-7 w-7 rounded-lg bg-amber-500 font-bold text-slate-950 disabled:opacity-40"
+                    className="h-7 w-7 cursor-pointer rounded-lg bg-amber-500 font-bold text-slate-950 disabled:cursor-default disabled:opacity-40"
                   >
                     +
                   </button>
@@ -110,7 +125,7 @@ export const AyutthayaMonsoonDiscardModal: React.FC<
             onSubmitDiscard(selected);
             setSelected(createEmptyResources());
           }}
-          className="w-full rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 shadow disabled:opacity-40"
+          className="w-full cursor-pointer rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 shadow disabled:cursor-default disabled:opacity-40"
         >
           🌊 ยืนยันสละทรัพยากร ({totalSelected}/{requiredCount} ใบ)
         </button>

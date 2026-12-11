@@ -95,9 +95,14 @@ export async function revealDeadLastVotes(roomId: string): Promise<void> {
         });
       }
 
-      const hasPendingRevenge = res.successfulAmbushers.some(
-        (a) => a.voterIds.length > 0
-      );
+      const liveSurvivorSet = new Set(res.survivorsBeforeRevenge);
+      const pendingAmbushers = res.successfulAmbushers
+        .map((a) => ({
+          ...a,
+          voterIds: a.voterIds.filter((vid) => liveSurvivorSet.has(vid)),
+        }))
+        .filter((a) => a.voterIds.length > 0);
+      const hasPendingRevenge = pendingAmbushers.length > 0;
       const nextStatus = hasPendingRevenge
         ? 'dl_ambush_revenge'
         : 'dl_vote_reveal';
@@ -107,7 +112,7 @@ export async function revealDeadLastVotes(roomId: string): Promise<void> {
         dlPhaseDeadline: null,
         dlAliveIds: res.survivorsBeforeRevenge,
         dlTurnStartAliveIds: aliveIds,
-        dlPendingAmbushers: hasPendingRevenge ? res.successfulAmbushers : [],
+        dlPendingAmbushers: pendingAmbushers,
         dlLastVoteResult: {
           turnNumber: room.dlVoteTurnNumber || 1,
           votes: res.votes,

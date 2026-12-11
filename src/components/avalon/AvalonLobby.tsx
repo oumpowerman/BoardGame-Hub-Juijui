@@ -573,24 +573,29 @@ export const AvalonLobby: React.FC<AvalonLobbyProps> = ({
 
         {/* Start Game Action Bar */}
         {isHost ? (
-          <div className="pt-1">
+          <div className="pt-1 space-y-1.5">
             <motion.button
               whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.98 }}
               type="button"
               disabled={isLoading}
               onClick={onStartGame}
-              className="w-full min-h-[48px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-sm rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2 tabular-nums"
+              className="w-full min-h-[48px] py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-sm rounded-2xl shadow-md cursor-pointer flex items-center justify-center gap-2 tabular-nums whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>
                 {players.length < 5
-                  ? `เริ่มเกม · เติมบอทครบ ${Math.max(5, targetCount)} คน`
+                  ? 'เริ่มเกมทันที'
                   : roleMode === 'manual'
                   ? 'เลือกบทบาทตามไพ่จริง →'
                   : `เริ่มเกม (${players.length} คน)`}
               </span>
             </motion.button>
+            {players.length < 5 && (
+              <p className="text-[11px] font-semibold text-emerald-800/80 text-center">
+                ระบบจะเติมบอทให้ครบ {Math.max(5, targetCount)} คนอัตโนมัติ
+              </p>
+            )}
           </div>
         ) : (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-center text-xs font-bold text-emerald-900">

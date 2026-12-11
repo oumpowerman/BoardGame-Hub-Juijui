@@ -249,7 +249,7 @@ export const FriendQrScannerModal: React.FC<FriendQrScannerModalProps> = ({
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: `แอดเพื่อนกับ ${currentUser.accountName} บน TabletopNexus`,
+          title: `แอดเพื่อนกับ ${currentUser.accountName} บน Boardgame ฮับ`,
           text: `แตะลิงก์นี้เพื่อแอด ${currentUser.accountName} (รหัส ${currentUser.friendCode}) เป็นเพื่อนทันที!`,
           url: friendInviteUrl,
         });

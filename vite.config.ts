@@ -58,8 +58,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'TabletopNexus — เว็บบอร์ดเกม & Master Server ออนไลน์',
-          short_name: 'Nexus',
+          name: 'Boardgame ฮับ — เว็บบอร์ดเกม & Master Server ออนไลน์',
+          short_name: 'Boardgame ฮับ',
           description:
             'แพลตฟอร์มคอมมูนิตี้บอร์ดเกมออนไลน์และ Master Server รองรับการเล่นสดบนโต๊ะและแท็บเล็ต',
           theme_color: '#FFFBEB',

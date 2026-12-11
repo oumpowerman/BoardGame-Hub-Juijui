@@ -115,7 +115,7 @@ export const IpadStandaloneInstallModal: React.FC<
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 font-extrabold text-slate-900">
-                <span>เปิดจากไอคอน TabletopNexus</span>
+                <span>เปิดจากไอคอน Boardgame ฮับ</span>
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
               </div>
               <p className="mt-0.5 text-[11px] text-slate-600">

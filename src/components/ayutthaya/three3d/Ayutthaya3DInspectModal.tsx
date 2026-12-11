@@ -302,6 +302,9 @@ export const Ayutthaya3DInspectModal: React.FC<
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     pointersRef.current.delete(e.pointerId);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     if (pointersRef.current.size < 2) {
       pinchPrevDistRef.current = null;
     }

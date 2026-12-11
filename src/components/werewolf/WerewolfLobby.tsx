@@ -23,6 +23,7 @@ interface WerewolfLobbyProps {
   currentUser: UserProfile;
   friends: UserProfile[];
   isLoading: boolean;
+  isIpadBoardView?: boolean;
   activeSpeakerMode: 'ipad' | 'host';
   isVoiceEnabled: boolean;
   isSfxEnabled: boolean;
@@ -37,6 +38,7 @@ interface WerewolfLobbyProps {
   onOpenShareModal: () => void;
   onOpenRuleGuide: () => void;
   onOpenIpadModeHere: () => void;
+  onExitIpadModeHere?: () => void;
   onTestGmVoice: () => void;
   onToggleSpeakerMode: () => void;
   onInviteFriend: (friendUid: string) => void;
@@ -49,6 +51,7 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
   currentUser,
   friends,
   isLoading,
+  isIpadBoardView = false,
   activeSpeakerMode,
   isVoiceEnabled,
   isSfxEnabled,
@@ -63,14 +66,20 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
   onOpenShareModal,
   onOpenRuleGuide,
   onOpenIpadModeHere,
+  onExitIpadModeHere,
   onTestGmVoice,
   onToggleSpeakerMode,
   onInviteFriend,
   onAddFriendSeat,
 }) => {
   const isHost = room.hostId === currentUser.uid;
+  const effectiveMaxPlayers = Math.max(
+    3,
+    Math.min(10, Number(room.maxPlayers) || 10)
+  );
+  const autoFillTarget = Math.min(5, effectiveMaxPlayers);
   const wwState = getWerewolfStateFromRoom(room, Math.max(3, players.length));
-  const targetPlayers = Math.max(3, Math.min(10, players.length));
+  const targetPlayers = Math.max(3, Math.min(effectiveMaxPlayers, players.length));
   const validation = validateWerewolfDeck(wwState.selectedDeck, targetPlayers);
 
   const roleCounts = wwState.selectedDeck.reduce<Partial<Record<WerewolfRoleId, number>>>(
@@ -115,6 +124,7 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
       minPlayers={3}
       maxPlayers={10}
       isIpadConnected={Boolean(room.ipadConnected)}
+      isIpadBoardView={isIpadBoardView}
       activeSpeakerMode={activeSpeakerMode}
       isVoiceEnabled={isVoiceEnabled}
       isSfxEnabled={isSfxEnabled}
@@ -126,6 +136,14 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
       subtitleText="3–10 คน · แจกและสลับการ์ดดิจิทัลบนมือถือ พร้อมเสียงพากย์ GM ไทยและจอกลาง iPad"
       guideButtonLabel="กติกา & ลำดับตื่น"
       testVoiceButtonLabel="ทดสอบเสียงพากย์ GM คืนหมาป่า"
+      rulesDrawerTitle="เวลาตอนเช้า, จัดสำรับ & เสียงพากย์ GM"
+      rulesDrawerSummary={`ถกเถียง ${wwState.discussionMinutes} นาที · การ์ด ${wwState.selectedDeck.length}/${targetPlayers + 3} ใบ`}
+      rulesDrawerStatusText={
+        validation.valid
+          ? `${wwState.discussionMinutes} นาที · พร้อม`
+          : 'สำรับยังไม่ครบ'
+      }
+      rulesDrawerStatusTone={validation.valid ? 'neutral' : 'active'}
       ipadCardTitle="เชื่อมจอกลาง iPad หมู่บ้านคืนหมาป่า"
       ipadCardSubtitle="วาง iPad กลางโต๊ะเพื่อโชว์เฟสกลางคืน กองกลาง 3 ใบ และเวลานับถอยหลังตอนเช้า"
       ipadCardDescription="สแกน QR ด้วย iPad เพื่อเปิดโหมดจอกลางอัตโนมัติ (ไม่นับเป็นที่นั่งและไม่หลุดข้อมูลบทบาทลับ)"
@@ -133,8 +151,8 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
       friendsInvitePromptText="ชวนเพื่อนเข้าหมู่บ้าน:"
       startButtonReadyLabel={
         validation.valid
-          ? `เริ่มคืนหมาป่า (${players.length} คน · ${wwState.selectedDeck.length} ใบ)`
-          : `ปรับเด็คให้ครบ ${players.length + 3} ใบแล้วเริ่มเกม`
+          ? `เริ่มคืนหมาป่า (${players.length} คน)`
+          : `จัดเด็คให้ครบ ${players.length + 3} ใบ`
       }
       waitingForHostText={`รอโฮสต์ (${room.hostName}) กดเริ่มคืนหมาป่า...`}
       onAddBot={onAddBot}
@@ -143,6 +161,7 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
       onOpenShareModal={onOpenShareModal}
       onOpenGuide={onOpenRuleGuide}
       onOpenIpadModeHere={onOpenIpadModeHere}
+      onExitIpadModeHere={onExitIpadModeHere}
       onTestGmVoice={onTestGmVoice}
       onToggleSpeakerMode={onToggleSpeakerMode}
       onInviteFriend={onInviteFriend}
@@ -164,24 +183,25 @@ export const WerewolfLobby: React.FC<WerewolfLobbyProps> = ({
       renderRuleSettings={() => (
         <div className="space-y-3">
           {/* Quick Solo/Small-Group Bot Fill Banner */}
-          {isHost && players.length < 5 && (
-            <div className="p-3 rounded-2xl bg-indigo-950/70 border border-indigo-500/40 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
+          {isHost && players.length < autoFillTarget && (
+            <div className="p-3 rounded-2xl bg-indigo-950/70 border border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0 sm:flex-1">
                 <p className="text-xs font-black text-indigo-200">
                   ต้องการทดสอบคนเดียวหรือคนยังไม่ครบ?
                 </p>
                 <p className="text-[11px] text-slate-400">
-                  เติมบอท AI ให้ครบ 5 คนพร้อมจัดชุดการ์ด 8 ใบให้อัตโนมัติ
+                  เติมบอท AI ให้ครบ {autoFillTarget} คนพร้อมจัดชุดการ์ด{' '}
+                  {autoFillTarget + 3} ใบให้อัตโนมัติ
                 </p>
               </div>
               <button
                 type="button"
                 disabled={isLoading}
                 onClick={onAutoFillBots}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-black inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                className="w-full sm:w-auto min-h-[42px] px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 whitespace-nowrap sm:shrink-0 cursor-pointer disabled:opacity-50"
               >
                 <Bot className="w-4 h-4 shrink-0" />
-                <span>เติมบอทครบ 5 คน</span>
+                <span>เติมบอทครบ {autoFillTarget} คน</span>
               </button>
             </div>
           )}

@@ -220,7 +220,7 @@ export const DEAD_LAST_SHOWDOWN_CARDS: Record<
     id: 'share',
     nameTh: 'แบ่งทอง (Share)',
     nameEn: 'SHARE',
-    shortRuleTh: 'ถ้าทั้งคู่แบ่ง = แบ่งทองคนละครึ่ง (2 แท่ง)',
+    shortRuleTh: 'ถ้าทั้งคู่แบ่ง = แบ่งทองคนละครึ่ง (เศษค้างกองทบรอบหน้า)',
     detailTh:
       'เลือกไว้ใจอีกฝ่าย หากเขาเลือกแบ่งเหมือนกันจะแบ่งทองในกองคนละครึ่ง แต่ถ้าเขาเลือกชิงคนเดียว คุณจะไม่ได้อะไรเลย!',
     accentClass: 'from-emerald-950 to-teal-900/80 text-emerald-200',
@@ -251,19 +251,22 @@ export const DEAD_LAST_SHOWDOWN_CARDS: Record<
   },
 };
 
+export const DEAD_LAST_GOLD_BARS_PER_ROUND = 3;
+export const DEAD_LAST_DEFAULT_TARGET_SCORE = 15;
+
 export function getDeadLastTargetScore(playerCount: number): number {
-  return playerCount >= 10 ? 24 : 25;
+  return playerCount >= 10 ? 12 : DEAD_LAST_DEFAULT_TARGET_SCORE;
 }
 
 /**
- * Official Dead Last 80-card Gold Bar Deck:
- * 26 cards worth 3 pts · 43 cards worth 4 pts · 11 cards worth 5 pts
+ * Balanced 80-card Gold Bar Deck for 4–6 round pacing (avg ~1.85 pts/bar, ~5.55 pts/round):
+ * 26 cards worth 1 pt · 40 cards worth 2 pts · 14 cards worth 3 pts
  */
 export function buildShuffledGoldDeck(): number[] {
   const deck: number[] = [];
-  for (let i = 0; i < 26; i += 1) deck.push(3);
-  for (let i = 0; i < 43; i += 1) deck.push(4);
-  for (let i = 0; i < 11; i += 1) deck.push(5);
+  for (let i = 0; i < 26; i += 1) deck.push(1);
+  for (let i = 0; i < 40; i += 1) deck.push(2);
+  for (let i = 0; i < 14; i += 1) deck.push(3);
 
   for (let i = deck.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Crosshair, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
+  DEAD_LAST_DEFAULT_TARGET_SCORE,
   DEAD_LAST_SHOWDOWN_CARDS,
   getDeadLastColorMeta,
 } from '../../../../data/deadLastData';
@@ -122,7 +123,8 @@ export const DeadLastArenaHudOverlays: React.FC<
                   </span>
                 </div>
                 <div className="text-xs font-bold text-zinc-300 tabular-nums">
-                  ทองสะสม {inspectedScore} / {room.dlTargetScore || 25}★ ·{' '}
+                  ทองสะสม {inspectedScore} /{' '}
+                  {room.dlTargetScore || DEAD_LAST_DEFAULT_TARGET_SCORE}★ ·{' '}
                   {inspectedAlive ? 'รอดชีวิตในรอบนี้' : 'ตกรอบนี้แล้ว'}
                 </div>
               </div>

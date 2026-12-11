@@ -42,6 +42,7 @@ import {
   AuthLoginForm,
   AuthSignupForm,
 } from './AuthModeForms';
+import { BrandWordmark } from '../common/BrandWordmark';
 import {
   AuthPastelBackdrop,
   PastelLuminousCardWrapper,
@@ -543,9 +544,7 @@ export const AuthAccountScreen: React.FC<AuthAccountScreenProps> = ({
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#8B3A0E] text-white flex items-center justify-center shadow-xs">
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
-            <span className="font-display font-extrabold text-[15px] sm:text-lg tracking-tight text-slate-900">
-              TabletopNexus
-            </span>
+            <BrandWordmark className="text-[15px] sm:text-lg tracking-tight" />
           </div>
 
           {onBackToLanding && (

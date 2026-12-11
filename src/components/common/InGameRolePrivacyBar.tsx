@@ -55,12 +55,12 @@ export const InGameRolePrivacyBar: React.FC<InGameRolePrivacyBarProps> = ({
     <div
       className={`rounded-2xl border p-3.5 transition-all select-none ${themeClasses.container}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0 sm:flex-1">
           <span className="w-8 h-8 rounded-xl bg-white/90 border border-slate-200 flex items-center justify-center text-base shrink-0 shadow-2xs">
             {isRevealed ? roleEmoji : '🙈'}
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
               <span>
                 {isRevealed
@@ -74,10 +74,10 @@ export const InGameRolePrivacyBar: React.FC<InGameRolePrivacyBarProps> = ({
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-slate-600 truncate">
+            <div className="text-[11px] text-slate-600 leading-snug sm:truncate">
               {isRevealed
                 ? extraHint || 'ดูเสร็จแล้วอย่าลืมกดซ่อนก่อนวางมือถือบนโต๊ะ'
-                : 'แตะปุ่มด้านขวาเพื่อแอบดูบทบาทหรือคำลับของคุณชั่วคราว'}
+                : 'แตะปุ่มด้านล่างหรือด้านขวาเพื่อแอบดูบทบาทหรือคำลับชั่วคราว'}
             </div>
           </div>
         </div>
@@ -85,7 +85,7 @@ export const InGameRolePrivacyBar: React.FC<InGameRolePrivacyBarProps> = ({
         <button
           type="button"
           onClick={() => setIsRevealed((prev) => !prev)}
-          className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-2xs ${
+          className={`w-full sm:w-auto min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer sm:shrink-0 shadow-2xs ${
             isRevealed ? themeClasses.buttonHide : themeClasses.buttonShow
           }`}
         >

@@ -351,8 +351,8 @@ export const AyutthayaActivePlayView: React.FC<
       </div>
 
       {/* 3. Turn & Phase Status Banner + Dice Result */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/40 bg-[#132542]/95 px-3.5 py-2.5 text-xs text-[#F5EFE0] shadow">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-[#D4AF37]/40 bg-[#132542]/95 px-3.5 py-2.5 text-xs text-[#F5EFE0] shadow">
+        <div className="min-w-0 w-full sm:w-auto sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-lg bg-amber-500 px-2 py-0.5 text-[11px] font-black text-slate-950">
               {gameState.subPhase === 'setup_village' && 'ช่วงก่อตั้งเรือนแพ'}
@@ -394,7 +394,7 @@ export const AyutthayaActivePlayView: React.FC<
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
           {gameState.lastDice && (
             <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-slate-950/90 px-2.5 py-1.5 font-mono text-xs font-black text-amber-300">
               <span>🎲 {gameState.lastDice[0]}</span>

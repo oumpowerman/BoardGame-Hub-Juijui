@@ -77,7 +77,17 @@ export type GamePhase =
   // Ayutthaya: Golden Trade phases
   | 'ayu_setup'
   | 'ayu_playing'
-  | 'ayu_finished';
+  | 'ayu_finished'
+  // Outbreak District phases
+  | 'ob_action'
+  | 'ob_horde_event'
+  | 'ob_alpha_turn'
+  | 'ob_blind_defense'
+  | 'ob_defense_reveal'
+  | 'ob_scapegoat_vote'
+  | 'ob_infection_check'
+  | 'ob_end_of_day'
+  | 'ob_game_over';
 
 export type PlayerRoleCard =
   | 'cheese_thief'
@@ -375,6 +385,10 @@ export interface FirestoreRoom {
     | 'ww_tanner'
     | 'ww_tanner_village'
     | 'ayu_winner'
+    | 'ob_escape'
+    | 'ob_survival'
+    | 'ob_zombie'
+    | 'ob_carrier'
     | 'nobody'
     | 'in_progress'
     | 'none';

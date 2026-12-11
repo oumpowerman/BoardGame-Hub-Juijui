@@ -104,11 +104,14 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     focusRef.current.active = false;
   }, []);
 
+  const tapRaycastRef = useRef<(clientX: number, clientY: number) => void>(
+    () => {}
+  );
+
   const {
     orbitRef,
     zoomBy,
     resetCamera,
-    canRegisterTap,
     bindGestureHandlers,
   } = useAyutthayaOrbitGestures({
     defaultAzimuth: 0,
@@ -120,10 +123,8 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     maxDist: 20.5,
     isPanModeRef,
     onUserInteract: cancelFocus,
+    onTap: (clientX, clientY) => tapRaycastRef.current(clientX, clientY),
   });
-
-  const canRegisterTapRef = useRef(canRegisterTap);
-  canRegisterTapRef.current = canRegisterTap;
 
   const callbacksRef = useRef({
     onSelectVertex,
@@ -199,11 +200,33 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     }
   }, [focusRequestNonce, triggerFocus]);
 
+  const prevRoundRef = useRef<number>(gameState.roundNumber);
+
+  // Reset board animation/diff tracking when starting a fresh round
+  useEffect(() => {
+    if (prevRoundRef.current === gameState.roundNumber) return;
+    prevRoundRef.current = gameState.roundNumber;
+    const lv = liveRef.current;
+    lv.monsoonInitialized = false;
+    lv.prevMonsoonHexId = -1;
+    lv.hasRolledDice = false;
+    lv.prevRollSig = '';
+    lv.diceAnimTime = lv.diceAnimDuration;
+    prevBuiltSigRef.current.clear();
+    focusRef.current.active = false;
+    focusRef.current.hasLast = false;
+  }, [gameState.roundNumber]);
+
   // Animate 3D dice roll + focus briefly toward southern dice tray
   useEffect(() => {
-    if (!gameState.lastDice) return;
-    const sig = `${gameState.turnNumber}_${gameState.lastDice[0]}_${gameState.lastDice[1]}`;
     const lv = liveRef.current;
+    if (!gameState.lastDice) {
+      lv.hasRolledDice = false;
+      lv.prevRollSig = '';
+      lv.diceAnimTime = lv.diceAnimDuration;
+      return;
+    }
+    const sig = `${gameState.roundNumber}_${gameState.turnNumber}_${gameState.lastDice[0]}_${gameState.lastDice[1]}`;
     lv.diceValues = [gameState.lastDice[0], gameState.lastDice[1]];
     lv.hasRolledDice = true;
 
@@ -214,7 +237,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       lv.diceAnimTime = lv.diceAnimDuration;
     }
     lv.prevRollSig = sig;
-  }, [gameState.turnNumber, gameState.lastDice, triggerFocus]);
+  }, [gameState.roundNumber, gameState.turnNumber, gameState.lastDice, triggerFocus]);
 
   const hexesSignature = useMemo(() => {
     return (
@@ -322,13 +345,12 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
-    const handleCanvasPointerUp = (ev: PointerEvent) => {
-      if (!canRegisterTapRef.current()) return;
+    const performTapRaycast = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
       const cb = callbacksRef.current;
@@ -389,7 +411,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
       }
     };
 
-    renderer.domElement.addEventListener('pointerup', handleCanvasPointerUp);
+    tapRaycastRef.current = performTapRaycast;
 
     const handleContextLost = (ev: Event) => {
       ev.preventDefault();
@@ -608,10 +630,7 @@ export const Ayutthaya3DIslandBoard: React.FC<Ayutthaya3DIslandBoardProps> = ({
 
     return () => {
       detachResize();
-      renderer.domElement.removeEventListener(
-        'pointerup',
-        handleCanvasPointerUp
-      );
+      tapRaycastRef.current = () => {};
       renderer.domElement.removeEventListener(
         'webglcontextlost',
         handleContextLost

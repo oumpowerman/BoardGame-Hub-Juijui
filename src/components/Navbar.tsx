@@ -20,6 +20,7 @@ import {
   PlayableGameSlug,
   getPluginBySection,
 } from '../config/gameRegistry';
+import { BrandWordmark } from './common/BrandWordmark';
 
 export type ActiveSection =
   | 'catalog'
@@ -65,6 +66,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const prefersReducedMotion = useReducedMotion();
   const [isGamesMenuOpen, setIsGamesMenuOpen] = useState<boolean>(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState<boolean>(false);
+  const [isBrandHovered, setIsBrandHovered] = useState<boolean>(false);
 
   const gamesDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
@@ -172,15 +174,20 @@ export const Navbar: React.FC<NavbarProps> = ({
               e.preventDefault();
               handleNavClick('catalog');
             }}
-            className="inline-flex items-center gap-2 text-[#1C1917] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+            onMouseEnter={() => setIsBrandHovered(true)}
+            onMouseLeave={() => setIsBrandHovered(false)}
+            onFocus={() => setIsBrandHovered(true)}
+            onBlur={() => setIsBrandHovered(false)}
+            className="inline-flex items-center gap-2 text-[#1C1917] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 py-1"
           >
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0">
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
-            <span className="font-display font-extrabold tracking-tight text-[15px] sm:text-lg text-[#1C1917]">
-              <span className="inline sm:hidden">TabletopNexus</span>
-              <span className="hidden sm:inline">TabletopNexus</span>
-            </span>
+            <BrandWordmark
+              animated
+              isHovered={isBrandHovered}
+              className="text-[15px] sm:text-lg tracking-tight"
+            />
           </a>
 
           {/* Zone 2: Clean Typographic Nav Links (Zero-Pill Single Line) */}

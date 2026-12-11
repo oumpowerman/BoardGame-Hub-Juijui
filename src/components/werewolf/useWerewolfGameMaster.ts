@@ -170,6 +170,7 @@ export function useWerewolfGameMaster({
   const warned30sRef = useRef<string>('');
   const lastTickSecRef = useRef<number>(-1);
   const autoVoteTriggeredRef = useRef<string>('');
+  const autoVoteTimerRef = useRef<number | null>(null);
 
   const audioRef = useRef(audio);
   audioRef.current = audio;
@@ -203,17 +204,30 @@ export function useWerewolfGameMaster({
     if (!activeRole) return '';
     const actors = getActorsForNightRole(wwState, activeRole);
     const actedMask = actors.map((a) => (a.hasActedNight ? '1' : '0')).join('');
-    return `${activeRoom.id}|r${wwState.roundNumber}|s${wwState.nightStepIndex}|${activeRole}|${actors.length}|${actedMask}`;
-  }, [activeRoom?.id, activeRoom?.status, wwState]);
+    const actorControlMask = actors
+      .map((a) => {
+        const pObj = players.find((p) => p.id === a.playerId);
+        const isAuto = pObj
+          ? isAutoControlledSeat(pObj, currentUid)
+          : a.playerId.startsWith('bot_');
+        return isAuto ? 'B' : 'H';
+      })
+      .join('');
+    return `${activeRoom.id}|r${wwState.roundNumber}|s${wwState.nightStepIndex}|${activeRole}|${actors.length}|${actedMask}|${actorControlMask}`;
+  }, [activeRoom?.id, activeRoom?.status, wwState, players, currentUid]);
 
   useEffect(() => {
-    if (!nightStepKey || !activeRoom || !wwState) return;
-    const roomId = activeRoom.id;
-    const stepIndex = wwState.nightStepIndex;
-    const activeRole = getActiveNightStepRole(wwState);
+    if (!nightStepKey) return;
+    const initialRoom = roomRef.current;
+    if (!initialRoom || initialRoom.status !== 'ww_night') return;
+    const currentPlayers = playersRef.current;
+    const initialWw = getWerewolfStateFromRoom(initialRoom, currentPlayers.length);
+    const roomId = initialRoom.id;
+    const stepIndex = initialWw.nightStepIndex;
+    const activeRole = getActiveNightStepRole(initialWw);
     if (!activeRole) return;
 
-    const actors = getActorsForNightRole(wwState, activeRole);
+    const actors = getActorsForNightRole(initialWw, activeRole);
     const timers: number[] = [];
 
     // Case A: Center-card bluff slot (0 seated actors) -> wait 4.8s then advance automatically
@@ -221,7 +235,10 @@ export function useWerewolfGameMaster({
       const timer = window.setTimeout(() => {
         const latestRoom = roomRef.current;
         if (!latestRoom || latestRoom.status !== 'ww_night') return;
-        const latestWw = getWerewolfStateFromRoom(latestRoom);
+        const latestWw = getWerewolfStateFromRoom(
+          latestRoom,
+          playersRef.current.length
+        );
         if (latestWw.nightStepIndex !== stepIndex) return;
         void advanceWerewolfNightStep(roomId, stepIndex);
       }, 4800 + coordinatorOffsetMs);
@@ -232,15 +249,20 @@ export function useWerewolfGameMaster({
     // Case B: Auto-controlled bot actors act automatically after natural pacing
     const pendingBots = actors.filter((seat) => {
       if (seat.hasActedNight) return false;
-      const pObj = players.find((p) => p.id === seat.playerId);
-      return pObj ? isAutoControlledSeat(pObj, currentUid) : seat.playerId.startsWith('bot_');
+      const pObj = currentPlayers.find((p) => p.id === seat.playerId);
+      return pObj
+        ? isAutoControlledSeat(pObj, currentUid)
+        : seat.playerId.startsWith('bot_');
     });
 
     pendingBots.forEach((botSeat, idx) => {
       const timer = window.setTimeout(() => {
         const latestRoom = roomRef.current;
         if (!latestRoom || latestRoom.status !== 'ww_night') return;
-        const latestWw = getWerewolfStateFromRoom(latestRoom);
+        const latestWw = getWerewolfStateFromRoom(
+          latestRoom,
+          playersRef.current.length
+        );
         if (latestWw.nightStepIndex !== stepIndex) return;
         if (latestWw.seatRoles[botSeat.playerId]?.hasActedNight) return;
         const action = buildBotNightAction(latestWw, botSeat.playerId);
@@ -250,16 +272,21 @@ export function useWerewolfGameMaster({
     });
 
     // Case C: All actors for this night role completed -> brief pause so player reads result, then advance
-    if (isCurrentNightStepComplete(wwState)) {
+    if (isCurrentNightStepComplete(initialWw)) {
       const hasHumanActor = actors.some((seat) => {
-        const pObj = players.find((p) => p.id === seat.playerId);
-        return pObj ? !isAutoControlledSeat(pObj, currentUid) : !seat.playerId.startsWith('bot_');
+        const pObj = currentPlayers.find((p) => p.id === seat.playerId);
+        return pObj
+          ? !isAutoControlledSeat(pObj, currentUid)
+          : !seat.playerId.startsWith('bot_');
       });
       const holdMs = hasHumanActor ? 2600 : 1200;
       const timer = window.setTimeout(() => {
         const latestRoom = roomRef.current;
         if (!latestRoom || latestRoom.status !== 'ww_night') return;
-        const latestWw = getWerewolfStateFromRoom(latestRoom);
+        const latestWw = getWerewolfStateFromRoom(
+          latestRoom,
+          playersRef.current.length
+        );
         if (latestWw.nightStepIndex !== stepIndex) return;
         void advanceWerewolfNightStep(roomId, stepIndex);
       }, holdMs + coordinatorOffsetMs);
@@ -267,7 +294,7 @@ export function useWerewolfGameMaster({
     }
 
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [nightStepKey, coordinatorOffsetMs, currentUid, players]);
+  }, [nightStepKey, coordinatorOffsetMs, currentUid]);
 
   // 2. Dawn Discussion Synchronized Countdown Timer
   useEffect(() => {
@@ -319,29 +346,36 @@ export function useWerewolfGameMaster({
         }
       }
 
-      if (
-        secs <= 0 &&
-        (isHost || isIpadBoardView) &&
-        autoVoteTriggeredRef.current !== deadline
-      ) {
+      if (secs <= 0 && autoVoteTriggeredRef.current !== deadline) {
         autoVoteTriggeredRef.current = deadline;
-        window.setTimeout(() => {
-          if (roomRef.current?.status === 'ww_discussion') {
-            void startWerewolfVoting(roomId);
-          }
+        if (autoVoteTimerRef.current !== null) {
+          window.clearTimeout(autoVoteTimerRef.current);
+        }
+        autoVoteTimerRef.current = window.setTimeout(() => {
+          autoVoteTimerRef.current = null;
+          if (roomRef.current?.status !== 'ww_discussion') return;
+          void startWerewolfVoting(roomId).catch(() => {
+            if (autoVoteTriggeredRef.current === deadline) {
+              autoVoteTriggeredRef.current = '';
+            }
+          });
         }, coordinatorOffsetMs);
       }
     };
 
     tick();
     const interval = window.setInterval(tick, 300);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearInterval(interval);
+      if (autoVoteTimerRef.current !== null) {
+        window.clearTimeout(autoVoteTimerRef.current);
+        autoVoteTimerRef.current = null;
+      }
+    };
   }, [
     activeRoom?.id,
     activeRoom?.status,
     wwState?.discussionEndsAt,
-    isHost,
-    isIpadBoardView,
     coordinatorOffsetMs,
   ]);
 

@@ -65,7 +65,7 @@ export const ServerMaintenanceScreen: React.FC<
 
         <div className="space-y-2.5">
           <div className="text-xs font-bold uppercase tracking-wider text-amber-800">
-            TabletopNexus · ปิดปรับปรุงระบบ
+            Boardgame ฮับ · ปิดปรับปรุงระบบ
           </div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight text-balance">
             {title}

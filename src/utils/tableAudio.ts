@@ -561,6 +561,132 @@ class TableAudioSynthesizer {
     });
   }
 
+  // Outbreak District SFX: Biohazard Panic Mode Red Alert Siren
+  public playOutbreakPanicSiren() {
+    this.withActiveContext((ctx) => {
+      [0, 0.55].forEach((offset) => {
+        this.scheduleTone(ctx, {
+          type: 'sawtooth',
+          freqStart: 420,
+          freqEnd: 780,
+          delaySec: offset,
+          durationSec: 0.28,
+          gainStart: 0.16,
+        });
+        this.scheduleTone(ctx, {
+          type: 'sawtooth',
+          freqStart: 780,
+          freqEnd: 390,
+          delaySec: offset + 0.28,
+          durationSec: 0.26,
+          gainStart: 0.14,
+        });
+      });
+    });
+  }
+
+  // Outbreak District SFX: Zombie Horde Low Detuned Growl
+  public playOutbreakZombieGrowl() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 112,
+        freqEnd: 62,
+        delaySec: 0,
+        durationSec: 0.62,
+        gainStart: 0.18,
+      });
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 94,
+        freqEnd: 48,
+        delaySec: 0.08,
+        durationSec: 0.58,
+        gainStart: 0.2,
+      });
+    });
+  }
+
+  // Outbreak District SFX: Tactical Gunshot Crack
+  public playOutbreakGunshot() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 640,
+        freqEnd: 78,
+        delaySec: 0,
+        durationSec: 0.14,
+        gainStart: 0.26,
+      });
+      this.scheduleTone(ctx, {
+        type: 'square',
+        freqStart: 220,
+        freqEnd: 42,
+        delaySec: 0.02,
+        durationSec: 0.22,
+        gainStart: 0.2,
+      });
+    });
+  }
+
+  // Outbreak District SFX: Gas Station / Lure Bomb Explosion
+  public playOutbreakExplosion() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sawtooth',
+        freqStart: 150,
+        freqEnd: 32,
+        delaySec: 0,
+        durationSec: 0.72,
+        gainStart: 0.28,
+      });
+      this.scheduleTone(ctx, {
+        type: 'triangle',
+        freqStart: 95,
+        freqEnd: 28,
+        delaySec: 0.06,
+        durationSec: 0.8,
+        gainStart: 0.24,
+      });
+    });
+  }
+
+  // Outbreak District SFX: Radar Countdown Tick
+  public playOutbreakTick(urgent: boolean = false) {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: urgent ? 'square' : 'sine',
+        freqStart: urgent ? 960 : 720,
+        freqEnd: urgent ? 540 : 480,
+        delaySec: 0,
+        durationSec: urgent ? 0.065 : 0.04,
+        gainStart: urgent ? 0.14 : 0.07,
+      });
+    });
+  }
+
+  // Outbreak District SFX: Infection Check Heartbeat Pulse
+  public playOutbreakHeartbeat() {
+    this.withActiveContext((ctx) => {
+      this.scheduleTone(ctx, {
+        type: 'sine',
+        freqStart: 78,
+        freqEnd: 46,
+        delaySec: 0,
+        durationSec: 0.16,
+        gainStart: 0.22,
+      });
+      this.scheduleTone(ctx, {
+        type: 'sine',
+        freqStart: 68,
+        freqEnd: 42,
+        delaySec: 0.22,
+        durationSec: 0.2,
+        gainStart: 0.18,
+      });
+    });
+  }
+
   // Trigger silent haptic vibration on mobile devices (e.g. secret wake call)
   public vibrate(pattern: number | number[] = [120, 80, 120]) {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {

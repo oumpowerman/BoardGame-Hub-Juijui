@@ -19,6 +19,7 @@ export const PLAYABLE_GAME_SLUGS = [
   'dead-last',
   'werewolf-night',
   'catan-frontier',
+  'outbreak-district',
 ] as const;
 
 export type PlayableGameSlug = (typeof PLAYABLE_GAME_SLUGS)[number];
@@ -51,6 +52,7 @@ export const GAME_DEFAULT_ROOM_PREFIXES: Record<PlayableGameSlug, string> = {
   'dead-last': 'โต๊ะ Dead Last สมคบคิดชิงทอง ของ',
   'werewolf-night': 'หมู่บ้านคืนหมาป่า (One Night) ของ',
   'catan-frontier': 'สำเภาการค้าอโยธยาของ',
+  'outbreak-district': 'เขตกักกัน OUTBREAK DISTRICT ของ',
 };
 
 export function buildDefaultTableRoomName(

@@ -86,11 +86,11 @@ const UNDERCOVER_HUB_CONFIG: TabletopHubConfig = {
   title: 'สายลับสลับคำ (Undercover)',
   description:
     'ทุกคนจะได้รับคำลับภาษาไทยที่คล้ายกัน ยกเว้นสายลับ (Undercover) ที่ได้คำต่างออกไป และ Mr. White ที่ไม่ได้คำอะไรเลย! ผลัดกันบอกคำใบ้ จับผิด และโหวตคัดออก',
-  createButtonLabel: '+ สร้างห้องใหม่ (โฮสต์โต๊ะ 4–10 คน)',
+  createButtonLabel: 'สร้างห้องใหม่ (โฮสต์โต๊ะ 4–10 คน)',
   activeRoomsTitle: 'โต๊ะ Undercover ที่เปิดรอผู้เล่น',
   emptyRoomsTitle: 'ยังไม่มีโต๊ะ Undercover ที่เปิดอยู่ขณะนี้',
   emptyRoomsSubtitle:
-    'กดปุ่ม "+ สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาสนุกด้วยกันได้เลย',
+    'กดปุ่ม "สร้างห้องใหม่" ด้านบนเพื่อเปิดโต๊ะแรก แล้วชวนเพื่อนเข้ามาสนุกด้วยกันได้เลย',
   guideButtonLabel: 'กติกา & บทบาท Undercover',
   phaseLabels: UNDERCOVER_PHASE_LABELS,
 };

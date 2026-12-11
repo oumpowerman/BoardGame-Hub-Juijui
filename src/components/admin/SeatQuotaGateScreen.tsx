@@ -245,7 +245,7 @@ export const SeatQuotaGateScreen: React.FC<SeatQuotaGateScreenProps> = ({
           </span>
           <div>
             <span className="font-display font-black text-lg text-white block leading-none">
-              TabletopNexus · ระบบโควตาที่นั่งแพ็กเกจ
+              Boardgame ฮับ · ระบบโควตาที่นั่งแพ็กเกจ
             </span>
             <span className="text-xs text-slate-300">
               บัญชีของคุณ: <strong className="text-amber-300">{currentUser.accountName}</strong> ({currentUser.friendCode})

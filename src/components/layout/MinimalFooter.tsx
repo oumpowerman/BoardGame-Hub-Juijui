@@ -2,6 +2,7 @@ import React from 'react';
 import { Dices } from 'lucide-react';
 import { ActiveSection } from '../Navbar';
 import { GAME_REGISTRY } from '../../config/gameRegistry';
+import { BrandWordmark } from '../common/BrandWordmark';
 
 interface MinimalFooterProps {
   activeSection: ActiveSection;
@@ -33,8 +34,8 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
               <Dices className="w-3.5 h-3.5" />
             </span>
             <div className="min-w-0">
-              <div className="text-xs font-extrabold text-[#1C1917] truncate">
-                TabletopNexus
+              <div className="truncate">
+                <BrandWordmark className="text-xs" />
               </div>
               <p className="text-[11px] text-[#7A6C5B] truncate">
                 แพลตฟอร์มบอร์ดเกมปาร์ตี้ออนไลน์ · {GAME_REGISTRY.length} เกมเล่นสด
@@ -92,7 +93,7 @@ export const MinimalFooter: React.FC<MinimalFooterProps> = ({
         {/* Row 2: Quiet Sub-bar */}
         <div className="pt-3 border-t border-[#EFE7DA] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-[#9B8C78]">
           <span>รองรับการเล่นร่วมกันบนมือถือและหน้าจอกลาง iPad</span>
-          <span>TabletopNexus · ปาร์ตี้บอร์ดเกมสด</span>
+          <span>Boardgame ฮับ · ปาร์ตี้บอร์ดเกมสด</span>
         </div>
       </div>
     </footer>

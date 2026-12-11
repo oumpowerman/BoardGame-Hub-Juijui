@@ -115,11 +115,28 @@ export const AyutthayaCinematicOverlays: React.FC<
   const prevRollSignatureRef = useRef<string>('');
   const prevLogLengthRef = useRef<number>(gameState.actionLog.length);
   const victoryConfettiFiredRef = useRef<boolean>(false);
+  const prevRoundRef = useRef<number>(gameState.roundNumber);
+
+  // Reset overlay state cleanly when starting a rematch round
+  useEffect(() => {
+    if (prevRoundRef.current === gameState.roundNumber) return;
+    prevRoundRef.current = gameState.roundNumber;
+    prevRollSignatureRef.current = '';
+    prevLogLengthRef.current = 0;
+    victoryConfettiFiredRef.current = false;
+    setShowDiceOverlay(false);
+    setActiveDecreeBanner(null);
+    setDismissVictoryModal(false);
+  }, [gameState.roundNumber]);
 
   // 1. Trigger 3D Dice Tumble whenever a new dice roll occurs
   useEffect(() => {
-    if (!gameState.lastDice) return;
-    const signature = `${gameState.turnNumber}_${gameState.lastDice[0]}_${gameState.lastDice[1]}`;
+    if (!gameState.lastDice) {
+      prevRollSignatureRef.current = '';
+      setShowDiceOverlay(false);
+      return;
+    }
+    const signature = `${gameState.roundNumber}_${gameState.turnNumber}_${gameState.lastDice[0]}_${gameState.lastDice[1]}`;
     if (
       prevRollSignatureRef.current &&
       prevRollSignatureRef.current !== signature
@@ -132,7 +149,7 @@ export const AyutthayaCinematicOverlays: React.FC<
       return () => window.clearTimeout(timer);
     }
     prevRollSignatureRef.current = signature;
-  }, [gameState.turnNumber, gameState.lastDice]);
+  }, [gameState.roundNumber, gameState.turnNumber, gameState.lastDice]);
 
   // 2. Trigger Royal Decree Cinematic Scroll Banner when a decree is played
   useEffect(() => {

@@ -288,11 +288,11 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
         />
 
         {/* Ready & Start Game Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-rose-100">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pt-2 border-t border-rose-100">
           <button
             type="button"
             onClick={onToggleReady}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm cursor-pointer transition-all ${
+            className={`px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm cursor-pointer transition-all min-h-[46px] whitespace-nowrap shrink-0 ${
               myPlayer?.isReady
                 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
@@ -303,19 +303,26 @@ export const InsiderLobby: React.FC<InsiderLobbyProps> = ({
               : 'กดยืนยันความพร้อม'}
           </button>
 
-          <button
-            type="button"
-            disabled={!canStartGame || isLoading}
-            onClick={onStartGame}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-3 bg-rose-500 hover:bg-rose-600 disabled:opacity-40 text-white font-black text-xs sm:text-sm rounded-2xl shadow-md transition-all cursor-pointer min-h-[46px]"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            <span>
-              {players.length >= 4
-                ? `เริ่มเกม Insider (${players.length} คน) → แจกการ์ดบทบาท`
-                : `เริ่มเกม Insider (${players.length} คน · เสริมบอทให้ครบ 4 อัตโนมัติ) →`}
-            </span>
-          </button>
+          <div className="w-full sm:w-auto flex flex-col gap-1.5">
+            <button
+              type="button"
+              disabled={!canStartGame || isLoading}
+              onClick={onStartGame}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-rose-500 hover:bg-rose-600 disabled:opacity-40 text-white font-black text-sm rounded-2xl shadow-md transition-all cursor-pointer min-h-[46px] whitespace-nowrap"
+            >
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>
+                {players.length < 4
+                  ? 'เริ่มเกมทันที'
+                  : `เริ่มเกม (${players.length} คน)`}
+              </span>
+            </button>
+            {players.length < 4 && (
+              <p className="text-[11px] font-semibold text-rose-700/80 text-center">
+                ระบบจะเติมบอทให้ครบ 4 คนอัตโนมัติ
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </div>

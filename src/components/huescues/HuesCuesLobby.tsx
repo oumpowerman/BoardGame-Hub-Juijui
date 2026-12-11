@@ -1,5 +1,5 @@
 import React from 'react';
-import { Palette, Smartphone, Tablet } from 'lucide-react';
+import { Palette } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { UserProfile } from '../../firebase/userService';
 import { TabletopLobbyTemplate } from '../common/TabletopLobbyTemplate';
@@ -81,8 +81,12 @@ export const HuesCuesLobby: React.FC<HuesCuesLobbyProps> = ({
       maxPlayers={10}
       allowStartBelowMinPlayers={true}
       canTriggerStart={isHost || isIpadBoardView}
-      startButtonBelowMinLabel={`เริ่มเกม Hues & Cues (${players.length} คน · เสริมบอทให้ครบ 3 อัตโนมัติ)`}
+      startButtonBelowMinLabel="เริ่มเกมทันที"
+      startButtonHelperText={
+        players.length < 3 ? 'ระบบจะเติมบอทให้ครบ 3 คนอัตโนมัติ' : undefined
+      }
       isIpadConnected={Boolean(room.hcIpadConnected)}
+      isIpadBoardView={isIpadBoardView}
       activeSpeakerMode={activeSpeakerMode}
       isVoiceEnabled={isVoiceEnabled}
       isSfxEnabled={isSfxEnabled}
@@ -94,12 +98,16 @@ export const HuesCuesLobby: React.FC<HuesCuesLobbyProps> = ({
       subtitleText="ตั้งมือถือเป็นรีโมตเลือกพิกัดสี และเชื่อมต่อ iPad กลางโต๊ะเพื่อแสดงกระดานสี 480 ช่องแบบเรียลไทม์"
       guideButtonLabel="กติกา Hues & Cues"
       testVoiceButtonLabel="ทดสอบเสียงพากย์ GM ไทย & เอฟเฟกต์"
+      rulesDrawerTitle="กติกาซิงค์กระดาน & เสียงพากย์ GM"
+      rulesDrawerSummary="ชิงกรอบคะแนน +3 / +2 / +1 แต้ม · ทดสอบเสียงพากย์ GM"
+      rulesDrawerStatusText="ซิงค์ 2 ทาง"
+      rulesDrawerStatusTone="neutral"
       ipadCardTitle="เชื่อมจอกลาง iPad กระดาน 480 สี"
       ipadCardSubtitle="วาง iPad กลางโต๊ะเพื่อแสดงเฉดสี 480 ช่อง และให้เพื่อนลาก/เลื่อนหมากพร้อมกัน"
       ipadCardDescription="นำ iPad มาสแกน QR Code นี้เพื่อเข้าโหมดกระดานกลางโดยอัตโนมัติ (ถอดเก้าอี้ผู้เล่นของ iPad ออกให้ทันที)"
       seatedSectionTitle="ผู้เล่นในโต๊ะทายสี"
       friendsInvitePromptText="เพื่อนที่แอดไว้ พร้อมชวนเข้าโต๊ะ:"
-      startButtonReadyLabel={`เริ่มเกม Hues & Cues เลย! (${players.length} คน)`}
+      startButtonReadyLabel={`เริ่มเกมเลย (${players.length} คน)`}
       waitingForHostText={`รอโฮสต์ (${room.hostName}) กดเริ่มเกม Hues & Cues...`}
       onAddBot={onAddBot}
       onRemovePlayer={onRemovePlayer}
@@ -107,6 +115,7 @@ export const HuesCuesLobby: React.FC<HuesCuesLobbyProps> = ({
       onOpenShareModal={onOpenShareModal}
       onOpenGuide={onOpenRuleGuide}
       onOpenIpadModeHere={onOpenIpadModeHere}
+      onExitIpadModeHere={onSwitchBackToMobileSeat}
       onTestGmVoice={onTestGmVoice}
       onToggleSpeakerMode={onToggleSpeakerMode}
       onInviteFriend={onInviteFriend}
@@ -128,41 +137,20 @@ export const HuesCuesLobby: React.FC<HuesCuesLobbyProps> = ({
           : 'พร้อมเล่นบนมือถือ'
       }
       renderRuleSettings={() => (
-        <div className="space-y-2.5">
-          <div className="p-3.5 rounded-2xl bg-white/90 border border-pink-200 flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-pink-100 text-pink-700 flex items-center justify-center shrink-0">
-              <Palette className="w-4 h-4" />
+        <div className="p-3.5 rounded-2xl bg-pink-50/50 border border-pink-200/80 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-pink-100 text-pink-700 flex items-center justify-center shrink-0">
+            <Palette className="w-4 h-4" />
+          </div>
+          <div className="text-xs text-slate-700 leading-relaxed">
+            <div className="font-extrabold text-slate-900">
+              ซิงค์สองทางแบบเรียลไทม์ (iPad ↔ มือถือทุกคน)
             </div>
-            <div className="text-xs text-slate-700 leading-relaxed">
-              <div className="font-extrabold text-slate-900">
-                ซิงค์สองทางแบบเรียลไทม์ (iPad ↔ มือถือทุกคน)
-              </div>
-              <div>
-                ผู้ให้คำใบ้ดูสีเป้าหมายบนมือถือและใบ้คำ 1–2 คำ
-                เพื่อนทุกคนใช้ปุ่มลูกศรหรือลากหมากบนจอ iPad เพื่อชิงกรอบคะแนน{' '}
-                <strong className="text-pink-700">+3 / +2 / +1 แต้ม</strong>
-              </div>
+            <div>
+              ผู้ให้คำใบ้ดูสีเป้าหมายบนมือถือและใบ้คำ 1–2 คำ
+              เพื่อนทุกคนใช้ปุ่มลูกศรหรือลากหมากบนจอ iPad เพื่อชิงกรอบคะแนน{' '}
+              <strong className="text-pink-700">+3 / +2 / +1 แต้ม</strong>
             </div>
           </div>
-
-          {isIpadBoardView && (
-            <div className="p-3.5 rounded-2xl bg-pink-50 border border-pink-300 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-pink-950">
-                <Tablet className="w-4 h-4 text-pink-600 shrink-0" />
-                <span>
-                  เครื่องนี้กำลังตั้งค่าเป็นกระดานกลาง iPad (ถอดเก้าอี้ผู้เล่นแล้ว)
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onSwitchBackToMobileSeat}
-                className="min-h-[38px] px-3 rounded-xl bg-white hover:bg-pink-100 border border-pink-300 text-pink-900 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>สลับกลับเป็นผู้เล่นบนมือถือ</span>
-              </button>
-            </div>
-          )}
         </div>
       )}
     />

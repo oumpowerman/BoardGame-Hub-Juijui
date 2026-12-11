@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BaseModal } from '../../ui/BaseModal';
 import {
   AYUTTHAYA_RESOURCE_IDS,
@@ -7,6 +7,7 @@ import {
   AyutthayaResourceId,
 } from '../../../data/ayutthayaData';
 import { getPlayerTradeRates } from '../../../utils/ayutthayaEngine';
+import { AYUTTHAYA_DARK_MODAL_PROPS } from './ayutthayaModalTheme';
 
 export interface AyutthayaTradeModalProps {
   isOpen: boolean;
@@ -40,6 +41,13 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
   const [wantAmount, setWantAmount] = useState<number>(1);
 
   const merchant = gameState.merchants[currentPlayerId];
+  const ownedGiveCount = merchant?.resources[giveRes] ?? 0;
+  const maxGiveAmount = Math.max(1, ownedGiveCount);
+
+  useEffect(() => {
+    setGiveAmount((prev) => Math.max(1, Math.min(maxGiveAmount, prev)));
+  }, [giveRes, maxGiveAmount, isOpen]);
+
   const rates = getPlayerTradeRates(gameState, currentPlayerId);
   const currentRatio = rates[giveRes];
   const canDoPortTrade =
@@ -60,13 +68,14 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
       onClose={onClose}
       title="⚓ กรมท่า & ตลาดสำเภาการค้าอโยธยา"
       maxWidth="lg"
+      {...AYUTTHAYA_DARK_MODAL_PROPS}
     >
       <div className="space-y-4 text-sm text-slate-100">
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-amber-500/30 bg-slate-900/90 p-1">
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-amber-500/35 bg-slate-900/95 p-1">
           <button
             type="button"
             onClick={() => setTab('port')}
-            className={`rounded-lg py-2 text-xs font-bold ${
+            className={`cursor-pointer rounded-lg py-2 text-xs font-bold ${
               tab === 'port'
                 ? 'bg-amber-500 text-slate-950 shadow'
                 : 'text-slate-300 hover:text-white'
@@ -77,7 +86,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
           <button
             type="button"
             onClick={() => setTab('player')}
-            className={`rounded-lg py-2 text-xs font-bold ${
+            className={`cursor-pointer rounded-lg py-2 text-xs font-bold ${
               tab === 'player'
                 ? 'bg-amber-500 text-slate-950 shadow'
                 : 'text-slate-300 hover:text-white'
@@ -87,7 +96,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
           </button>
         </div>
 
-        <div className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-3">
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3">
           <div className="mb-2 text-xs font-bold text-amber-300">
             1. เลือกสินค้าที่คุณต้องการส่งออก (ในมือคุณ):
           </div>
@@ -102,10 +111,10 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
                   key={`give_${resId}`}
                   type="button"
                   onClick={() => setGiveRes(resId)}
-                  className={`flex flex-col items-center rounded-xl border p-2 text-center ${
+                  className={`flex cursor-pointer flex-col items-center rounded-xl border p-2 text-center ${
                     isSelected
                       ? 'border-amber-400 bg-amber-500/25 text-white shadow'
-                      : 'border-slate-700 bg-slate-800/70 text-slate-300'
+                      : 'border-slate-700 bg-slate-800/90 text-slate-200'
                   }`}
                 >
                   <span className="text-lg">{meta.emoji}</span>
@@ -116,7 +125,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
                     มี {owned} ใบ
                   </span>
                   {tab === 'port' && (
-                    <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-300">
+                    <span className="mt-0.5 rounded bg-slate-950/90 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-300">
                       อัตรา {rate}:1
                     </span>
                   )}
@@ -126,7 +135,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-3">
+        <div className="rounded-xl border border-slate-700/80 bg-slate-900/95 p-3">
           <div className="mb-2 text-xs font-bold text-emerald-300">
             2. เลือกสินค้าที่คุณต้องการแลกรับเข้ามา:
           </div>
@@ -139,10 +148,10 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
                   key={`want_${resId}`}
                   type="button"
                   onClick={() => setWantRes(resId)}
-                  className={`flex flex-col items-center rounded-xl border p-2 text-center ${
+                  className={`flex cursor-pointer flex-col items-center rounded-xl border p-2 text-center ${
                     isSelected
                       ? 'border-emerald-400 bg-emerald-500/25 text-white shadow'
-                      : 'border-slate-700 bg-slate-800/70 text-slate-300'
+                      : 'border-slate-700 bg-slate-800/90 text-slate-200'
                   }`}
                 >
                   <span className="text-lg">{meta.emoji}</span>
@@ -156,7 +165,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
         </div>
 
         {tab === 'port' ? (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-950/30 p-3 text-xs text-amber-100">
+          <div className="rounded-xl border border-amber-500/40 bg-amber-950/85 p-3 text-xs text-amber-100">
             ส่งออก{' '}
             <strong className="text-amber-300">
               {AYUTTHAYA_RESOURCES[giveRes].emoji}{' '}
@@ -170,36 +179,50 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
             จากพระคลัง/ท่าเรือสำเภาทันที
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-700 bg-slate-900/70 p-3 text-xs">
-            <div>
-              <label className="block font-bold text-amber-300">
-                จำนวนที่มอบให้:
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={Math.max(1, merchant?.resources[giveRes] ?? 1)}
-                value={giveAmount}
-                onChange={(e) =>
-                  setGiveAmount(Math.max(1, Number(e.target.value) || 1))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-white"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-emerald-300">
-                จำนวนที่ต้องการรับ:
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                value={wantAmount}
-                onChange={(e) =>
-                  setWantAmount(Math.max(1, Number(e.target.value) || 1))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-white"
-              />
+          <div className="space-y-2.5">
+            {gameState.pendingTradeOffer && (
+              <div className="rounded-xl border border-amber-400/50 bg-amber-950/85 px-3 py-2 text-xs text-amber-200">
+                ⚠️ ขณะนี้มีข้อเสนอการค้าค้างอยู่ การส่งข้อเสนอใหม่จะแทนที่ข้อเสนอเดิม
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs">
+              <div>
+                <label className="block font-bold text-amber-300">
+                  จำนวนที่มอบให้:
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={maxGiveAmount}
+                  value={giveAmount}
+                  onChange={(e) =>
+                    setGiveAmount(
+                      Math.min(
+                        maxGiveAmount,
+                        Math.max(1, Number(e.target.value) || 1)
+                      )
+                    )
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-emerald-300">
+                  จำนวนที่ต้องการรับ:
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={wantAmount}
+                  onChange={(e) =>
+                    setWantAmount(
+                      Math.min(5, Math.max(1, Number(e.target.value) || 1))
+                    )
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-white"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -208,7 +231,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"
+            className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"
           >
             ปิดหน้าต่าง
           </button>
@@ -220,7 +243,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
                 onExecutePortTrade(giveRes, wantRes);
                 onClose();
               }}
-              className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:opacity-40"
+              className="cursor-pointer rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:cursor-default disabled:opacity-40"
             >
               ⚓ ยืนยันแลกผ่านท่าเรือ ({currentRatio}:1)
             </button>
@@ -232,7 +255,7 @@ export const AyutthayaTradeModal: React.FC<AyutthayaTradeModalProps> = ({
                 onProposePlayerTrade(giveRes, giveAmount, wantRes, wantAmount);
                 onClose();
               }}
-              className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:opacity-40"
+              className="cursor-pointer rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 shadow disabled:cursor-default disabled:opacity-40"
             >
               🤝 ส่งคำร้องแลกเปลี่ยนให้เจ้าสัวอื่น
             </button>

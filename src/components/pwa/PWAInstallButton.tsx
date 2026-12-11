@@ -52,7 +52,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           type="button"
           onClick={handleAction}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-950 bg-gradient-to-r from-amber-100 to-rose-100 hover:from-amber-200 hover:to-rose-200 border border-amber-300 rounded-xl transition-all cursor-pointer shadow-2xs whitespace-nowrap"
-          title="ติดตั้ง TabletopNexus เป็น App เต็มจอบน iPad / iPhone / Android"
+          title="ติดตั้ง Boardgame ฮับ เป็น App เต็มจอบน iPad / iPhone / Android"
         >
           <Download className="w-3.5 h-3.5 text-rose-600" />
           <span>{isIOS ? 'ติดตั้งบน iPad / iOS' : 'ติดตั้งแอปเต็มจอ'}</span>
@@ -126,7 +126,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     แตะ "เพิ่ม" (Add) ที่มุมขวาบน
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    ระบบจะสร้างไอคอน TabletopNexus บนจอโฮมของคุณทันที
+                    ระบบจะสร้างไอคอน Boardgame ฮับ บนจอโฮมของคุณทันที
                   </div>
                 </div>
               </div>

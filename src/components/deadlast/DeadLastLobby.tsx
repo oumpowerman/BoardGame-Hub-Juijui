@@ -16,6 +16,7 @@ interface DeadLastLobbyProps {
   currentUser: UserProfile;
   friends: UserProfile[];
   isLoading: boolean;
+  isIpadBoardView?: boolean;
   activeSpeakerMode: 'ipad' | 'host';
   isVoiceEnabled: boolean;
   isSfxEnabled: boolean;
@@ -28,6 +29,7 @@ interface DeadLastLobbyProps {
   onOpenShareModal: () => void;
   onOpenRuleGuide: () => void;
   onOpenIpadModeHere: () => void;
+  onExitIpadModeHere?: () => void;
   onTestGmVoice: () => void;
   onToggleSpeakerMode: () => void;
   onInviteFriend: (friendUid: string) => void;
@@ -40,6 +42,7 @@ export const DeadLastLobby: React.FC<DeadLastLobbyProps> = ({
   currentUser,
   friends,
   isLoading,
+  isIpadBoardView = false,
   activeSpeakerMode,
   isVoiceEnabled,
   isSfxEnabled,
@@ -52,6 +55,7 @@ export const DeadLastLobby: React.FC<DeadLastLobbyProps> = ({
   onOpenShareModal,
   onOpenRuleGuide,
   onOpenIpadModeHere,
+  onExitIpadModeHere,
   onTestGmVoice,
   onToggleSpeakerMode,
   onInviteFriend,
@@ -80,6 +84,7 @@ export const DeadLastLobby: React.FC<DeadLastLobbyProps> = ({
       minPlayers={4}
       maxPlayers={12}
       isIpadConnected={Boolean(room.dlIpadConnected)}
+      isIpadBoardView={isIpadBoardView}
       activeSpeakerMode={activeSpeakerMode}
       isVoiceEnabled={isVoiceEnabled}
       isSfxEnabled={isSfxEnabled}
@@ -91,12 +96,18 @@ export const DeadLastLobby: React.FC<DeadLastLobbyProps> = ({
       subtitleText="รองรับ 4–12 คน (กติกาจริงแนะนำ 6–12 คน) · สมคบคิด ส่งสายตา ซุ่มโจมตี และวัดใจแบ่งทองคำ"
       guideButtonLabel="กติกา & Showdown"
       testVoiceButtonLabel="ทดสอบเสียงพากย์ GM ไทย & เอฟเฟกต์ปล้น"
+      rulesDrawerTitle="ตั้งเวลาสมคบคิด & เสียงพากย์ GM"
+      rulesDrawerSummary={`เวลาคุย ${
+        duration === 0 ? 'ไม่จับเวลา' : `${duration} วินาที`
+      } · เป้าหมาย ${targetScore} แต้ม`}
+      rulesDrawerStatusText={duration === 0 ? 'ไม่จับเวลา' : `${duration} วิ`}
+      rulesDrawerStatusTone="neutral"
       ipadCardTitle="เชื่อมจอกลาง iPad โชว์เวลาและเปิดโหวต"
       ipadCardSubtitle="วาง iPad กลางโต๊ะเพื่อโชว์เวลานับถอยหลัง กองทองคำ และพลิกการ์ดโหวตพร้อมกัน"
       ipadCardDescription="สแกน QR นี้ด้วย iPad เพื่อเข้าโหมดจอกลางอัตโนมัติ (ไม่ถูกนับเป็นที่นั่งผู้เล่นและไม่หลุดโชว์ไพ่ลับก่อนเวลา)"
       seatedSectionTitle="สมาชิกแก๊งปล้น"
       friendsInvitePromptText="เพื่อนที่พร้อมชวนเข้าแก๊ง:"
-      startButtonReadyLabel={`เริ่มแผนปล้น Dead Last (${players.length} คน · เป้า ${targetScore} แต้ม)`}
+      startButtonReadyLabel={`เริ่มปล้น (${players.length} คน)`}
       waitingForHostText={`รอโฮสต์ (${room.hostName}) กดเริ่มเกม Dead Last...`}
       onAddBot={onAddBot}
       onRemovePlayer={onRemovePlayer}
@@ -104,6 +115,7 @@ export const DeadLastLobby: React.FC<DeadLastLobbyProps> = ({
       onOpenShareModal={onOpenShareModal}
       onOpenGuide={onOpenRuleGuide}
       onOpenIpadModeHere={onOpenIpadModeHere}
+      onExitIpadModeHere={onExitIpadModeHere}
       onTestGmVoice={onTestGmVoice}
       onToggleSpeakerMode={onToggleSpeakerMode}
       onInviteFriend={onInviteFriend}

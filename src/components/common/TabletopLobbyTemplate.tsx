@@ -1,20 +1,20 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  BookOpen,
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Play,
   QrCode,
   Radio,
-  Share2,
-  Sparkles,
+  SlidersHorizontal,
+  Smartphone,
   Tablet,
   Trash2,
   Users,
   Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
 import { UserProfile } from '../../firebase/userService';
@@ -40,26 +40,35 @@ export interface TabletopLobbyTemplateProps {
   /** Optional override allowing Host/iPad to start below `minPlayers` (e.g. Hues & Cues auto-bot fill) */
   allowStartBelowMinPlayers?: boolean;
   startButtonBelowMinLabel?: string;
+  /** Optional muted helper note shown directly beneath the Start Game CTA button */
+  startButtonHelperText?: string;
   /** Optional override allowing non-host iPad Board to trigger Start Game in lobby */
   canTriggerStart?: boolean;
   isIpadConnected: boolean;
+  /** Whether THIS device is currently configured to serve as the iPad Central Board */
+  isIpadBoardView?: boolean;
   activeSpeakerMode: 'ipad' | 'host';
-  isVoiceEnabled: boolean;
-  isSfxEnabled: boolean;
-  onToggleVoiceEnabled: () => void;
-  onToggleSfxEnabled: () => void;
+  /** Optional legacy props retained as optional for caller compatibility */
+  isVoiceEnabled?: boolean;
+  isSfxEnabled?: boolean;
+  onToggleVoiceEnabled?: () => void;
+  onToggleSfxEnabled?: () => void;
   /** Kicker text at top of lobby banner (e.g. "SABOTEUR 2 · 3–10 คน") */
   kickerText: string;
-  /** Optional extra metadata segment after room code (e.g. "เป้าหมาย 25 แต้ม") */
+  /** Optional extra metadata segment after kicker (e.g. "เป้าหมาย 25 แต้ม") */
   extraKickerMeta?: string;
-  /** Fallback room title if room.roomName is empty */
-  defaultRoomTitle: string;
-  /** Subtitle description under room title */
-  subtitleText: string;
-  /** Label for the rule guide button */
-  guideButtonLabel: string;
+  /** Optional legacy header props retained for caller compatibility */
+  defaultRoomTitle?: string;
+  subtitleText?: string;
+  /** Optional legacy guide props retained for caller compatibility (now triggered via sticky top navbar) */
+  guideButtonLabel?: string;
   /** Label for the GM Voice & SFX test button */
   testVoiceButtonLabel: string;
+  /** Collapsible Rules & GM Voice drawer metadata */
+  rulesDrawerTitle?: string;
+  rulesDrawerSummary?: string;
+  rulesDrawerStatusText?: string;
+  rulesDrawerStatusTone?: 'active' | 'neutral';
   /** iPad QR Pairing section copy */
   ipadCardTitle: string;
   ipadCardSubtitle: string;
@@ -81,8 +90,9 @@ export interface TabletopLobbyTemplateProps {
   onRemovePlayer: (playerId: string) => void;
   onStartGame: () => void;
   onOpenShareModal: () => void;
-  onOpenGuide: () => void;
+  onOpenGuide?: () => void;
   onOpenIpadModeHere: () => void;
+  onExitIpadModeHere?: () => void;
   onTestGmVoice: () => void;
   onToggleSpeakerMode: () => void;
   onInviteFriend: (friendUid: string) => void;
@@ -101,19 +111,18 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
   maxPlayers,
   allowStartBelowMinPlayers = false,
   startButtonBelowMinLabel,
+  startButtonHelperText,
   canTriggerStart,
   isIpadConnected,
+  isIpadBoardView = false,
   activeSpeakerMode,
-  isVoiceEnabled,
-  isSfxEnabled,
-  onToggleVoiceEnabled,
-  onToggleSfxEnabled,
   kickerText,
   extraKickerMeta,
-  defaultRoomTitle,
-  subtitleText,
-  guideButtonLabel,
   testVoiceButtonLabel,
+  rulesDrawerTitle = 'ตั้งค่ากติกา & เสียงพากย์ GM',
+  rulesDrawerSummary,
+  rulesDrawerStatusText,
+  rulesDrawerStatusTone = 'neutral',
   ipadCardTitle,
   ipadCardSubtitle,
   ipadCardDescription,
@@ -128,15 +137,18 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
   onRemovePlayer,
   onStartGame,
   onOpenShareModal,
-  onOpenGuide,
   onOpenIpadModeHere,
+  onExitIpadModeHere,
   onTestGmVoice,
   onToggleSpeakerMode,
   onInviteFriend,
   onAddFriendSeat,
 }) => {
+  const [copiedRoomCode, setCopiedRoomCode] = useState(false);
   const [copiedBoardUrl, setCopiedBoardUrl] = useState(false);
   const [showQrPanel, setShowQrPanel] = useState(true);
+  const [isRulesDrawerOpen, setIsRulesDrawerOpen] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
 
   const styles = resolveLobbyThemeStyles(
     themeVariant,
@@ -160,6 +172,13 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
       )}`
     : '';
 
+  const handleCopyRoomCode = () => {
+    if (!room.roomCode || typeof navigator === 'undefined') return;
+    navigator.clipboard.writeText(room.roomCode);
+    setCopiedRoomCode(true);
+    window.setTimeout(() => setCopiedRoomCode(false), 2400);
+  };
+
   const handleCopyBoardLink = () => {
     if (!ipadBoardUrl || typeof navigator === 'undefined') return;
     navigator.clipboard.writeText(ipadBoardUrl);
@@ -171,136 +190,77 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
   const availableFriends = friends.filter((f) => !seatedIds.has(f.uid));
 
   return (
-    <div className="space-y-4 pb-8">
-      {/* 1. Header Banner & Game-Specific Rule Settings Slot */}
+    <div className="space-y-3.5 pb-8">
+      {/* 1. Centered Hero Room Code Banner (Cheese Thief Style) */}
       <div
-        className={`rounded-3xl border p-4 sm:p-6 space-y-4 shadow-xl ${styles.headerBannerBg}`}
+        className={`rounded-3xl border p-4 sm:p-5 text-center shadow-sm space-y-2 ${styles.headerBannerBg}`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-              <span className={`${styles.kickerText} tracking-wide`}>
-                {kickerText}
-              </span>
+        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[11px] font-mono font-bold uppercase tracking-wider">
+          <span className={styles.kickerText}>STEP 1 · {kickerText}</span>
+          {extraKickerMeta && (
+            <>
               <span className={styles.mutedText} aria-hidden="true">
                 ·
               </span>
-              <span className={`font-mono tabular-nums ${styles.codeText}`}>
-                #{room.roomCode}
+              <span className={`${styles.mutedText} tabular-nums`}>
+                {extraKickerMeta}
               </span>
-              {extraKickerMeta && (
-                <>
-                  <span className={styles.mutedText} aria-hidden="true">
-                    ·
-                  </span>
-                  <span className={`${styles.mutedText} tabular-nums`}>
-                    {extraKickerMeta}
-                  </span>
-                </>
-              )}
-            </div>
-            <h2
-              className={`text-lg sm:text-xl font-black truncate ${styles.headingText}`}
-            >
-              {room.roomName || defaultRoomTitle}
-            </h2>
-            <p className={`text-xs ${styles.mutedText}`}>{subtitleText}</p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenGuide}
-              className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${styles.neutralButton}`}
-            >
-              <BookOpen className={`w-4 h-4 ${styles.accentIcon}`} />
-              {guideButtonLabel}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenShareModal}
-              className={`min-h-[42px] px-3 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${styles.shareButton}`}
-            >
-              <Share2 className="w-4 h-4" />
-              ชวนเพื่อน
-            </button>
-          </div>
+            </>
+          )}
         </div>
 
-        {/* Game-Specific Rules & Toggles Slot */}
-        {renderRuleSettings()}
+        <div
+          className={`text-4xl sm:text-5xl font-mono font-black tracking-widest select-all py-0.5 tabular-nums ${styles.headingText}`}
+        >
+          #{room.roomCode}
+        </div>
 
-        {/* Unified Audio Channels & Speaker Mode Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onTestGmVoice}
-              className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer whitespace-nowrap ${styles.testVoiceBtn}`}
-            >
-              <Volume2 className={`w-4 h-4 ${styles.testVoiceIcon}`} />
-              {testVoiceButtonLabel}
-            </button>
+        <div className="grid grid-cols-2 gap-2 max-w-md mx-auto w-full pt-1">
+          <button
+            type="button"
+            onClick={onOpenShareModal}
+            className={`w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-extrabold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate ${styles.shareButton}`}
+          >
+            <QrCode className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">QR ชวนเพื่อน</span>
+          </button>
 
-            <button
-              type="button"
-              aria-pressed={isVoiceEnabled}
-              onClick={onToggleVoiceEnabled}
-              className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                isVoiceEnabled ? styles.activeAudioBtn : styles.neutralButton
-              }`}
-            >
-              {isVoiceEnabled ? (
-                <Volume2 className={`w-3.5 h-3.5 ${styles.accentIcon}`} />
-              ) : (
-                <VolumeX className={`w-3.5 h-3.5 ${styles.mutedText}`} />
-              )}
-              เสียงพากย์ GM: {isVoiceEnabled ? 'เปิด' : 'ปิด'}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={isSfxEnabled}
-              onClick={onToggleSfxEnabled}
-              className={`min-h-[42px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                isSfxEnabled ? styles.activeAudioBtn : styles.neutralButton
-              }`}
-            >
-              <Sparkles
-                className={`w-3.5 h-3.5 ${
-                  isSfxEnabled ? styles.accentIcon : styles.mutedText
-                }`}
-              />
-              เสียงเอฟเฟกต์ SFX: {isSfxEnabled ? 'เปิด' : 'ปิด'}
-            </button>
-          </div>
-
-          {isIpadConnected && (
-            <button
-              type="button"
-              onClick={onToggleSpeakerMode}
-              className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${styles.neutralButton}`}
-            >
-              <Radio className={`w-4 h-4 ${styles.accentIcon}`} />
-              ลำโพง GM:{' '}
-              {activeSpeakerMode === 'ipad' ? 'จอกลาง iPad' : 'เครื่องโฮสต์'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleCopyRoomCode}
+            className={`w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-all shadow-2xs cursor-pointer whitespace-nowrap truncate ${styles.neutralButton}`}
+          >
+            {copiedRoomCode ? (
+              <>
+                <Check
+                  className={`w-3.5 h-3.5 shrink-0 ${styles.ipadConnectedText}`}
+                />
+                <span className={`truncate ${styles.ipadConnectedText}`}>
+                  คัดลอกแล้ว!
+                </span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">คัดลอก #{room.roomCode}</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* 2. iPad Central Tabletop Board QR Pairing Card */}
+      {/* 2. iPad Central Tabletop Board QR Pairing Card (Open by Default) */}
       <div
         className={`rounded-3xl border p-4 sm:p-5 space-y-3 ${styles.cardBg} ${styles.cardBorder}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 sm:flex-1">
             <div
               className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${styles.ipadIconBox}`}
             >
               <Tablet className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h3
                 className={`text-sm font-black flex items-center gap-2 ${styles.headingText}`}
               >
@@ -322,12 +282,25 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
           <button
             type="button"
             onClick={() => setShowQrPanel((v) => !v)}
-            className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${styles.neutralButton}`}
+            className={`w-full sm:w-auto min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap sm:shrink-0 ${styles.neutralButton}`}
           >
             <QrCode className={`w-4 h-4 ${styles.accentIcon}`} />
             {showQrPanel ? 'ซ่อน QR' : 'แสดง QR'}
           </button>
         </div>
+
+        {isIpadBoardView && (
+          <div
+            className={`p-3 rounded-2xl border flex items-center justify-between gap-2 text-xs font-bold ${styles.innerSurface} ${styles.ipadConnectedText}`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Tablet className="w-4 h-4 shrink-0" />
+              <span>
+                เครื่องนี้กำลังใช้โหมดจอกลาง iPad · เมื่อกดเริ่มเกมจะเปิดกระดานกลางเต็มจออัตโนมัติ
+              </span>
+            </span>
+          </div>
+        )}
 
         {showQrPanel && (
           <div className="grid grid-cols-1 sm:grid-cols-[156px_1fr] gap-4 items-center pt-1">
@@ -342,49 +315,163 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
               </div>
             )}
 
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 min-w-0">
               <p className={`text-xs leading-relaxed ${styles.secondaryText}`}>
                 {ipadCardDescription}
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-2 gap-2 w-full">
                 <button
                   type="button"
                   onClick={handleCopyBoardLink}
-                  className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${styles.neutralButton}`}
+                  className={`w-full min-h-[42px] px-2.5 sm:px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap truncate ${styles.neutralButton}`}
                 >
                   {copiedBoardUrl ? (
                     <>
                       <Check
-                        className={`w-3.5 h-3.5 ${styles.ipadConnectedText}`}
+                        className={`w-3.5 h-3.5 shrink-0 ${styles.ipadConnectedText}`}
                       />
-                      คัดลอกลิงก์แล้ว
+                      <span className="truncate">คัดลอกแล้ว</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
-                      คัดลอกลิงก์ iPad
+                      <Copy className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">คัดลอกลิงก์ iPad</span>
                     </>
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={onOpenIpadModeHere}
-                  className={`min-h-[42px] px-3 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${styles.openIpadHereBtn}`}
-                >
-                  <Tablet className="w-3.5 h-3.5" />
-                  เปิดเครื่องนี้เป็นจอกลาง iPad
-                </button>
+
+                {isIpadBoardView && onExitIpadModeHere ? (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={onExitIpadModeHere}
+                    className={`w-full min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap truncate ${styles.activeAudioBtn}`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">กลับโหมดมือถือ</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={onOpenIpadModeHere}
+                    className={`w-full min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap truncate ${styles.openIpadHereBtn}`}
+                  >
+                    <Tablet className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">เปิดจอกลาง iPad</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* 3. Seated Players & Practice Bot / Friend Invite Card */}
+      {/* 3. Collapsible Rules, Settings & GM Voice Drawer (Collapsed by Default, Theme-Aware) */}
+      <div
+        className={`rounded-3xl border overflow-hidden transition-colors ${styles.cardBg} ${styles.subtleCardBorder}`}
+      >
+        <button
+          type="button"
+          onClick={() => setIsRulesDrawerOpen((prev) => !prev)}
+          aria-expanded={isRulesDrawerOpen}
+          className="w-full min-h-[54px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div
+              className={`w-9 h-9 rounded-2xl border flex items-center justify-center shrink-0 ${styles.ipadIconBox}`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className={`text-sm font-black truncate ${styles.headingText}`}>
+                {rulesDrawerTitle}
+              </div>
+              {!isRulesDrawerOpen && rulesDrawerSummary && (
+                <div className={`text-xs truncate mt-0.5 ${styles.mutedText}`}>
+                  {rulesDrawerSummary}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {rulesDrawerStatusText && (
+              <span
+                className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap ${
+                  rulesDrawerStatusTone === 'active'
+                    ? styles.activeAudioBtn
+                    : styles.neutralButton
+                }`}
+              >
+                {rulesDrawerStatusText}
+              </span>
+            )}
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                styles.mutedText
+              } ${isRulesDrawerOpen ? 'rotate-180' : ''}`}
+            />
+          </div>
+        </button>
+
+        <AnimatePresence initial={false}>
+          {isRulesDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.18, ease: 'easeOut' }
+              }
+              className="overflow-hidden"
+            >
+              <div
+                className={`px-4 sm:px-5 pb-4 sm:pb-5 pt-3 border-t space-y-3 ${styles.dividerBorder}`}
+              >
+                {renderRuleSettings()}
+
+                <div
+                  className={`pt-2.5 border-t flex flex-wrap items-center gap-2 ${styles.dividerBorder}`}
+                >
+                  <button
+                    type="button"
+                    onClick={onTestGmVoice}
+                    className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer whitespace-nowrap ${styles.testVoiceBtn}`}
+                  >
+                    <Volume2
+                      className={`w-4 h-4 shrink-0 ${styles.testVoiceIcon}`}
+                    />
+                    {testVoiceButtonLabel}
+                  </button>
+
+                  {isIpadConnected && (
+                    <button
+                      type="button"
+                      onClick={onToggleSpeakerMode}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${styles.neutralButton}`}
+                    >
+                      <Radio className={`w-4 h-4 shrink-0 ${styles.accentIcon}`} />
+                      ลำโพง GM:{' '}
+                      {activeSpeakerMode === 'ipad'
+                        ? 'จอกลาง iPad'
+                        : 'เครื่องโฮสต์'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* 4. Seated Players & Practice Bot / Friend Invite Card */}
       <div
         className={`rounded-3xl border p-4 sm:p-5 space-y-3 ${styles.cardBg} ${styles.subtleCardBorder}`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h3
             className={`text-sm font-black flex items-center gap-2 tabular-nums ${styles.headingText}`}
           >
@@ -397,7 +484,7 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
               type="button"
               disabled={isLoading}
               onClick={onAddBot}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap ${styles.neutralButton} ${styles.botButtonText}`}
+              className={`w-full sm:w-auto min-h-[40px] px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap ${styles.neutralButton} ${styles.botButtonText}`}
             >
               <Bot className="w-4 h-4" />+ เพิ่มบอทฝึกซ้อม
             </button>
@@ -505,19 +592,28 @@ export const TabletopLobbyTemplate: React.FC<TabletopLobbyTemplateProps> = ({
 
       {/* 4. Start Game CTA or Waiting Banner */}
       {canHostOrIpadStart ? (
-        <button
-          type="button"
-          disabled={!canStart || isLoading}
-          onClick={onStartGame}
-          className={`w-full min-h-[54px] rounded-2xl disabled:opacity-45 font-black text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl ${styles.ctaButton} ${styles.ctaText}`}
-        >
-          <Play className="w-5 h-5 fill-current" />
-          {!canStart
-            ? `ต้องมีผู้เล่นอย่างน้อย ${minPlayers} คน (ตอนนี้ ${players.length}/${minPlayers})`
-            : players.length < minPlayers && startButtonBelowMinLabel
-            ? startButtonBelowMinLabel
-            : startButtonReadyLabel}
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            disabled={!canStart || isLoading}
+            onClick={onStartGame}
+            className={`w-full min-h-[54px] px-4 rounded-2xl disabled:opacity-45 font-black text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer shadow-xl whitespace-nowrap ${styles.ctaButton} ${styles.ctaText}`}
+          >
+            <Play className="w-5 h-5 fill-current shrink-0" />
+            <span className="truncate">
+              {!canStart
+                ? `ต้องมีผู้เล่นครบ ${minPlayers} คน (${players.length}/${minPlayers})`
+                : players.length < minPlayers && startButtonBelowMinLabel
+                ? startButtonBelowMinLabel
+                : startButtonReadyLabel}
+            </span>
+          </button>
+          {startButtonHelperText && (
+            <p className={`text-[11px] font-semibold text-center ${styles.mutedText}`}>
+              {startButtonHelperText}
+            </p>
+          )}
+        </div>
       ) : (
         <div
           className={`p-4 rounded-2xl border text-center text-xs font-bold ${styles.waitingBanner}`}

@@ -6,16 +6,10 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import {
-  INITIAL_FORUM_THREADS,
-  INITIAL_LEADERBOARD,
-  INITIAL_MASTER_ROOMS,
-} from './src/data/seedData';
-import {
   BoardGame,
   ForumComment,
   ForumThread,
   MasterServerRoom,
-  PlayerRankingEntry,
   RoomChatMessage,
   ServerWsEvent,
 } from './src/types/boardgame';
@@ -31,51 +25,16 @@ import {
 } from './src/data/gmVoiceManifest';
 import { createEnterpriseRouter } from './server/enterprise/enterpriseRouter.ts';
 import { enterpriseWsHub } from './server/enterprise/wsHub.ts';
+import {
+  loadMasterStore,
+  saveMasterStore,
+  ServerStore,
+} from './server/masterRoomStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 const DATA_FILE = path.join(__dirname, '.server-store.json');
-
-interface ServerStore {
-  rooms: MasterServerRoom[];
-  threads: ForumThread[];
-  leaderboard: PlayerRankingEntry[];
-}
-
-function loadStore(): ServerStore {
-  try {
-    if (fs.existsSync(DATA_FILE)) {
-      const raw = fs.readFileSync(DATA_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as ServerStore;
-      // Ignore legacy store files that contained initial seed rooms/threads
-      const hasLegacySeed =
-        parsed.rooms?.some((r) => r.id === 'room-ct-101') ||
-        parsed.threads?.some((t) => t.id === 'thread-ct-1') ||
-        parsed.leaderboard?.some((l) => l.id === 'rank-1');
-      if (!hasLegacySeed && parsed.rooms && parsed.threads && parsed.leaderboard) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fallback to clean empty store
-  }
-  const cleanStore: ServerStore = {
-    rooms: structuredClone(INITIAL_MASTER_ROOMS),
-    threads: structuredClone(INITIAL_FORUM_THREADS),
-    leaderboard: structuredClone(INITIAL_LEADERBOARD),
-  };
-  saveStore(cleanStore);
-  return cleanStore;
-}
-
-function saveStore(store: ServerStore) {
-  try {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), 'utf-8');
-  } catch {
-    // Ignore write errors in read-only environments
-  }
-}
+const saveStore = (store: ServerStore) => saveMasterStore(DATA_FILE, store);
 
 async function startServer() {
   const app = express();
@@ -86,7 +45,7 @@ async function startServer() {
   enterpriseWsHub.attach(wss);
   app.use('/api/enterprise', createEnterpriseRouter());
 
-  const store = loadStore();
+  const store = loadMasterStore(DATA_FILE);
 
   function broadcast(event: ServerWsEvent) {
     const message = JSON.stringify(event);
@@ -253,9 +212,11 @@ async function startServer() {
         : 'CA';
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const host = hostName || 'นักสืบโต๊ะกลม (คุณ)';
+    const nowMs = Date.now();
+    const roomId = `room-${nowMs}`;
 
     const newRoom: MasterServerRoom = {
-      id: `room-${Date.now()}`,
+      id: roomId,
       roomCode: `${prefix}-${randomNum}`,
       gameId: gameId || 'cheese-thief',
       gameTitleTh: gameTitleTh || 'หนูขโมยชีส (Cheese Thief)',
@@ -270,7 +231,7 @@ async function startServer() {
       updatedAt: 'เมื่อสักครู่',
       players: [
         {
-          id: `p-${Date.now()}`,
+          id: `p-${nowMs}`,
           name: host,
           elo: Number(hostElo) || 1650,
           isReady: true,
@@ -279,8 +240,8 @@ async function startServer() {
       ],
       chatMessages: [
         {
-          id: `msg-${Date.now()}`,
-          roomId: `room-${Date.now()}`,
+          id: `msg-${nowMs}`,
+          roomId,
           senderName: host,
           senderRoleTag: 'Host',
           content: 'สร้างห้องบน Master Server สำเร็จ! พร้อมรับผู้เล่นเข้าโต๊ะครับ',

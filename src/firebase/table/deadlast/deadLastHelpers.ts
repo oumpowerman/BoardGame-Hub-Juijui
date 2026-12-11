@@ -9,6 +9,7 @@ import { FirestorePlayer } from '../types';
 import { buildRoomActivityTimestamps } from '../roomHelpers';
 import {
   DEAD_LAST_COLORS,
+  DEAD_LAST_GOLD_BARS_PER_ROUND,
   DeadLastCollusionDuration,
   drawGoldBars,
 } from '../../../data/deadLastData';
@@ -71,8 +72,11 @@ export function applyDeadLastRoundInTransaction(
     ? ordered.filter((p) => eligibleSet.has(p.id)).map((p) => p.id)
     : ordered.map((p) => p.id);
 
-  // Official Dead Last rule: always add 4 new face-down Gold Bars on top of any carryover pot
-  const drawnRes = drawGoldBars(options.currentDeck, 4);
+  // Balanced Dead Last rule: add 3 new face-down Gold Bars on top of any carryover pot
+  const drawnRes = drawGoldBars(
+    options.currentDeck,
+    DEAD_LAST_GOLD_BARS_PER_ROUND
+  );
   const deck = drawnRes.remainingDeck;
   const carryoverCount = options.carryoverPot.length;
   const centerPot = [...options.carryoverPot, ...drawnRes.drawn];
@@ -103,7 +107,7 @@ export function applyDeadLastRoundInTransaction(
   const nowIso = new Date().toISOString();
   const potNote =
     carryoverCount > 0
-      ? `ทบทองค้าง ${carryoverCount} + ใหม่ 4 = ${centerPot.length} แท่ง`
+      ? `ทบทองค้าง ${carryoverCount} + ใหม่ ${DEAD_LAST_GOLD_BARS_PER_ROUND} = ${centerPot.length} แท่ง`
       : `วางทองคำ ${centerPot.length} แท่งไว้กลางโต๊ะ`;
 
   const summaryTh = options.isTiebreaker

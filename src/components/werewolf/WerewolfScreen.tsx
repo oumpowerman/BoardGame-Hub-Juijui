@@ -245,6 +245,8 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
         openShareModal,
         openGuideModal,
         openIpadModeHere,
+        exitIpadModeHere,
+        isIpadBoardView: activeIpadMode,
       }) => {
         const wwState = getWerewolfStateFromRoom(room, seatedPlayers.length);
 
@@ -275,6 +277,7 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
                 currentUser={currentUser}
                 friends={friends}
                 isLoading={isLoading}
+                isIpadBoardView={activeIpadMode}
                 activeSpeakerMode={audio.activeSpeakerMode}
                 isVoiceEnabled={audio.isVoiceEnabled}
                 isSfxEnabled={audio.isSfxEnabled}
@@ -294,10 +297,19 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
                     discussionMinutes: minutes,
                   })
                 }
-                onAddBot={() => void addPracticeTablemate(room.id)}
+                onAddBot={() =>
+                  void runAction(
+                    () => addPracticeTablemate(room.id).then(() => undefined),
+                    'ไม่สามารถเพิ่มบอทได้'
+                  )
+                }
                 onAutoFillBots={() =>
                   void runAction(
-                    () => autoFillWerewolfBots(room.id, 5),
+                    () =>
+                      autoFillWerewolfBots(
+                        room.id,
+                        Math.min(5, Math.max(3, Number(room.maxPlayers) || 5))
+                      ),
                     'ไม่สามารถเติมบอทได้'
                   )
                 }
@@ -306,6 +318,7 @@ export const WerewolfScreen: React.FC<WerewolfScreenProps> = ({
                 onOpenShareModal={openShareModal}
                 onOpenRuleGuide={openGuideModal}
                 onOpenIpadModeHere={() => void openIpadModeHere()}
+                onExitIpadModeHere={() => void exitIpadModeHere()}
                 onTestGmVoice={audio.testGmVoice}
                 onToggleSpeakerMode={() => void audio.toggleSpeakerMode()}
                 onInviteFriend={(fUid) => {

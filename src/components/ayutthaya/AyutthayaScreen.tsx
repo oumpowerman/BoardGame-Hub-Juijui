@@ -187,6 +187,8 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
         openShareModal,
         openGuideModal,
         openIpadModeHere,
+        exitIpadModeHere,
+        isIpadBoardView: activeIpadMode,
       }) => {
         const gameState = getAyutthayaStateFromRoom(room);
 
@@ -205,6 +207,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
                 currentUser={currentUser}
                 friends={friends}
                 isLoading={isLoading}
+                isIpadBoardView={activeIpadMode}
                 activeSpeakerMode={audio.activeSpeakerMode}
                 isVoiceEnabled={audio.isVoiceEnabled}
                 isSfxEnabled={audio.isSfxEnabled}
@@ -238,6 +241,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
                 onOpenShareModal={openShareModal}
                 onOpenRuleGuide={openGuideModal}
                 onOpenIpadModeHere={() => void openIpadModeHere()}
+                onExitIpadModeHere={() => void exitIpadModeHere()}
                 onTestGmVoice={audio.testGmVoice}
                 onToggleSpeakerMode={() => void audio.toggleSpeakerMode()}
                 onInviteFriend={(fUid) => {

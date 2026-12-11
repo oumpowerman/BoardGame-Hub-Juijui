@@ -27,5 +27,6 @@ export * from './table/saboteurService';
 export * from './table/deadLastService';
 export * from './table/werewolfService';
 export * from './table/ayutthayaService';
+export * from './table/outbreakService';
 
 

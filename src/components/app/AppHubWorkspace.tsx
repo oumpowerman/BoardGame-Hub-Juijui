@@ -184,7 +184,7 @@ export const AppHubWorkspace: React.FC<AppHubWorkspaceProps> = ({
   return (
     <div
       id="top"
-      className="min-h-dvh flex flex-col bg-[#FAF7F2] text-[#1C1917] w-full max-w-full overflow-x-hidden"
+      className="min-h-dvh flex flex-col bg-[#FAF7F2] text-[#1C1917] w-full max-w-full overflow-x-clip"
     >
       {isMaintenanceActive && isAuthenticatedAdmin && (
         <div

@@ -93,7 +93,7 @@ const DEAD_LAST_HUB_CONFIG: TabletopHubConfig = {
   tagText: 'DEAD LAST · SOCIAL COLLUSION & AMBUSH HEIST',
   title: 'Dead Last (แผนปล้นหักหลัง)',
   description:
-    'ปาร์ตี้เกมสมคบคิดหักเหลี่ยมสุดปั่น! ส่งสายตา ขยิบตา และรวมหัวโหวตเพื่อนทีละคน ระวังการ์ด AMBUSH สวนกลับ และวัดใจ 2 คนสุดท้ายในศึก Final Showdown ชิงแท่งทองคำครบ 25 แต้ม (รองรับ 4–12 คน พร้อมจอกลาง iPad และบอทซ้อมมือ)',
+    'ปาร์ตี้เกมสมคบคิดหักเหลี่ยมสุดปั่น! ส่งสายตา ขยิบตา และรวมหัวโหวตเพื่อนทีละคน ระวังการ์ด AMBUSH สวนกลับ และวัดใจ 2 คนสุดท้ายในศึก Final Showdown ชิงแท่งทองคำครบ 15 แต้ม (รองรับ 4–12 คน พร้อมจอกลาง iPad และบอทซ้อมมือ)',
   createButtonLabel: 'เปิดโต๊ะ Dead Last ใหม่',
   activeRoomsTitle: 'โต๊ะแผนปล้นที่เปิดอยู่ในขณะนี้',
   emptyRoomsTitle: 'ยังไม่มีโต๊ะ Dead Last ที่เปิดอยู่',
@@ -241,6 +241,8 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
         openShareModal,
         openGuideModal,
         openIpadModeHere,
+        exitIpadModeHere,
+        isIpadBoardView: activeIpadMode,
       }) => {
         const playerIds = seatedPlayers.map((p) => p.id);
         const handleStartGame = async () => {
@@ -273,6 +275,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
                 currentUser={currentUser}
                 friends={friends}
                 isLoading={isLoading}
+                isIpadBoardView={activeIpadMode}
                 activeSpeakerMode={audio.activeSpeakerMode}
                 isVoiceEnabled={audio.isVoiceEnabled}
                 isSfxEnabled={audio.isSfxEnabled}
@@ -293,6 +296,7 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
                 onOpenShareModal={openShareModal}
                 onOpenRuleGuide={openGuideModal}
                 onOpenIpadModeHere={() => void openIpadModeHere()}
+                onExitIpadModeHere={() => void exitIpadModeHere()}
                 onTestGmVoice={audio.testGmVoice}
                 onToggleSpeakerMode={() => void audio.toggleSpeakerMode()}
                 onInviteFriend={(fUid) => {

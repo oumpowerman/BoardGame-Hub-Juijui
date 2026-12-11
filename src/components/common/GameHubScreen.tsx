@@ -243,17 +243,20 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
           </motion.form>
 
           {supportsIpadBoard && onJoinAsIpadBoard && (
-            <button
-              type="button"
-              disabled={quickJoinCode.trim().length !== 4 || isLoading}
-              onClick={() => onJoinAsIpadBoard(quickJoinCode.trim())}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-200 border border-slate-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer"
-            >
-              <Tablet className="w-4 h-4 shrink-0 text-amber-400" />
-              <span>
-                เข้าเป็นจอกลาง iPad ด้วยรหัสนี้ (ไม่นับที่นั่งผู้เล่น · เข้าได้แม้โต๊ะเต็ม)
-              </span>
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={quickJoinCode.trim().length !== 4 || isLoading}
+                onClick={() => onJoinAsIpadBoard(quickJoinCode.trim())}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-200 border border-slate-700 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Tablet className="w-4 h-4 shrink-0 text-amber-400" />
+                <span className="truncate">เข้าเป็นจอกลาง iPad ด้วยรหัสนี้</span>
+              </button>
+              <p className="text-[11px] font-medium text-slate-500 text-center leading-relaxed">
+                ไม่นับที่นั่งผู้เล่น · เข้าได้แม้โต๊ะเต็ม
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -303,9 +306,9 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                 <div
                   key={room.id}
                   onClick={() => onSelectAndJoinRoom(room)}
-                  className={`py-3.5 ${theme.rowHover} px-3 -mx-3 rounded-2xl flex items-center justify-between gap-3 cursor-pointer transition-all`}
+                  className={`py-3.5 ${theme.rowHover} px-3 -mx-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer transition-all`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 w-full sm:w-auto sm:flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
                         className={`px-2.5 py-0.5 ${theme.roomCodeBadge} font-mono font-black text-xs rounded-lg`}
@@ -332,7 +335,7 @@ export const GameHubScreen: React.FC<GameHubScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto shrink-0">
                     <span className="text-xs font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-xl">
                       {room.playerCount || 1}/{room.maxPlayers || 8} คน
                     </span>
