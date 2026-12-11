@@ -6,10 +6,10 @@ const outbreakDistrictPlugin: GamePluginManifest = {
   slug: 'outbreak-district',
   sectionId: 'outbreak-district-screen',
   emoji: '☣️',
-  navTitle: 'OUTBREAK DISTRICT · เขตกักกันซอมบี้',
-  mobileTitle: 'Outbreak District',
-  shortName: 'Outbreak District',
-  shortLabel: 'OUTBREAK DISTRICT · เขตกักกันซอมบี้',
+  navTitle: 'เขตกักกันซอมบี้ (Outbreak District)',
+  mobileTitle: 'เขตกักกันซอมบี้ (Outbreak District)',
+  shortName: 'เขตกักกันซอมบี้',
+  shortLabel: 'เขตกักกันซอมบี้ (Outbreak District)',
   playerRangeLabel: '4–8 คน',
   navSubtitle: 'เอาตัวรอดฝูงซอมบี้ 2 จอ · ร่วมมือแล้วหักหลัง · คราฟต์ & ป้องกันลับ',
   mobileSubtitle: '4–8 คน · จอกลางเรดาร์ iPad + มือถือลับ + บอท AI',
@@ -24,12 +24,12 @@ const outbreakDistrictPlugin: GamePluginManifest = {
   catalogCardBorderClass:
     'border-2 border-emerald-600/80 shadow-md ring-2 ring-rose-500/30',
   catalogBannerText:
-    '☣️ OUTBREAK DISTRICT · แผนที่หมอกเรดาร์ 2 จอ · ร่วมมือ -> หักหลัง',
+    '☣️ เขตกักกันซอมบี้ · แผนที่หมอกเรดาร์ 2 จอ · ร่วมมือ -> หักหลัง',
   catalogBannerClass:
     'bg-[#0C131D]/95 text-emerald-300 border border-emerald-500/50',
   catalogLiveCountPrefix: 'เขตกักกันที่เปิดอยู่',
   catalogLiveCountColorClass: 'text-rose-700',
-  catalogCtaLabel: 'เข้าสู่เขตกักกัน OUTBREAK',
+  catalogCtaLabel: 'เข้าสู่เขตกักกันซอมบี้',
   catalogCtaClass:
     'text-white bg-[#0F1B26] hover:bg-rose-700 border-emerald-500/60 font-black',
   leaderboardEmoji: '☣️',
@@ -50,7 +50,7 @@ const outbreakDistrictPlugin: GamePluginManifest = {
     buttonBg: 'bg-emerald-600 hover:bg-emerald-500',
     buttonText: 'text-white font-black',
     emoji: '☣️',
-    gameNameTh: 'OUTBREAK DISTRICT · เขตกักกันซอมบี้',
+    gameNameTh: 'เขตกักกันซอมบี้ (Outbreak District)',
     tagLabel: 'OUTBREAK DISTRICT · ZOMBIE SURVIVAL & BETRAYAL',
   },
   hubTheme: {

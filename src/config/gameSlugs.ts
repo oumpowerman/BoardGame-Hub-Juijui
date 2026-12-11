@@ -40,19 +40,19 @@ export type CatalogGameSlug = PlayableGameSlug | ComingSoonGameSlug;
  * Used when a host creates a room without providing a custom room name.
  */
 export const GAME_DEFAULT_ROOM_PREFIXES: Record<PlayableGameSlug, string> = {
-  'cheese-thief': 'โต๊ะชีสหนูอยู่ไหนของ',
+  'cheese-thief': 'โต๊ะชีสหนูอยู่ไหน (Cheese Thief) ของ',
   insider: 'โต๊ะจอมบงการคำใบ้ (Insider) ของ',
   undercover: 'โต๊ะสายลับสลับคำ (Undercover) ของ',
   'detective-club': 'โต๊ะสมาคมนักสืบ (Detective Club) ของ',
   avalon: 'โต๊ะศึกอัศวินโต๊ะกลม (Avalon) ของ',
-  'hues-cues': 'โต๊ะทายสีจากคำใบ้ (Hues & Cues) ของ',
+  'hues-cues': 'โต๊ะทายสีจากคำใบ้ (Hues and Cues) ของ',
   'dying-message': 'โต๊ะเบาะแสมรณะ (Dying Message) ของ',
   doraemon: "วงไพ่โดเรม่อน (King's Cup) ของ",
   saboteur: 'โต๊ะซาโบทัว 2 (Saboteur 2) ของ',
-  'dead-last': 'โต๊ะ Dead Last สมคบคิดชิงทอง ของ',
-  'werewolf-night': 'หมู่บ้านคืนหมาป่า (One Night) ของ',
-  'catan-frontier': 'สำเภาการค้าอโยธยาของ',
-  'outbreak-district': 'เขตกักกัน OUTBREAK DISTRICT ของ',
+  'dead-last': 'โต๊ะแผนปล้นหักหลัง (Dead Last) ของ',
+  'werewolf-night': 'โต๊ะคืนหมาป่า (One Night Werewolf) ของ',
+  'catan-frontier': 'โต๊ะบุกเบิกอโยธยา (Ayutthaya) ของ',
+  'outbreak-district': 'โต๊ะเขตกักกันซอมบี้ (Outbreak District) ของ',
 };
 
 export function buildDefaultTableRoomName(

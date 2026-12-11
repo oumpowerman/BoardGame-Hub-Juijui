@@ -7,7 +7,7 @@ const werewolfPlugin: GamePluginManifest = {
   sectionId: 'werewolf-night-screen',
   emoji: '🐺',
   navTitle: 'คืนหมาป่า (One Night Werewolf)',
-  mobileTitle: 'คืนหมาป่า (One Night)',
+  mobileTitle: 'คืนหมาป่า (One Night Werewolf)',
   shortName: 'คืนหมาป่า',
   shortLabel: 'คืนหมาป่า (One Night Werewolf)',
   playerRangeLabel: '3–10 คน',

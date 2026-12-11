@@ -129,13 +129,13 @@ export const DeadLastScreen: React.FC<DeadLastScreenProps> = ({
     <TabletopGameShell
       themeVariant="dead-last"
       gameSlug="dead-last"
-      gameDisplayTitle="Dead Last (แผนปล้นหักหลัง)"
-      headerTitlePrefix="💰 Dead Last"
-      defaultShareRoomName="โต๊ะแผนปล้น Dead Last"
+      gameDisplayTitle="แผนปล้นหักหลัง (Dead Last)"
+      headerTitlePrefix="💰 แผนปล้นหักหลัง"
+      defaultShareRoomName="โต๊ะแผนปล้นหักหลัง (Dead Last)"
       audioUnlockBannerText="แตะแถบนี้เพื่อเปิดเสียงพากย์ GM ภาษาไทยและเอฟเฟกต์แผนปล้น"
-      roomClosedToastText="ห้องเกม Dead Last ถูกปิดลงแล้ว"
-      roomCreatedToastPrefix="สร้างโต๊ะ Dead Last"
-      wrongGameErrorText={(code) => `โต๊ะ #${code} ไม่ใช่ห้องเกม Dead Last`}
+      roomClosedToastText="ห้องเกมแผนปล้นหักหลัง (Dead Last) ถูกปิดลงแล้ว"
+      roomCreatedToastPrefix="สร้างโต๊ะแผนปล้นหักหลัง"
+      wrongGameErrorText={(code) => `โต๊ะ #${code} ไม่ใช่ห้องเกมแผนปล้นหักหลัง (Dead Last)`}
       maxPlayersOnCreate={12}
       currentUser={currentUser}
       friends={friends}

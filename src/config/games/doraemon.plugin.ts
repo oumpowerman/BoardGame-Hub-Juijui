@@ -9,7 +9,7 @@ const doraemonPlugin: GamePluginManifest = {
   navTitle: "ไพ่โดเรม่อน (King's Cup)",
   mobileTitle: "ไพ่โดเรม่อน (King's Cup)",
   shortName: 'ไพ่โดเรม่อน',
-  shortLabel: 'ไพ่โดเรม่อน (King’s Cup)',
+  shortLabel: "ไพ่โดเรม่อน (King's Cup)",
   playerRangeLabel: '2–20 คน',
   navSubtitle: 'เครื่องเดียวเวียนรอบวง · คำสั่ง King & ปักหมุด JQK',
   mobileSubtitle: '2–20 คน · เครื่องเดียวเวียนรอบวง · Party Card',

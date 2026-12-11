@@ -19,7 +19,7 @@
    - หากเป็นผู้เล่นทั่วไป ให้ถอนชื่อออกจากห้องโดยอัตโนมัติแล้วกลับสู่คลังเกมทันที
 4. **Light Pastel Design System**:
    - การออกแบบต้องอยู่ในโทน **"พาสเทลสีสว่าง" (Light Pastel)** ตามธีมของแต่ละเกม เช่น:
-     - หนูขโมยชีส (Cheese Thief): Light Pastel Amber (`amber-50`, `amber-100`, `amber-400`)
+     - ชีสหนูอยู่ไหน (Cheese Thief): Light Pastel Amber (`amber-50`, `amber-100`, `amber-400`)
      - จอมบงการคำใบ้ (Insider): Light Pastel Rose/Crimson (`rose-50`, `rose-100`, `rose-500`)
      - สายลับสลับคำ (Undercover): Light Pastel Lavender/Purple (`violet-50`, `violet-100`, `violet-500`)
    - Scrollbar ของเบราว์เซอร์ต้องเป็นแบบ Slim มินิมอลบางเฉียบ (`3px`) โทนน้ำตาลคาเฟ่ที่ปรากฏชัดเฉพาะตอนเลื่อน/ชี้ และต้องห่อกฎ `scrollbar-width`/`scrollbar-color` ไว้ใน `@supports not selector(::-webkit-scrollbar)` เพื่อไม่ให้ทับสไตล์บน Chrome/Edge
@@ -97,6 +97,14 @@ src/config/
    - `transitionPalette` & `hubTheme`: ธีมสีหน้าเปลี่ยนฉากและหน้า Game Hub
    - `shellTheme` & `lobbyTheme` *(Optional)*: หากเกมใช้ `TabletopGameShell` + `TabletopLobbyTemplate` สามารถกำหนดสีเฉพาะของเกมไว้ในไฟล์ Plugin ได้ทันทีโดยไม่ต้องแก้ `TabletopShellThemes.ts` (หากไม่ระบุ ระบบจะใช้ธีม Light Pastel มาตรฐานให้อัตโนมัติ)
 3. เพิ่มข้อมูลการ์ดแสดงผลใน `src/data/seedData.ts` (ชื่อ, กติกาย่อ, บทบาท, ภาพปก)
+
+### มาตรฐานการตั้งชื่อเกมและการแสดงผลบนการ์ดหน้าหลัก (Game Naming & Catalog Card Rule)
+1. **มาตรฐานชื่อเกมเดียวทั้งแพลตฟอร์ม (`ชื่อไทย (English Name)`)**:
+   - ชื่อเกมใน `seedData.ts` (`titleTh`), ไฟล์ Plugin (`navTitle`, `mobileTitle`, `shortLabel`, `transitionPalette.gameNameTh`), คำนำหน้าห้อง (`GAME_DEFAULT_ROOM_PREFIXES` ใน `gameSlugs.ts`) และหัวข้อหน้าจอเล่นเกม (`gameDisplayTitle`) **ต้องใช้รูปแบบ `ชื่อไทย (English Name)` เพียงรูปแบบเดียวทั้งหมด**
+   - **ห้าม**ใช้ขีดคั่น (`—`), ทวิภาค (`:`), จุดคั่น (`·`), ตัวพิมพ์ใหญ่ทั้งหมด (`ALL-CAPS`), การสลับภาษาอังกฤษขึ้นก่อน หรือการใส่คำสร้อยซ้ำซ้อนต่อท้ายชื่อไทย ส่วน `titleEn` ใน `seedData.ts` ให้เก็บเฉพาะชื่อภาษาอังกฤษตรงๆ (เช่น `'Cheese Thief'`, `'Outbreak District'`)
+2. **การจัดวางบนการ์ดเกมหน้าหลัก (`GameCatalogCard.tsx`)**:
+   - บนการ์ดเกมในคลังหน้าหลัก ให้แยกบรรทัดแสดง **เฉพาะชื่อภาษาไทยบนบรรทัดแรกแบบบรรทัดเดียวเสมอ** (`whitespace-nowrap truncate`, ปรับขนาดอักษรลงเล็กน้อยอัตโนมัติบนมือถือหากฐานพยัญชนะไทยยาว เพื่อไม่ให้คำภาษาไทยตัดขาดกลางคำในกริด 2 คอลัมน์)
+   - วาง **`(English Name)` ไว้บรรทัดล่างถัดลงมา** ด้วยขนาดตัวอักษรที่เล็กลงและสีอ่อนลงเล็กน้อย มีวงเล็บ `(...)` ครอบชัดเจนเพื่อให้การ์ดทุกใบสูงเท่ากันและสแกนอ่านง่าย
 
 ---
 
@@ -234,5 +242,6 @@ src/firebase/table/
   npm run lint   # หรือ lint_applet (tsc --noEmit)
   ```
   โดยต้องผ่าน 100% ไม่มีข้อผิดพลาด (Zero Errors / Zero Warnings)
+- [ ] **ผ่านมาตรฐานตั้งชื่อเกมและการ์ดหน้าหลัก (หมวด 4)**: ชื่อเกมทุกจุดใช้รูปแบบ `ชื่อไทย (English Name)` ตรงกันทั้งระบบ และบน `GameCatalogCard` แยกชื่อไทยบรรทัดเดียวด้านบน + `(English Name)` ตัวเล็กลงสีอ่อนด้านล่าง
 - [ ] โทนสีและสไตล์ของเกมเป็น Light Pastel สว่างตา และ Scrollbar เป็นแบบ Slim `3px` โทนน้ำตาลคาเฟ่ไม่เกะกะ
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ChevronDown,
@@ -21,6 +21,13 @@ import {
   getPluginBySection,
 } from '../config/gameRegistry';
 import { BrandWordmark } from './common/BrandWordmark';
+import type { NavbarHoveredZone } from './navbar/navbarHeistEngine';
+
+const NavbarCheeseThief3D = React.lazy(() =>
+  import('./navbar/NavbarCheeseThief3D').then((m) => ({
+    default: m.NavbarCheeseThief3D,
+  }))
+);
 
 export type ActiveSection =
   | 'catalog'
@@ -67,9 +74,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isGamesMenuOpen, setIsGamesMenuOpen] = useState<boolean>(false);
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState<boolean>(false);
   const [isBrandHovered, setIsBrandHovered] = useState<boolean>(false);
+  const [isProfileHovered, setIsProfileHovered] = useState<boolean>(false);
 
+  const headerRef = useRef<HTMLElement>(null);
+  const brandAnchorRef = useRef<HTMLAnchorElement>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement>(null);
   const gamesDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+
+  const hoveredZone: NavbarHoveredZone = isBrandHovered
+    ? 'brand'
+    : isProfileHovered
+    ? 'profile'
+    : null;
 
   const totalLiveRooms = GAME_REGISTRY.reduce(
     (sum, plugin) =>
@@ -165,10 +182,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-30 w-full max-w-full bg-[#FDFBF7]/92 backdrop-blur-md border-b border-[#E8DFD1]">
+      <header
+        ref={headerRef}
+        className="fixed top-0 left-0 right-0 z-30 w-full max-w-full bg-[#FDFBF7]/92 backdrop-blur-md border-b border-[#E8DFD1]"
+      >
         <div className="max-w-7xl mx-auto h-12 sm:h-16 flex items-center justify-between gap-4 sm:gap-8 px-3.5 sm:px-6">
           {/* Zone 1: Clean Single-Line Brand Wordmark */}
           <a
+            ref={brandAnchorRef}
             href="#top"
             onClick={(e) => {
               e.preventDefault();
@@ -180,12 +201,14 @@ export const Navbar: React.FC<NavbarProps> = ({
             onBlur={() => setIsBrandHovered(false)}
             className="inline-flex items-center gap-2 text-[#1C1917] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0 py-1"
           >
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0">
+            <span
+              data-brand-glyph="true"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#1C1917] text-[#E8CFA0] border border-[#C8A46B]/40 flex items-center justify-center shrink-0 origin-bottom will-change-transform"
+            >
               <Dices className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
             <BrandWordmark
-              animated
-              isHovered={isBrandHovered}
+              interactivePhysics
               className="text-[15px] sm:text-lg tracking-tight"
             />
           </a>
@@ -369,17 +392,25 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           {/* Zone 3: Slim Circular Avatar (Mobile) / Account Trigger (Tablet & Desktop) */}
-          <div className="relative shrink-0" ref={accountDropdownRef}>
+          <div
+            className="relative shrink-0"
+            ref={accountDropdownRef}
+            onMouseEnter={() => setIsProfileHovered(true)}
+            onMouseLeave={() => setIsProfileHovered(false)}
+          >
             <button
+              ref={profileTriggerRef}
               type="button"
               aria-haspopup="menu"
               aria-expanded={isAccountMenuOpen}
               aria-label={`เมนูบัญชี ${currentUser.accountName}`}
+              onFocus={() => setIsProfileHovered(true)}
+              onBlur={() => setIsProfileHovered(false)}
               onClick={() => {
                 setIsGamesMenuOpen(false);
                 setIsAccountMenuOpen((prev) => !prev);
               }}
-              className={`relative inline-flex items-center justify-center sm:justify-start gap-0 sm:gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:min-h-[40px] sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-full sm:rounded-lg sm:border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`relative inline-flex items-center justify-center sm:justify-start gap-0 sm:gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:min-h-[40px] sm:pl-1.5 sm:pr-2.5 sm:py-1 rounded-full sm:rounded-lg sm:border transition-colors cursor-pointer whitespace-nowrap origin-center will-change-transform ${
                 isAccountMenuOpen
                   ? 'sm:bg-[#F5EFE4] sm:border-[#D4C3AA] text-[#1C1917]'
                   : 'sm:bg-white sm:hover:bg-[#FAF7F2] sm:border-[#E5DAC8] text-[#1C1917]'
@@ -529,6 +560,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             </AnimatePresence>
           </div>
         </div>
+        <Suspense fallback={null}>
+          <NavbarCheeseThief3D
+            headerRef={headerRef}
+            brandAnchorRef={brandAnchorRef}
+            profileTriggerRef={profileTriggerRef}
+            hoveredZone={hoveredZone}
+            isMenuOpen={isGamesMenuOpen || isAccountMenuOpen}
+          />
+        </Suspense>
       </header>
       <div className="h-12 sm:h-16" aria-hidden="true" />
 

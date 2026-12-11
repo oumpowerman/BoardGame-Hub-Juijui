@@ -123,13 +123,13 @@ export const HuesCuesScreen: React.FC<HuesCuesScreenProps> = ({
     <TabletopGameShell
       themeVariant="hues-cues"
       gameSlug="hues-cues"
-      gameDisplayTitle="Hues & Cues (ทายสีจากคำใบ้)"
-      headerTitlePrefix="🎨 Hues & Cues"
-      defaultShareRoomName="โต๊ะทายสี Hues & Cues"
+      gameDisplayTitle="ทายสีจากคำใบ้ (Hues and Cues)"
+      headerTitlePrefix="🎨 ทายสีจากคำใบ้"
+      defaultShareRoomName="โต๊ะทายสีจากคำใบ้ (Hues and Cues)"
       audioUnlockBannerText="แตะแถบนี้เพื่อเปิดเสียงพากย์ GM ภาษาไทยและเอฟเฟกต์ทายสี"
-      roomClosedToastText="ห้องเกม Hues & Cues ถูกปิดลงแล้ว"
+      roomClosedToastText="ห้องเกมทายสีจากคำใบ้ (Hues and Cues) ถูกปิดลงแล้ว"
       roomCreatedToastPrefix="สร้างโต๊ะทายสี"
-      wrongGameErrorText={(code) => `โต๊ะ #${code} ไม่ใช่ห้องเกม Hues & Cues`}
+      wrongGameErrorText={(code) => `โต๊ะ #${code} ไม่ใช่ห้องเกมทายสีจากคำใบ้ (Hues and Cues)`}
       maxPlayersOnCreate={10}
       currentUser={currentUser}
       friends={friends}

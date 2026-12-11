@@ -120,7 +120,7 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
     <TabletopGameShell
       themeVariant="catan-frontier"
       gameSlug="catan-frontier"
-      gameDisplayTitle="บุกเบิกอโยธยา (Ayutthaya: Golden Trade)"
+      gameDisplayTitle="บุกเบิกอโยธยา (Ayutthaya)"
       headerTitlePrefix="⛵ บุกเบิกอโยธยา"
       defaultShareRoomName="สำเภาการค้าอโยธยา"
       audioUnlockBannerText="แตะแถบนี้เพื่อเปิดเสียงพากย์เจ้ากรมท่าอโยธยาภาษาไทย"

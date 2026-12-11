@@ -138,14 +138,14 @@ export const AvalonScreen: React.FC<AvalonScreenProps> = ({
     <TabletopGameShell
       themeVariant="avalon"
       gameSlug="avalon"
-      gameDisplayTitle="Avalon: ศึกอัศวินโต๊ะกลม"
-      headerTitlePrefix="👑 Avalon"
+      gameDisplayTitle="ศึกอัศวินโต๊ะกลม (Avalon)"
+      headerTitlePrefix="👑 ศึกอัศวินโต๊ะกลม"
       defaultShareRoomName={`โต๊ะอัศวินของ ${currentUser.accountName}`}
       audioUnlockBannerText="แตะเพื่อเปิดเสียงพากย์ Game Master ประจำโต๊ะ Avalon"
       roomClosedToastText="โฮสต์ได้ปิดโต๊ะอัศวิน Avalon แล้ว"
       roomCreatedToastPrefix="เปิดโต๊ะอัศวิน Avalon"
       wrongGameErrorText={(code) =>
-        `รหัส #${code} ไม่ใช่โต๊ะเกม Avalon: ศึกอัศวินโต๊ะกลม`
+        `รหัส #${code} ไม่ใช่โต๊ะเกมศึกอัศวินโต๊ะกลม (Avalon)`
       }
       maxPlayersOnCreate={10}
       currentUser={currentUser}

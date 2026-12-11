@@ -35,6 +35,20 @@ const SHEEN_SPRING = { stiffness: 220, damping: 26 };
 const DEAL_SPRING = { type: 'spring' as const, stiffness: 340, damping: 27, mass: 0.78 };
 const PRESS_SPRING = { type: 'spring' as const, stiffness: 460, damping: 28 };
 
+function splitBilingualGameTitle(
+  titleTh: string,
+  titleEn?: string
+): { thaiTitle: string; englishTitle: string; thaiBaseGlyphCount: number } {
+  const match = titleTh.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+  const thaiTitle = (match ? match[1] : titleTh).trim();
+  const englishTitle = (titleEn || (match ? match[2] : '')).trim();
+  const thaiBaseGlyphCount = thaiTitle.replace(
+    /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g,
+    ''
+  ).length;
+  return { thaiTitle, englishTitle, thaiBaseGlyphCount };
+}
+
 export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
   game,
   plugin,
@@ -128,6 +142,9 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
     }
     onEnterGame(plugin.slug);
   };
+
+  const { thaiTitle, englishTitle, thaiBaseGlyphCount } =
+    splitBilingualGameTitle(game.titleTh, game.titleEn);
 
   const activeCoverSource = customCoverUrl || game.coverImage;
   const parsedMedia = parseGoogleDriveUrl(activeCoverSource);
@@ -270,9 +287,14 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F7F1E6] via-[#EFE5D4] to-[#E6D7BE] p-3 text-center">
-              <span className="text-xs sm:text-sm font-bold text-[#443627] line-clamp-2">
-                {game.titleTh}
+              <span className="text-xs sm:text-sm font-bold text-[#443627] whitespace-nowrap truncate max-w-full">
+                {thaiTitle}
               </span>
+              {englishTitle && (
+                <span className="text-[11px] font-medium text-[#786A58] truncate max-w-full mt-0.5">
+                  ({englishTitle})
+                </span>
+              )}
             </div>
           )}
 
@@ -346,18 +368,30 @@ export const GameCatalogCard: React.FC<GameCatalogCardProps> = ({
           </motion.button>
         </div>
 
-        {/* Crisp Ivory Card Info Body — Readable 2-Line Title + Clean Metadata */}
-        <div className="flex-1 flex flex-col justify-between px-3 py-2.5 sm:px-3.5 sm:py-3 gap-2">
+        {/* Crisp Ivory Card Info Body — Single-Line Thai Title + Parenthesized English Subtitle */}
+        <div className="flex-1 flex flex-col justify-between px-3 py-2.5 sm:px-3.5 sm:py-3 gap-2 min-w-0">
           <div className="space-y-0.5 min-w-0">
             <p className="text-[10px] sm:text-[11px] font-medium text-[#8C7454] truncate">
               {game.categoryLabel}
             </p>
             <h3
-              className="text-[13px] sm:text-[15px] font-bold text-[#1C1917] leading-snug tracking-tight line-clamp-2"
+              className={`font-bold text-[#1C1917] leading-snug tracking-tight whitespace-nowrap truncate min-w-0 ${
+                thaiBaseGlyphCount >= 12
+                  ? 'text-[12px] sm:text-[14.5px]'
+                  : 'text-[13px] sm:text-[15px]'
+              }`}
               title={game.titleTh}
             >
-              {game.titleTh}
+              {thaiTitle}
             </h3>
+            {englishTitle && (
+              <p
+                className="text-[11px] sm:text-xs font-medium text-[#786A58] leading-tight truncate min-w-0"
+                title={`(${englishTitle})`}
+              >
+                ({englishTitle})
+              </p>
+            )}
           </div>
 
           {/* Quiet Unboxed Metadata Footer + Subtle Champagne Action Cue */}

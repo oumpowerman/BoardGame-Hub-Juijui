@@ -146,13 +146,13 @@ export const OutbreakScreen: React.FC<OutbreakScreenProps> = ({
     <TabletopGameShell
       themeVariant="outbreak-district"
       gameSlug="outbreak-district"
-      gameDisplayTitle="OUTBREAK DISTRICT — เขตกักกันซอมบี้"
-      headerTitlePrefix="☣️ OUTBREAK"
-      defaultShareRoomName="เขตกักกัน OUTBREAK DISTRICT"
+      gameDisplayTitle="เขตกักกันซอมบี้ (Outbreak District)"
+      headerTitlePrefix="☣️ เขตกักกันซอมบี้"
+      defaultShareRoomName="โต๊ะเขตกักกันซอมบี้ (Outbreak District)"
       audioUnlockBannerText="แตะแถบนี้เพื่อเปิดเสียงพากย์ GM ภาษาไทยและไซเรนเตือนภัย"
-      roomClosedToastText="เขตกักกันถูกปิดลงแล้ว"
-      roomCreatedToastPrefix="เปิดห้อง OUTBREAK DISTRICT"
-      wrongGameErrorText={(code) => `ห้อง #${code} ไม่ใช่ห้อง OUTBREAK DISTRICT`}
+      roomClosedToastText="เขตกักกันซอมบี้ถูกปิดลงแล้ว"
+      roomCreatedToastPrefix="เปิดห้องเขตกักกันซอมบี้"
+      wrongGameErrorText={(code) => `ห้อง #${code} ไม่ใช่ห้องเขตกักกันซอมบี้ (Outbreak District)`}
       maxPlayersOnCreate={8}
       currentUser={currentUser}
       friends={friends}

@@ -6,9 +6,9 @@ const deadLastPlugin: GamePluginManifest = {
   slug: 'dead-last',
   sectionId: 'dead-last-screen',
   emoji: '💰',
-  navTitle: 'Dead Last (แผนปล้นหักหลัง)',
-  mobileTitle: 'Dead Last (แผนปล้นหักหลัง)',
-  shortName: 'Dead Last',
+  navTitle: 'แผนปล้นหักหลัง (Dead Last)',
+  mobileTitle: 'แผนปล้นหักหลัง (Dead Last)',
+  shortName: 'แผนปล้นหักหลัง',
   shortLabel: 'แผนปล้นหักหลัง (Dead Last)',
   playerRangeLabel: '4–12 คน',
   navSubtitle: 'สมคบคิด ซุ่มโจมตี & วัดใจชิงทองคำ',
@@ -23,7 +23,7 @@ const deadLastPlugin: GamePluginManifest = {
   mobileBadgeClass: 'bg-zinc-900 text-amber-400',
   catalogCardBorderClass:
     'border-2 border-zinc-900 shadow-md ring-2 ring-amber-400/70',
-  catalogBannerText: '💰 Dead Last · สมคบคิดชิงทอง + AMBUSH + จอกลาง iPad',
+  catalogBannerText: '💰 แผนปล้นหักหลัง · สมคบคิดชิงทอง + AMBUSH + จอกลาง iPad',
   catalogBannerClass:
     'bg-zinc-900/95 text-amber-400 border border-amber-400/60',
   catalogLiveCountPrefix: 'โต๊ะแผนปล้นขณะนี้',
@@ -49,7 +49,7 @@ const deadLastPlugin: GamePluginManifest = {
     buttonBg: 'bg-amber-600 hover:bg-amber-700',
     buttonText: 'text-white font-black',
     emoji: '💰',
-    gameNameTh: 'Dead Last (แผนปล้นหักหลัง)',
+    gameNameTh: 'แผนปล้นหักหลัง (Dead Last)',
     tagLabel: 'DEAD LAST · SOCIAL COLLUSION & AMBUSH HEIST',
   },
   hubTheme: {

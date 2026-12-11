@@ -10,6 +10,7 @@ export type BrandWordmarkTone = 'light' | 'dark';
 interface BrandWordmarkProps {
   animated?: boolean;
   isHovered?: boolean;
+  interactivePhysics?: boolean;
   tone?: BrandWordmarkTone;
   className?: string;
 }
@@ -19,11 +20,12 @@ const WAVE_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
   animated = false,
   isHovered = false,
+  interactivePhysics = false,
   tone = 'light',
   className = '',
 }) => {
   const prefersReducedMotion = useReducedMotion();
-  const shouldAnimate = animated && !prefersReducedMotion;
+  const shouldAnimate = animated && !interactivePhysics && !prefersReducedMotion;
 
   const { primaryClusters, accentClusters } = useMemo(
     () => splitBrandWordmarkParts(),
@@ -44,6 +46,39 @@ export const BrandWordmark: React.FC<BrandWordmarkProps> = ({
       <span className={accentColorClass}>{accentClusters.join('')}</span>
     </span>
   );
+
+  if (interactivePhysics) {
+    return (
+      <span
+        aria-label={BRAND_NAME}
+        className={`font-display font-extrabold inline-flex items-baseline whitespace-nowrap select-none ${className}`}
+      >
+        <span aria-hidden="true" className="inline-flex items-baseline">
+          {primaryClusters.map((cluster, idx) => (
+            <span
+              key={`p-${idx}-${cluster}`}
+              data-brand-glyph="true"
+              className={`inline-block origin-bottom will-change-transform ${primaryColorClass}`}
+            >
+              {cluster}
+            </span>
+          ))}
+        </span>
+        <span aria-hidden="true" className="inline-block w-[0.26em] shrink-0" />
+        <span aria-hidden="true" className="inline-flex items-baseline">
+          {accentClusters.map((cluster, idx) => (
+            <span
+              key={`a-${idx}-${cluster}`}
+              data-brand-glyph="true"
+              className={`inline-block origin-bottom will-change-transform ${accentColorClass}`}
+            >
+              {cluster}
+            </span>
+          ))}
+        </span>
+      </span>
+    );
+  }
 
   if (!shouldAnimate) {
     return renderStaticWordmark();

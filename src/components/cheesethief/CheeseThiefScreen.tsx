@@ -325,14 +325,14 @@ export const CheeseThiefScreen: React.FC<CheeseThiefScreenProps> = ({
       <TabletopGameShell
         themeVariant="cheese-thief"
         gameSlug="cheese-thief"
-        gameDisplayTitle="หนูขโมยชีส (Cheese Thief)"
-        headerTitlePrefix="🧀 หนูขโมยชีส"
-        defaultShareRoomName={`โต๊ะหนูขโมยชีสของ ${currentUser.accountName}`}
-        audioUnlockBannerText="แตะเพื่อเปิดเสียงพากย์ Game Master ประจำโต๊ะหนูขโมยชีส"
-        roomClosedToastText="โฮสต์ได้ปิดโต๊ะหนูขโมยชีสแล้ว"
-        roomCreatedToastPrefix="เปิดโต๊ะหนูขโมยชีส"
+        gameDisplayTitle="ชีสหนูอยู่ไหน (Cheese Thief)"
+        headerTitlePrefix="🧀 ชีสหนูอยู่ไหน"
+        defaultShareRoomName={`โต๊ะชีสหนูอยู่ไหนของ ${currentUser.accountName}`}
+        audioUnlockBannerText="แตะเพื่อเปิดเสียงพากย์ Game Master ประจำโต๊ะชีสหนูอยู่ไหน"
+        roomClosedToastText="โฮสต์ได้ปิดโต๊ะชีสหนูอยู่ไหนแล้ว"
+        roomCreatedToastPrefix="เปิดโต๊ะชีสหนูอยู่ไหน"
         wrongGameErrorText={(code) =>
-          `รหัส #${code} ไม่ใช่โต๊ะเกมหนูขโมยชีส (Cheese Thief)`
+          `รหัส #${code} ไม่ใช่โต๊ะเกมชีสหนูอยู่ไหน (Cheese Thief)`
         }
         maxPlayersOnCreate={8}
         currentUser={currentUser}
