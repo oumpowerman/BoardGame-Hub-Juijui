@@ -171,6 +171,7 @@ export async function setupSaboteurRound(
     sabGoldScores: goldScores,
     sabPendingTheftIds: [],
     sabRoundSummary: null,
+    sabDraftSelection: null,
     sabLastEvent: {
       id: `evt_start_${roundNumber}_${Date.now()}`,
       type: 'round_start',
@@ -265,6 +266,7 @@ export async function forceStartSaboteurPlaying(
   try {
     await updateDoc(doc(db, 'rooms', roomId), {
       status: 'saboteur_playing',
+      sabDraftSelection: null,
       ...buildRoomActivityTimestamps(),
     });
   } catch (error) {

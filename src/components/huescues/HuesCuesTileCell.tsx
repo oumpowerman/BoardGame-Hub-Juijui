@@ -1,11 +1,13 @@
 import React from 'react';
 import { HuesCuesTile } from '../../types/huesCues';
 import { HuesCuesGuessEntry } from '../../firebase/table/types';
+import { HuesCuesPlayerMarker } from '../../data/huesCuesColors';
 
 export interface HuesCuesTileCellProps {
   tile: HuesCuesTile;
   isMyGuess: boolean;
   tileGuesses: HuesCuesGuessEntry[];
+  playerMarkerMap: Record<string, HuesCuesPlayerMarker>;
   distToSecret: number;
   canInteract: boolean;
   myUid: string;
@@ -16,13 +18,14 @@ export interface HuesCuesTileCellProps {
 
 /**
  * Memoized Cell Component for the 480-Tile Spectrum Grid (60 FPS on iPad with 6–10 players).
- * Uses lightweight CSS GPU transforms instead of per-tile animation instances.
+ * Uses lightweight CSS GPU transforms and distinct high-contrast per-player markers.
  */
 export const HuesCuesTileCell = React.memo<HuesCuesTileCellProps>(
   ({
     tile,
     isMyGuess,
     tileGuesses,
+    playerMarkerMap,
     distToSecret,
     canInteract,
     myUid,
@@ -51,7 +54,7 @@ export const HuesCuesTileCell = React.memo<HuesCuesTileCellProps>(
           onTileClick(tile.id);
         }}
         style={{ backgroundColor: tile.hex }}
-        className={`relative aspect-square rounded-[3px] sm:rounded-md cursor-pointer border select-none transition-transform will-change-transform ${
+        className={`relative aspect-square rounded-[3px] sm:rounded-md cursor-pointer border select-none transition-transform duration-150 will-change-transform ${
           canInteract ? 'active:scale-95 hover:scale-110 hover:z-25' : ''
         } ${
           isBullseye
@@ -73,28 +76,45 @@ export const HuesCuesTileCell = React.memo<HuesCuesTileCellProps>(
           </span>
         )}
 
-        {/* Draggable Player Token Badges on this Tile */}
+        {/* Draggable Per-Player Distinct Colored Token Badges on this Tile */}
         {tileGuesses.length > 0 && (
           <div className="absolute inset-0 flex flex-wrap items-center justify-center gap-0.5 p-0.5 pointer-events-none">
-            {tileGuesses.map((g) => (
-              <div
-                key={g.uid}
-                draggable={canInteract}
-                onDragStart={(e) => {
-                  e.stopPropagation();
-                  e.dataTransfer.setData('text/plain', g.uid);
-                  onTokenDragStart(g.uid);
-                }}
-                className={`w-3.5 h-3.5 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-[7px] sm:text-[10px] font-black shadow-md border border-white cursor-grab active:cursor-grabbing pointer-events-auto ${
-                  g.uid === myUid
-                    ? 'bg-amber-400 text-amber-950 ring-1 ring-black/40'
-                    : 'bg-slate-900 text-white'
-                }`}
-                title={`${g.playerName} (${tile.id})`}
-              >
-                {g.playerName.slice(0, 1).toUpperCase()}
-              </div>
-            ))}
+            {tileGuesses.map((g) => {
+              const marker = playerMarkerMap[g.uid];
+              const isSelf = g.uid === myUid;
+              const badgeLabel =
+                marker?.badgeLabel || g.playerName.slice(0, 1).toUpperCase();
+              const isCompactTwoChar = badgeLabel.length > 1;
+
+              return (
+                <div
+                  key={g.uid}
+                  draggable={canInteract}
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    e.dataTransfer.setData('text/plain', g.uid);
+                    onTokenDragStart(g.uid);
+                  }}
+                  style={{
+                    backgroundColor: marker?.bg || '#111827',
+                    color: marker?.text || '#FFFFFF',
+                    borderColor: marker?.ring || '#FFFFFF',
+                  }}
+                  className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center font-black leading-none border-2 shadow-[0_1px_4px_rgba(0,0,0,0.65)] cursor-grab active:cursor-grabbing pointer-events-auto transition-transform duration-150 ${
+                    isCompactTwoChar
+                      ? 'text-[6px] sm:text-[8px] tracking-tighter'
+                      : 'text-[7px] sm:text-[10px]'
+                  } ${
+                    isSelf
+                      ? 'ring-2 ring-amber-300 scale-105'
+                      : 'ring-1 ring-slate-950/70'
+                  }`}
+                  title={`${g.playerName} · หมาก${marker?.labelTh || ''} · รอบทาย ${g.roundStep} (${tile.id})`}
+                >
+                  {badgeLabel}
+                </div>
+              );
+            })}
           </div>
         )}
       </button>
@@ -110,16 +130,24 @@ export const HuesCuesTileCell = React.memo<HuesCuesTileCellProps>(
     ) {
       return false;
     }
-    if (prev.tileGuesses === next.tileGuesses) {
-      return true;
-    }
     if (prev.tileGuesses.length !== next.tileGuesses.length) {
       return false;
     }
     for (let i = 0; i < prev.tileGuesses.length; i++) {
+      const prevG = prev.tileGuesses[i];
+      const nextG = next.tileGuesses[i];
       if (
-        prev.tileGuesses[i].uid !== next.tileGuesses[i].uid ||
-        prev.tileGuesses[i].playerName !== next.tileGuesses[i].playerName
+        prevG.uid !== nextG.uid ||
+        prevG.playerName !== nextG.playerName ||
+        prevG.roundStep !== nextG.roundStep
+      ) {
+        return false;
+      }
+      const prevM = prev.playerMarkerMap[prevG.uid];
+      const nextM = next.playerMarkerMap[nextG.uid];
+      if (
+        prevM?.bg !== nextM?.bg ||
+        prevM?.badgeLabel !== nextM?.badgeLabel
       ) {
         return false;
       }

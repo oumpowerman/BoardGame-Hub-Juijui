@@ -2,10 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import {
-  SAB_GRID_MAX_X,
-  SAB_GRID_MAX_Y,
-  SAB_GRID_MIN_X,
-  SAB_GRID_MIN_Y,
   SabBoardMap,
   SabPlacedTile,
   computeReachablePorts,
@@ -16,22 +12,28 @@ import {
   dampAlpha,
 } from '../../../utils/three3d/rendererCore';
 import {
-  Saboteur3DShowcaseItem,
-  create3DMineTileBlock,
   createProcedural3DPickaxe,
   createProcedural3DRockfallPile,
-  disposeThreeObject,
+  Saboteur3DShowcaseItem,
 } from './saboteur3DModels';
 import { createSaboteurIpadCavernStage } from './models/saboteurCavernStage';
+import { rebuildSaboteurIpad3DGrid } from './models/saboteurIpadGridBuilder';
 import { useSaboteurOrbitGestures } from './useSaboteurOrbitGestures';
 
 export interface SaboteurIpad3DMineArenaProps {
   board: SabBoardMap;
+  validPlacementCoords?: { x: number; y: number }[];
+  selectedPathCardId?: string | null;
+  selectedPathRotated?: boolean;
+  selectableRockfallMode?: boolean;
+  previewCoord?: { x: number; y: number } | null;
   highlightCoord?: string;
   lastEventKind?: string;
   focusRequestNonce?: number;
   isPaused?: boolean;
   topRightOffset?: boolean;
+  onSelectEmptyCoord?: (x: number, y: number) => void;
+  onSelectRockfallCoord?: (x: number, y: number) => void;
   onInspectTileOrProp: (payload: {
     tile?: SabPlacedTile;
     coordKey?: string;
@@ -49,11 +51,18 @@ export const SaboteurIpad3DMineArena: React.FC<
   SaboteurIpad3DMineArenaProps
 > = ({
   board,
+  validPlacementCoords = [],
+  selectedPathCardId = null,
+  selectedPathRotated = false,
+  selectableRockfallMode = false,
+  previewCoord = null,
   highlightCoord,
   lastEventKind,
   focusRequestNonce = 0,
   isPaused = false,
   topRightOffset = false,
+  onSelectEmptyCoord,
+  onSelectRockfallCoord,
   onInspectTileOrProp,
   onWebGLError,
 }) => {
@@ -76,8 +85,18 @@ export const SaboteurIpad3DMineArena: React.FC<
     };
   }, []);
 
-  const callbacksRef = useRef({ onInspectTileOrProp, onWebGLError });
-  callbacksRef.current = { onInspectTileOrProp, onWebGLError };
+  const callbacksRef = useRef({
+    onSelectEmptyCoord,
+    onSelectRockfallCoord,
+    onInspectTileOrProp,
+    onWebGLError,
+  });
+  callbacksRef.current = {
+    onSelectEmptyCoord,
+    onSelectRockfallCoord,
+    onInspectTileOrProp,
+    onWebGLError,
+  };
 
   const liveRef = useRef({
     actionAnimTimer: 0,
@@ -104,14 +123,34 @@ export const SaboteurIpad3DMineArena: React.FC<
     return connected;
   }, [board]);
 
+  const validCoordSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of validPlacementCoords) {
+      s.add(coordKey(c.x, c.y));
+    }
+    return s;
+  }, [validPlacementCoords]);
+
   const liveDataRef = useRef({
     board,
     connectedTileSet,
+    validPlacementCoords,
+    validCoordSet,
+    selectedPathCardId,
+    selectedPathRotated,
+    selectableRockfallMode,
+    previewCoord,
     highlightCoord,
   });
   liveDataRef.current = {
     board,
     connectedTileSet,
+    validPlacementCoords,
+    validCoordSet,
+    selectedPathCardId,
+    selectedPathRotated,
+    selectableRockfallMode,
+    previewCoord,
     highlightCoord,
   };
 
@@ -123,8 +162,23 @@ export const SaboteurIpad3DMineArena: React.FC<
           `${k}:${t.cardId}:${t.rotated ? 1 : 0}:${t.revealed ? 1 : 0}`
       )
       .join('|');
-    return `${entries}__${highlightCoord || ''}__${lastEventKind || ''}`;
-  }, [board, highlightCoord, lastEventKind]);
+    const validSig = validPlacementCoords.map((c) => `${c.x},${c.y}`).join(';');
+    const previewSig = previewCoord ? `${previewCoord.x},${previewCoord.y}` : '';
+    return `${entries}__${validSig}__${selectedPathCardId || ''}__${
+      selectedPathRotated ? 1 : 0
+    }__${selectableRockfallMode ? 1 : 0}__${previewSig}__${
+      highlightCoord || ''
+    }__${lastEventKind || ''}`;
+  }, [
+    board,
+    validPlacementCoords,
+    selectedPathCardId,
+    selectedPathRotated,
+    selectableRockfallMode,
+    previewCoord,
+    highlightCoord,
+    lastEventKind,
+  ]);
 
   // Allow user tapping the event strip on iPad to smoothly re-focus the highlighted tile
   useEffect(() => {
@@ -137,6 +191,7 @@ export const SaboteurIpad3DMineArena: React.FC<
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
     tilesGroup: THREE.Group;
+    beaconsGroup: THREE.Group;
     interactiveProps: THREE.Object3D[];
     raycaster: THREE.Raycaster;
     pointerNdc: THREE.Vector2;
@@ -153,11 +208,56 @@ export const SaboteurIpad3DMineArena: React.FC<
     ctx.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     ctx.raycaster.setFromCamera(ctx.pointerNdc, ctx.camera);
 
-    // 1. Check 3D tunnel tiles first
+    // 1. Prioritize active placement pedestals / rockfall beacons when active player has selected a card
+    const beaconHits = ctx.raycaster.intersectObjects(
+      ctx.beaconsGroup.children,
+      true
+    );
+    for (const hit of beaconHits) {
+      let curr: THREE.Object3D | null = hit.object;
+      while (curr) {
+        if (
+          curr.userData?.interactiveAction === 'place_path' &&
+          typeof curr.userData.x === 'number' &&
+          typeof curr.userData.y === 'number'
+        ) {
+          callbacksRef.current.onSelectEmptyCoord?.(
+            curr.userData.x,
+            curr.userData.y
+          );
+          return;
+        }
+        if (
+          curr.userData?.interactiveAction === 'rockfall' &&
+          typeof curr.userData.x === 'number' &&
+          typeof curr.userData.y === 'number'
+        ) {
+          callbacksRef.current.onSelectRockfallCoord?.(
+            curr.userData.x,
+            curr.userData.y
+          );
+          return;
+        }
+        curr = curr.parent;
+      }
+    }
+
+    // 2. Check 3D tunnel tiles (rockfall target or modal inspection)
     const tileHits = ctx.raycaster.intersectObjects(ctx.tilesGroup.children, true);
     for (const hit of tileHits) {
       let curr: THREE.Object3D | null = hit.object;
       while (curr) {
+        if (
+          curr.userData?.interactiveAction === 'rockfall' &&
+          typeof curr.userData.x === 'number' &&
+          typeof curr.userData.y === 'number'
+        ) {
+          callbacksRef.current.onSelectRockfallCoord?.(
+            curr.userData.x,
+            curr.userData.y
+          );
+          return;
+        }
         if (curr.userData?.interactiveTile) {
           callbacksRef.current.onInspectTileOrProp({
             tile: curr.userData.interactiveTile as SabPlacedTile,
@@ -169,7 +269,7 @@ export const SaboteurIpad3DMineArena: React.FC<
       }
     }
 
-    // 2. Check the 6 interactive perimeter dwarven equipment props
+    // 3. Check the 6 interactive perimeter dwarven equipment props
     const propHits = ctx.raycaster.intersectObjects(ctx.interactiveProps, true);
     for (const hit of propHits) {
       let curr: THREE.Object3D | null = hit.object;
@@ -257,6 +357,9 @@ export const SaboteurIpad3DMineArena: React.FC<
     const tilesGroup = new THREE.Group();
     scene.add(tilesGroup);
 
+    const beaconsGroup = new THREE.Group();
+    scene.add(beaconsGroup);
+
     const actionFxGroup = new THREE.Group();
     const pickaxeFx = createProcedural3DPickaxe(false, 1.15);
     pickaxeFx.visible = false;
@@ -271,6 +374,7 @@ export const SaboteurIpad3DMineArena: React.FC<
       camera,
       renderer,
       tilesGroup,
+      beaconsGroup,
       interactiveProps: cavernStage.interactiveProps,
       raycaster: new THREE.Raycaster(),
       pointerNdc: new THREE.Vector2(),
@@ -302,6 +406,18 @@ export const SaboteurIpad3DMineArena: React.FC<
       goalVaultLight.intensity = 2.1 + Math.cos(elapsed * 6.4) * 0.22;
 
       cavernStage.updateAnimation(elapsed);
+
+      beaconsGroup.traverse((obj) => {
+        if (obj.userData?.floatMarker) {
+          const baseY = Number(obj.userData.baseY ?? 0.28);
+          obj.position.y = baseY + Math.sin(elapsed * 3.8) * 0.06;
+          obj.rotation.y = elapsed * 1.8;
+        }
+        if (obj.userData?.pulseRing) {
+          const pulse = 1 + Math.sin(elapsed * 4.5) * 0.08;
+          obj.scale.set(pulse, pulse, 1);
+        }
+      });
 
       // Animate Pickaxe / Rockfall 3D Action FX on newly excavated/demolished tile
       if (lv.actionAnimTimer > 0) {
@@ -393,115 +509,43 @@ export const SaboteurIpad3DMineArena: React.FC<
     };
   }, [orbitRef]);
 
-  // Rebuild the 9x5 3D Mine Tunnel Grid whenever a tile is placed, demolished, or a goal flips
+  // Rebuild the 9x5 3D Mine Tunnel Grid & Draft Placement Previews whenever board or active draft changes
   useEffect(() => {
     const ctx = sceneCtxRef.current;
     if (!ctx) return;
 
-    while (ctx.tilesGroup.children.length > 0) {
-      const child = ctx.tilesGroup.children[0];
-      ctx.tilesGroup.remove(child);
-      disposeThreeObject(child);
-    }
-
     const {
       board: latestBoard,
       connectedTileSet: latestConnected,
+      validPlacementCoords: latestValidCoords,
+      validCoordSet: latestValidSet,
+      selectedPathCardId: latestSelectedCardId,
+      selectedPathRotated: latestSelectedRotated,
+      selectableRockfallMode: latestRockfallMode,
+      previewCoord: latestPreviewCoord,
       highlightCoord: latestHighlight,
     } = liveDataRef.current;
 
-    let minX = SAB_GRID_MIN_X;
-    let maxX = SAB_GRID_MAX_X;
-    let minY = SAB_GRID_MIN_Y;
-    let maxY = SAB_GRID_MAX_Y;
-
-    for (const t of Object.values(latestBoard)) {
-      if (t.x < minX) minX = t.x;
-      if (t.x > maxX) maxX = t.x;
-      if (t.y < minY) minY = t.y;
-      if (t.y > maxY) maxY = t.y;
-    }
-
-    const cols = maxX - minX + 1;
-    const rows = maxY - minY + 1;
-    const tileSize = Math.min(9.2 / cols, 5.4 / rows, 1.02);
-
-    const emptyBedMat = new THREE.MeshStandardMaterial({
-      color: 0x1e1713,
-      roughness: 0.9,
-    });
-    const highlightRingMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.95,
+    const out = rebuildSaboteurIpad3DGrid({
+      tilesGroup: ctx.tilesGroup,
+      beaconsGroup: ctx.beaconsGroup,
+      board: latestBoard,
+      connectedTileSet: latestConnected,
+      validPlacementCoords: latestValidCoords,
+      validCoordSet: latestValidSet,
+      selectedPathCardId: latestSelectedCardId ?? null,
+      selectedPathRotated: Boolean(latestSelectedRotated),
+      selectableRockfallMode: Boolean(latestRockfallMode),
+      previewCoord: latestPreviewCoord ?? null,
+      highlightCoord: latestHighlight,
     });
 
-    let foundHighlight = false;
-
-    for (let gy = minY; gy <= maxY; gy++) {
-      for (let gx = minX; gx <= maxX; gx++) {
-        const key = coordKey(gx, gy);
-        const tile = latestBoard[key];
-        const worldX = (gx - (minX + maxX) / 2) * tileSize;
-        const worldZ = (gy - (minY + maxY) / 2) * tileSize;
-        const isHighlighted = latestHighlight === key;
-
-        if (isHighlighted) {
-          foundHighlight = true;
-          liveRef.current.hasHighlightPos = true;
-          liveRef.current.activeHighlightWorldPos.set(worldX, 0.15, worldZ);
-          liveRef.current.activeEffectType = tile ? 'dig' : 'rockfall';
-          liveRef.current.actionAnimTimer = 1.8;
-          liveRef.current.tempFocusTimer = TEMP_FOCUS_SECONDS;
-        }
-
-        if (tile) {
-          const isTorchConnected =
-            latestConnected.has(key) || Boolean(tile.isGoal && !tile.revealed);
-
-          const tileBlock = create3DMineTileBlock(tile, {
-            tileSize,
-            isTorchConnected,
-            isHighlighted,
-          });
-          tileBlock.position.set(worldX, 0, worldZ);
-          tileBlock.traverse((o) => {
-            o.userData = {
-              interactiveTile: tile,
-              coordKey: key,
-            };
-          });
-          ctx.tilesGroup.add(tileBlock);
-
-          if (isHighlighted) {
-            const ring = new THREE.Mesh(
-              new THREE.TorusGeometry(tileSize * 0.48, 0.03, 10, 28),
-              highlightRingMat
-            );
-            ring.rotation.x = Math.PI / 2;
-            ring.position.set(worldX, 0.25, worldZ);
-            ctx.tilesGroup.add(ring);
-          }
-        } else {
-          const socket = new THREE.Mesh(
-            new THREE.BoxGeometry(tileSize * 0.88, 0.04, tileSize * 0.88),
-            emptyBedMat
-          );
-          socket.position.set(worldX, 0.02, worldZ);
-          socket.receiveShadow = true;
-          ctx.tilesGroup.add(socket);
-
-          if (isHighlighted) {
-            const rubble = createProcedural3DRockfallPile(0.72);
-            rubble.position.set(worldX, 0.05, worldZ);
-            ctx.tilesGroup.add(rubble);
-          }
-        }
-      }
-    }
-
-    if (!foundHighlight) {
-      liveRef.current.hasHighlightPos = false;
+    liveRef.current.hasHighlightPos = out.hasHighlightPos;
+    if (out.hasHighlightPos) {
+      liveRef.current.activeHighlightWorldPos.copy(out.highlightWorldPos);
+      liveRef.current.activeEffectType = out.effectType;
+      liveRef.current.actionAnimTimer = 1.8;
+      liveRef.current.tempFocusTimer = TEMP_FOCUS_SECONDS;
     }
   }, [boardSignature]);
 

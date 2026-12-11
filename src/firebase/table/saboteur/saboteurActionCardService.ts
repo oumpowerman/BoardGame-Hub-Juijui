@@ -458,6 +458,7 @@ export async function playSaboteurActionCard(
         sabDeck: deck,
         sabUnusedRoles: unusedRoles,
         sabDiscardCount: (room.sabDiscardCount || 0) + 1,
+        sabDraftSelection: null,
         sabGoldScores: endData.updatedGoldScores,
         sabPendingTheftIds: endData.pendingTheftIds,
         sabRoundSummary: {
@@ -485,6 +486,7 @@ export async function playSaboteurActionCard(
         sabDeck: deck,
         sabUnusedRoles: unusedRoles,
         sabDiscardCount: (room.sabDiscardCount || 0) + 1,
+        sabDraftSelection: null,
         sabTurnIndex: nextOutcome.nextTurnIndex,
         sabCurrentPlayerId: nextOutcome.nextPlayerId,
         sabLastEvent: {

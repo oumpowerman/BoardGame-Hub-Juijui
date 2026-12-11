@@ -1,0 +1,22 @@
+{
+  "_policy": "Grandfathered legacy files (> 800 lines) frozen as of initial lint guard setup. NEVER add new files here or raise existing limits. When modifying a file that hits its limit, decompose it into Domain Sub-components / Sub-modules (target 150-450 lines) with a Barrel/Facade export — NEVER compress or minify code.",
+  "maxLines": 800,
+  "legacyCeilings": {
+    "server.ts": 921,
+    "src/components/admin/SuperAdminActiveRoomsTab.tsx": 811,
+    "src/components/auth/AuthAccountScreen.tsx": 956,
+    "src/components/avalon/AvalonPhases.tsx": 807,
+    "src/components/cheesethief/three3d/NightWakeUp3DStage.tsx": 824,
+    "src/components/common/TabletopGameShell.tsx": 907,
+    "src/components/dyingmessage/DyingMessageCentralBoard.tsx": 1139,
+    "src/components/dyingmessage/DyingMessageFanDeckHand.tsx": 846,
+    "src/components/dyingmessage/DyingMessagePhases.tsx": 844,
+    "src/components/dyingmessage/three3d/models/evidenceCardBespokeDiorama.ts": 853,
+    "src/components/dyingmessage/three3d/models/evidencePropsAvatarVibe.ts": 845,
+    "src/components/dyingmessage/three3d/models/evidencePropsLifestyle.ts": 1105,
+    "src/components/saboteur/SaboteurIpadBoardView.tsx": 852,
+    "src/firebase/commercialService.ts": 930,
+    "src/services/roomPersistenceBridge.ts": 1013,
+    "src/utils/thaiGameMasterTTS.ts": 839
+  }
+}

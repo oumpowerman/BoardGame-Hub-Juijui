@@ -1,6 +1,43 @@
 import { getActiveSupabaseSession } from './supabaseBrowserClient';
+import { computeJitterMs } from '../utils/sharedWifiThrottle';
 
 const SESSION_TOKEN_KEY = 'tabletop_enterprise_session_token';
+let rateLimitBackoffUntilMs = 0;
+
+export function isRateLimitOrCheckpointResponse(
+  status: number,
+  bodyText: string
+): boolean {
+  if (status === 429 || status === 503) return true;
+  if (
+    bodyText.includes('Vercel Security Checkpoint') ||
+    bodyText.includes('cf-browser-verification')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function getEnterpriseBackoffRemainingMs(now = Date.now()): number {
+  return Math.max(0, rateLimitBackoffUntilMs - now);
+}
+
+export function resetEnterpriseBackoffForTests(): void {
+  rateLimitBackoffUntilMs = 0;
+}
+
+function parseRetryAfterMs(headerVal: string | null): number {
+  if (!headerVal) return computeJitterMs(2_000, 4_000);
+  const seconds = Number(headerVal);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(10_000, Math.max(1_000, Math.round(seconds * 1_000)));
+  }
+  return computeJitterMs(2_000, 4_000);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function readInitialSessionToken(): string | null {
   try {
@@ -82,8 +119,19 @@ export async function getEnterpriseAuthHeaders(): Promise<Record<string, string>
 
 export async function enterpriseFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  attempt = 0
 ): Promise<T> {
+  const method = String(options.method || 'GET').toUpperCase();
+  const isReadRequest = method === 'GET' || method === 'HEAD';
+
+  if (isReadRequest) {
+    const waitMs = getEnterpriseBackoffRemainingMs();
+    if (waitMs > 0) {
+      await sleepMs(Math.min(5_000, waitMs) + computeJitterMs(100, 450));
+    }
+  }
+
   const authHeaders = await getEnterpriseAuthHeaders();
   const res = await fetch(path, {
     ...options,
@@ -94,16 +142,31 @@ export async function enterpriseFetch<T>(
   });
 
   const text = await res.text();
+  const isCheckpointHtml = text.includes('Vercel Security Checkpoint');
+
+  if (!res.ok && isRateLimitOrCheckpointResponse(res.status, text)) {
+    const backoffMs = parseRetryAfterMs(res.headers.get('Retry-After'));
+    rateLimitBackoffUntilMs = Math.max(
+      rateLimitBackoffUntilMs,
+      Date.now() + backoffMs
+    );
+
+    if (isReadRequest && !isCheckpointHtml && attempt < 1) {
+      await sleepMs(backoffMs + computeJitterMs(150, 500));
+      return enterpriseFetch<T>(path, options, attempt + 1);
+    }
+  }
+
   let parsed: unknown = null;
   try {
     parsed = text ? JSON.parse(text) : null;
   } catch {
     const trimmed = text.trim();
     if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
-      if (trimmed.includes('Vercel Security Checkpoint')) {
+      if (isCheckpointHtml) {
         parsed = {
           error:
-            'ถูกกั้นโดย Vercel Security Checkpoint ชั่วคราว กรุณาเปิดแอปโดยตรงในแท็บใหม่ หรือปิด Attack Challenge Mode / Bot Protection ใน Vercel Dashboard',
+            'ถูกกั้นโดย Vercel Security Checkpoint ชั่วคราว กรุณาเปิดแอปโดยตรงในแท็บใหม่ หรือรอสักครู่แล้วลองใหม่อีกครั้ง',
         };
       } else {
         parsed = { error: `เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ${res.status})` };

@@ -225,6 +225,10 @@
           "type": "number",
           "description": "Physical card placement round on table (1 or 2)"
         },
+        "hcUsedTileIds": {
+          "type": "array",
+          "description": "List of Hues and Cues target tile IDs already played in this room to prevent duplicate draws across rounds"
+        },
         "dmIpadConnected": {
           "type": "boolean",
           "description": "Whether an iPad Central Evidence Board is connected to this Dying Message room"

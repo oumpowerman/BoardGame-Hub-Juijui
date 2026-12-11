@@ -202,7 +202,13 @@ export interface RoomBatchOp {
  * Coalesces all player and room operations per `roomId`, increments the room version
  * once, and executes a single parallel bulk write to PostgreSQL instead of N+1 sequential queries.
  */
-export async function commitRoomBatch(ops: RoomBatchOp[]): Promise<{
+export async function commitRoomBatch(
+  ops: RoomBatchOp[],
+  expectedVersions?: Record<string, number>
+): Promise<{
+  conflict?: boolean;
+  conflictedRoomId?: string;
+  conflictDoc?: RoomFullDocument;
   touchedRoomIds: string[];
   deletedRoomIds: string[];
   deletedRooms: Array<{ id: string; gameId?: string }>;
@@ -243,6 +249,23 @@ export async function commitRoomBatch(ops: RoomBatchOp[]): Promise<{
     }
 
     let current = await getRoomFull(roomId, { forceVersionCheck: true });
+    const expectedVersion = expectedVersions?.[roomId];
+    if (
+      typeof expectedVersion === 'number' &&
+      current &&
+      current.version !== expectedVersion
+    ) {
+      return {
+        conflict: true,
+        conflictedRoomId: roomId,
+        conflictDoc: structuredClone(current),
+        touchedRoomIds: [],
+        deletedRoomIds: [],
+        deletedRooms: [],
+        touchedRooms: [],
+      };
+    }
+
     const prevHeader = current ? extractLobbyHeader(roomId, current.room) : null;
     const nowIso = new Date().toISOString();
     const upsertedPlayers: Record<string, Record<string, unknown>> = {};

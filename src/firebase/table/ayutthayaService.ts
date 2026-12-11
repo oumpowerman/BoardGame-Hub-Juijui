@@ -94,6 +94,7 @@ export async function shuffleAyutthayaLobbyMap(
         id: snap.id,
         ...(snap.data() as Omit<FirestoreRoom, 'id'>),
       };
+      if (room.status !== 'lobby') return;
       const current = getAyutthayaStateFromRoom(room);
       const nextSeed = targetPrestige !== undefined ? current.mapSeed : newSeed;
       const board = generateAyutthayaBoard(nextSeed);
@@ -149,6 +150,7 @@ export async function startAyutthayaMatch(
         id: snap.id,
         ...(snap.data() as Omit<FirestoreRoom, 'id'>),
       };
+      if (room.status !== 'lobby') return;
       const current = getAyutthayaStateFromRoom(room);
       const nextRound = (current.roundNumber || 0) + 1;
       const matchState = createInitialAyutthayaMatchState(
@@ -189,6 +191,7 @@ async function applyAyutthayaStateMutator(
       };
       const current = getAyutthayaStateFromRoom(room);
       let nextState = mutator(current);
+      if (nextState === current) return;
 
       if (nextState.subPhase === 'finished' && nextState.winnerId) {
         if (!current.eloRecorded) {
@@ -411,7 +414,8 @@ export async function resetAyutthayaToLobby(roomId: string): Promise<void> {
       const newSeed = Math.floor(Math.random() * 9000000) + 1000000;
       const lobbyState = buildDefaultLobbyAyutthayaState(
         current.roundNumber || 1,
-        newSeed
+        newSeed,
+        current.targetPrestige || 10
       );
 
       tx.update(roomRef, {

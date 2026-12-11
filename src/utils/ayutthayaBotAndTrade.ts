@@ -15,6 +15,7 @@ import {
 import {
   buildAyutthayaCanal,
   buildAyutthayaVillage,
+  createAyutthayaEventId,
   createEmptyResources,
   getMonsoonStealCandidates,
   getValidBuildCanalEdges,
@@ -161,6 +162,10 @@ export function playRoyalDecreeCard(
   }
 
   if (card.type === 'shortcut_canal') {
+    const hasValidEdges = getValidBuildCanalEdges(state, playerId).length > 0;
+    if (!hasValidEdges) {
+      return state;
+    }
     const summary = `${merchant.playerName} ประกาศใช้สารตรา "${meta.nameTh}" — ได้รับสิทธิ์วางคลองฟรีทันที 2 เส้น!`;
     return {
       ...state,
@@ -303,7 +308,7 @@ export function executeBankOrPortTrade(
       [playerId]: { ...merchant, resources: nextResources },
     },
     actionLog: appendTradeLog(state.actionLog, `⚓ ${summary}`),
-    lastEventId: `trade_port_${playerId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`trade_port_${playerId}_t${state.turnNumber}`),
     lastEventSummaryTh: summary,
   };
 }
@@ -335,7 +340,7 @@ export function proposePlayerTrade(
   return {
     ...state,
     pendingTradeOffer: {
-      id: `offer_${state.turnNumber}_${Date.now()}`,
+      id: createAyutthayaEventId(`offer_${state.turnNumber}`),
       fromPlayerId: playerId,
       fromPlayerName: merchant.playerName,
       giveResource,
@@ -345,7 +350,7 @@ export function proposePlayerTrade(
       declinedByIds: [],
     },
     actionLog: appendTradeLog(state.actionLog, `🤝 ${summary}`),
-    lastEventId: `offer_${playerId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`offer_${playerId}_t${state.turnNumber}`),
     lastEventSummaryTh: summary,
   };
 }
@@ -362,6 +367,7 @@ export function respondToPlayerTrade(
     return {
       ...state,
       pendingTradeOffer: null,
+      lastEventId: createAyutthayaEventId(`trade_cancel_${offer.id}`),
       lastEventSummaryTh: `${offer.fromPlayerName} ยกเลิกข้อเสนอการค้า`,
     };
   }
@@ -369,7 +375,14 @@ export function respondToPlayerTrade(
   if (responderId === offer.fromPlayerId) return state;
   const responder = state.merchants[responderId];
   const proposer = state.merchants[offer.fromPlayerId];
-  if (!responder || !proposer) return state;
+  if (!responder || !proposer) {
+    return {
+      ...state,
+      pendingTradeOffer: null,
+      lastEventId: createAyutthayaEventId(`trade_expired_${offer.id}`),
+      lastEventSummaryTh: 'ข้อเสนอการค้าสิ้นสุดลงแล้ว',
+    };
+  }
 
   if (decision === 'decline') {
     const declinedByIds = offer.declinedByIds.includes(responderId)
@@ -384,16 +397,25 @@ export function respondToPlayerTrade(
       pendingTradeOffer: allOpponentsDeclined
         ? null
         : { ...offer, declinedByIds },
+      lastEventId: createAyutthayaEventId(`trade_decline_${responderId}`),
       lastEventSummaryTh: allOpponentsDeclined
         ? `ไม่มีเจ้าสัวตอบรับข้อเสนอการค้าของ ${offer.fromPlayerName}`
         : `${responder.playerName} ปฏิเสธข้อเสนอการค้า`,
     };
   }
 
-  if (
-    proposer.resources[offer.giveResource] < offer.giveAmount ||
-    responder.resources[offer.wantResource] < offer.wantAmount
-  ) {
+  if (proposer.resources[offer.giveResource] < offer.giveAmount) {
+    const cancelSummary = `ข้อเสนอการค้าของ ${proposer.playerName} ถูกยกเลิกอัตโนมัติเนื่องจากทรัพยากรไม่เพียงพอแล้ว`;
+    return {
+      ...state,
+      pendingTradeOffer: null,
+      actionLog: appendTradeLog(state.actionLog, `⚠️ ${cancelSummary}`),
+      lastEventId: createAyutthayaEventId(`trade_stale_${offer.id}`),
+      lastEventSummaryTh: cancelSummary,
+    };
+  }
+
+  if (responder.resources[offer.wantResource] < offer.wantAmount) {
     return state;
   }
 

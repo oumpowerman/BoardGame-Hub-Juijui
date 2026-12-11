@@ -20,9 +20,10 @@ import {
   HuesCuesGuessEntry,
 } from './types';
 import {
-  HUES_CUES_BOARD_TILES,
   HUES_CUES_TILE_MAP,
   calculateTileDistance,
+  pickFourDistinctCandidateTiles,
+  appendUsedTargetTileId,
   COLS_COUNT,
   ROWS_COUNT,
   COL_LETTERS,
@@ -32,27 +33,6 @@ import {
   isAutoControlledSeat,
 } from './roomHelpers';
 import { recordGameEloUpdates } from './leaderboardService';
-
-// Helper to pick 4 distinct well-spaced secret color candidates
-function pickFourCandidateTiles(): string[] {
-  const candidates: string[] = [];
-  const quadrants = [
-    { rMin: 1, rMax: 10, cMin: 1, cMax: 9 },
-    { rMin: 1, rMax: 10, cMin: 10, cMax: 18 },
-    { rMin: 11, rMax: 22, cMin: 1, cMax: 9 },
-    { rMin: 11, rMax: 22, cMin: 10, cMax: 18 },
-  ];
-
-  for (const q of quadrants) {
-    const r = Math.floor(Math.random() * (q.rMax - q.rMin + 1)) + q.rMin;
-    const c = Math.floor(Math.random() * (q.cMax - q.cMin + 1)) + q.cMin;
-    const tile = HUES_CUES_BOARD_TILES[r]?.[c];
-    if (tile) {
-      candidates.push(tile.id);
-    }
-  }
-  return candidates.length > 0 ? candidates : ['E6', 'P6', 'E18', 'P18'];
-}
 
 // Helper to pick a nearby tile for bots so single-device / small-group games feel lively
 function pickBotGuessTile(secretTileId: string, maxOffset: number): string {
@@ -113,7 +93,13 @@ export async function startHuesCuesRound(roomId: string): Promise<void> {
     const currentIndex = pool.findIndex((p) => p.id === currentGiverId);
     const nextClueGiver = pool[(currentIndex + 1) % pool.length];
 
-    const candidates = pickFourCandidateTiles();
+    const usedTileIds = appendUsedTargetTileId(
+      roomData.hcUsedTileIds || [],
+      roomData.hcRoundNumber && roomData.hcRoundNumber > 0
+        ? roomData.hcSecretTileId
+        : undefined
+    );
+    const candidates = pickFourDistinctCandidateTiles(usedTileIds);
     const secretTileId = candidates[0];
     const nextRound = (roomData.hcRoundNumber || 0) + 1;
 
@@ -137,6 +123,7 @@ export async function startHuesCuesRound(roomId: string): Promise<void> {
       hcClueGiverName: nextClueGiver.name,
       hcCandidateTileIds: candidates,
       hcSecretTileId: secretTileId,
+      hcUsedTileIds: usedTileIds,
       hcClue1: '',
       hcClue2: '',
       hcGuesses: {},
@@ -183,9 +170,15 @@ export async function submitHuesCuesClue1(
     const cleanClue = clue1.trim() || 'ปริศนาสี';
     const nowIso = new Date().toISOString();
 
+    const nextUsedTileIds = appendUsedTargetTileId(
+      roomData.hcUsedTileIds || [],
+      roomData.hcSecretTileId
+    );
+
     // Build field-level updates so we never overwrite concurrent human guess entries
     const fieldUpdates: [string | FieldPath, unknown][] = [
       ['hcClue1', cleanClue],
+      ['hcUsedTileIds', nextUsedTileIds],
       ['status', 'hc_guess_1'],
       ['updatedAt', nowIso],
     ];
@@ -387,6 +380,10 @@ export async function calculateHuesCuesScores(roomId: string): Promise<boolean> 
         status: 'hc_scoring',
         hcRoundScores: roundScores,
         hcScores: totalScores,
+        hcUsedTileIds: appendUsedTargetTileId(
+          roomData.hcUsedTileIds || [],
+          secretTileId
+        ),
         updatedAt: new Date().toISOString(),
       });
 
@@ -425,6 +422,9 @@ export async function resetHuesCuesToLobby(roomId: string): Promise<void> {
     await updateDoc(doc(db, 'rooms', roomId), {
       status: 'lobby',
       hcRoundNumber: 0,
+      hcSecretTileId: '',
+      hcCandidateTileIds: [],
+      hcUsedTileIds: [],
       hcGuesses: {},
       hcRoundScores: {},
       hcClue1: '',

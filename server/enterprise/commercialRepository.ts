@@ -28,6 +28,7 @@ export {
 } from './commercial/commercialConfigStore.ts';
 
 export {
+  type AdminUserSortBy,
   type HostRoomEntitlementResult,
   upsertUserProfile,
   getUserByUid,
@@ -51,3 +52,14 @@ export {
   deleteLicensePackageByAdmin,
   adminUpdateUserCommercialStatus,
 } from './commercial/commercialLicenseStore.ts';
+
+export {
+  type AdminOverviewSnapshot,
+  type AdminUserDetailSnapshot,
+  invalidateAdminOverviewCache,
+  sanitizeBatchPrefix,
+  getAdminOverviewSnapshot,
+  getAdminUserDetailSnapshot,
+  bulkUpdateUsersPackageTier,
+  generateBatchLicensePackages,
+} from './commercial/commercialAnalyticsStore.ts';

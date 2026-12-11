@@ -54,6 +54,15 @@ export function createAuthRoutes(
       const legacyFirebaseEnabled =
         String(process.env.DISABLE_LEGACY_FIREBASE || '').toLowerCase() !== 'true';
 
+      if (force) {
+        res.setHeader('Cache-Control', 'no-store');
+      } else {
+        res.setHeader(
+          'Cache-Control',
+          'public, max-age=15, s-maxage=30, stale-while-revalidate=60'
+        );
+      }
+
       res.json({
         databaseMode: isSupabaseConfigured() ? 'supabase-postgres' : 'hybrid-local',
         schemaV2Ready,

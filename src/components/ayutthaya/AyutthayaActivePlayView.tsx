@@ -17,6 +17,7 @@ import {
   AyutthayaResourceId,
 } from '../../data/ayutthayaData';
 import {
+  getMonsoonStealCandidates,
   getTotalResourceCount,
   getValidBuildCanalEdges,
   getValidBuildVillageVertices,
@@ -32,6 +33,7 @@ import {
 import {
   AyutthayaDecreeModal,
   AyutthayaMonsoonDiscardModal,
+  AyutthayaMonsoonStealModal,
   AyutthayaTradeModal,
 } from './AyutthayaTradeAndDecreeModals';
 import { AyutthayaFanDeckHand } from './AyutthayaFanDeckHand';
@@ -55,7 +57,7 @@ interface AyutthayaActivePlayViewProps {
   onSubmitMonsoonDiscard: (
     discardMap: Record<AyutthayaResourceId, number>
   ) => void;
-  onMoveMonsoon: (hexId: number) => void;
+  onMoveMonsoon: (hexId: number, victimPlayerId?: string) => void;
   onBuildCanal: (edgeId: number) => void;
   onBuildVillage: (vertexId: number) => void;
   onUpgradeCitadel: (vertexId: number) => void;
@@ -118,6 +120,9 @@ export const AyutthayaActivePlayView: React.FC<
   const [inspectLandmark, setInspectLandmark] =
     useState<Ayutthaya3DShowcaseId | null>(null);
   const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
+  const [pendingMonsoonHexId, setPendingMonsoonHexId] = useState<number | null>(
+    null
+  );
 
   useEffect(() => {
     if (room.ipadConnected) {
@@ -128,6 +133,22 @@ export const AyutthayaActivePlayView: React.FC<
   const isMyTurn = gameState.activePlayerId === currentUid;
   const myMerchant = gameState.merchants[currentUid];
   const activeMerchant = gameState.merchants[gameState.activePlayerId];
+
+  useEffect(() => {
+    if (!isMyTurn || gameState.subPhase !== 'monsoon_move') {
+      setPendingMonsoonHexId(null);
+    }
+    if (!isMyTurn || gameState.subPhase !== 'action_phase') {
+      setSelectedBuildMode('none');
+      setIsTradeOpen(false);
+      setIsDecreeOpen(false);
+    }
+  }, [isMyTurn, gameState.subPhase, gameState.turnNumber]);
+
+  const pendingMonsoonCandidates = useMemo(() => {
+    if (pendingMonsoonHexId === null) return [];
+    return getMonsoonStealCandidates(gameState, currentUid, pendingMonsoonHexId);
+  }, [pendingMonsoonHexId, gameState, currentUid]);
 
   const validVertices = useMemo(() => {
     if (!isMyTurn) return [];
@@ -152,7 +173,8 @@ export const AyutthayaActivePlayView: React.FC<
     }
     if (
       gameState.subPhase === 'action_phase' &&
-      (selectedBuildMode === 'canal' || gameState.freeCanalsRemaining > 0)
+      (selectedBuildMode === 'canal' ||
+        (selectedBuildMode === 'none' && gameState.freeCanalsRemaining > 0))
     ) {
       return getValidBuildCanalEdges(gameState, currentUid);
     }
@@ -165,14 +187,23 @@ export const AyutthayaActivePlayView: React.FC<
     if (gameState.subPhase === 'setup_canal') return 'place_canal';
     if (gameState.subPhase === 'monsoon_move') return 'move_monsoon';
     if (gameState.subPhase === 'action_phase') {
-      if (gameState.freeCanalsRemaining > 0 || selectedBuildMode === 'canal') {
-        return 'place_canal';
-      }
       if (selectedBuildMode === 'village') return 'place_village';
       if (selectedBuildMode === 'citadel') return 'upgrade_citadel';
+      if (
+        selectedBuildMode === 'canal' ||
+        (gameState.freeCanalsRemaining > 0 && validEdges.length > 0)
+      ) {
+        return 'place_canal';
+      }
     }
     return 'none';
-  }, [isMyTurn, gameState.subPhase, gameState.freeCanalsRemaining, selectedBuildMode]);
+  }, [
+    isMyTurn,
+    gameState.subPhase,
+    gameState.freeCanalsRemaining,
+    selectedBuildMode,
+    validEdges.length,
+  ]);
 
   const handleSelectVertex = (vertexId: number) => {
     if (!isMyTurn) return;
@@ -203,6 +234,16 @@ export const AyutthayaActivePlayView: React.FC<
         setSelectedBuildMode('none');
       }
     }
+  };
+
+  const handleSelectMonsoonHex = (hexId: number) => {
+    if (!isMyTurn || gameState.subPhase !== 'monsoon_move') return;
+    const candidates = getMonsoonStealCandidates(gameState, currentUid, hexId);
+    if (candidates.length > 1) {
+      setPendingMonsoonHexId(hexId);
+      return;
+    }
+    onMoveMonsoon(hexId, candidates[0]);
   };
 
   const myNeedsMonsoonDiscard =
@@ -538,15 +579,12 @@ export const AyutthayaActivePlayView: React.FC<
                 inspectLandmark ||
                   isTradeOpen ||
                   isDecreeOpen ||
-                  myNeedsMonsoonDiscard
+                  myNeedsMonsoonDiscard ||
+                  pendingMonsoonHexId !== null
               )}
               onSelectVertex={handleSelectVertex}
               onSelectEdge={handleSelectEdge}
-              onSelectHex={(hexId) => {
-                if (isMyTurn && gameState.subPhase === 'monsoon_move') {
-                  onMoveMonsoon(hexId);
-                }
-              }}
+              onSelectHex={handleSelectMonsoonHex}
               onInspectLandmark={setInspectLandmark}
               onWebGLError={() => setIs3DMode(false)}
             />
@@ -558,11 +596,7 @@ export const AyutthayaActivePlayView: React.FC<
               validEdgeIds={validEdges}
               onSelectVertex={handleSelectVertex}
               onSelectEdge={handleSelectEdge}
-              onSelectHex={(hexId) => {
-                if (isMyTurn && gameState.subPhase === 'monsoon_move') {
-                  onMoveMonsoon(hexId);
-                }
-              }}
+              onSelectHex={handleSelectMonsoonHex}
             />
           )}
         </div>
@@ -644,6 +678,21 @@ export const AyutthayaActivePlayView: React.FC<
         gameState={gameState}
         currentPlayerId={currentUid}
         onSubmitDiscard={onSubmitMonsoonDiscard}
+      />
+
+      <AyutthayaMonsoonStealModal
+        isOpen={pendingMonsoonHexId !== null && pendingMonsoonCandidates.length > 1}
+        onClose={() => setPendingMonsoonHexId(null)}
+        gameState={gameState}
+        actingPlayerId={currentUid}
+        targetHexId={pendingMonsoonHexId}
+        candidateIds={pendingMonsoonCandidates}
+        onSelectVictim={(victimPlayerId) => {
+          if (pendingMonsoonHexId !== null) {
+            onMoveMonsoon(pendingMonsoonHexId, victimPlayerId);
+          }
+          setPendingMonsoonHexId(null);
+        }}
       />
 
       <Ayutthaya3DInspectModal

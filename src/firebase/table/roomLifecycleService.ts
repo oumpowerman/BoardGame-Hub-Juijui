@@ -674,6 +674,17 @@ export async function resetRoomToPlayAgain(roomId: string): Promise<void> {
         guesserYesVotes: 0,
         guesserNoVotes: 0,
       });
+    } else if (gameId === 'hues-cues') {
+      Object.assign(roomReset, {
+        hcRoundNumber: 0,
+        hcSecretTileId: '',
+        hcCandidateTileIds: [],
+        hcUsedTileIds: [],
+        hcGuesses: {},
+        hcRoundScores: {},
+        hcClue1: '',
+        hcClue2: '',
+      });
     }
 
     batch.update(roomRef, roomReset);

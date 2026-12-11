@@ -236,8 +236,25 @@ export function createRoomRoutes(
   router.post('/rooms/batch', async (req, res) => {
     try {
       const ops = Array.isArray(req.body?.ops) ? (req.body.ops as RoomBatchOp[]) : [];
+      const expectedVersions =
+        req.body?.expectedVersions &&
+        typeof req.body.expectedVersions === 'object' &&
+        !Array.isArray(req.body.expectedVersions)
+          ? (req.body.expectedVersions as Record<string, number>)
+          : undefined;
+
+      const batchResult = await commitRoomBatch(ops, expectedVersions);
+      if (batchResult.conflict) {
+        res.status(409).json({
+          conflict: true,
+          roomId: batchResult.conflictedRoomId,
+          current: batchResult.conflictDoc,
+        });
+        return;
+      }
+
       const { touchedRoomIds, deletedRoomIds, deletedRooms, touchedRooms } =
-        await commitRoomBatch(ops);
+        batchResult;
       for (const item of deletedRooms) {
         enterpriseWsHub.broadcastLobbyRemoved(item.id, item.gameId);
         enterpriseWsHub.broadcastRoomDeleted(item.id);

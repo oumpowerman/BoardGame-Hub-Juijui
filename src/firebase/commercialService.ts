@@ -13,6 +13,11 @@ import {
 import { enterpriseWsClient, EnterpriseWsEvent } from '../services/enterpriseWsClient';
 import { sanitizeHowToPlayCards } from '../utils/howToPlayMedia';
 import {
+  computeJitterMs,
+  createRequestCoalescer,
+  shouldTriggerWakeResync,
+} from '../utils/sharedWifiThrottle';
+import {
   PRIMARY_SUPER_ADMIN_EMAIL,
   buildDefaultCommercialConfig,
   mapServerConfigToDoc,
@@ -20,7 +25,11 @@ import {
   mapServerUserToProfile,
   normalizeLicenseKey,
   type ActiveSeatHolderItem,
+  type AdminOverviewSnapshot,
+  type AdminUserDetailSnapshot,
+  type AdminUserSortBy,
   type AuditLogRecord,
+  type BulkUsersUpdateResult,
   type CommercialConfigDoc,
   type CommercialPackageTier,
   type LicensePackageDoc,
@@ -33,13 +42,19 @@ import {
 
 export {
   COMMERCIAL_CONFIG_DOC_ID,
+  DEFAULT_MAINTENANCE_MESSAGE,
+  DEFAULT_MAINTENANCE_TITLE,
   DEFAULT_PRICING_TIERS,
   PRIMARY_SUPER_ADMIN_EMAIL,
   buildDefaultCommercialConfig,
   normalizeLicenseKey,
   parsePricingTiers,
   type ActiveSeatHolderItem,
+  type AdminOverviewSnapshot,
+  type AdminUserDetailSnapshot,
+  type AdminUserSortBy,
   type AuditLogRecord,
+  type BulkUsersUpdateResult,
   type CommercialConfigDoc,
   type CommercialPackageTier,
   type LicensePackageDoc,
@@ -74,6 +89,27 @@ export function isSuperAdminUser(
   return emailCandidates.some((e) => allowed.has(e));
 }
 
+/**
+ * Strict check used for security-sensitive gates such as Maintenance Mode bypass.
+ * Requires an authenticated UserProfile rather than relying on localStorage alone.
+ */
+export function isAuthenticatedSuperAdminUser(
+  userProfile: UserProfile | null | undefined,
+  config?: CommercialConfigDoc | null
+): boolean {
+  if (!userProfile) return false;
+  if (userProfile.isSuperAdmin || userProfile.packageTier === 'super_admin') {
+    return true;
+  }
+  const email = (userProfile.email || '').trim().toLowerCase();
+  if (!email) return false;
+  const allowed = new Set<string>([
+    PRIMARY_SUPER_ADMIN_EMAIL.toLowerCase(),
+    ...(config?.adminEmails || []).map((e) => e.trim().toLowerCase()),
+  ]);
+  return allowed.has(email);
+}
+
 export async function getEnterpriseStatus(): Promise<EnterpriseServerStatus> {
   return fetchEnterpriseStatus();
 }
@@ -89,21 +125,35 @@ export async function syncUserProfileToEnterprise(
   });
 }
 
-export async function getOrCreateCommercialConfig(): Promise<CommercialConfigDoc> {
-  try {
-    const raw = await enterpriseFetch<Record<string, unknown>>(
-      '/api/enterprise/commercial/config'
-    );
-    return mapServerConfigToDoc(raw);
-  } catch {
-    return buildDefaultCommercialConfig();
-  }
+const commercialConfigCoalescer = createRequestCoalescer<CommercialConfigDoc>(4_000);
+
+export async function getOrCreateCommercialConfig(
+  options?: { force?: boolean }
+): Promise<CommercialConfigDoc> {
+  return commercialConfigCoalescer.run(
+    'commercial:config',
+    async () => {
+      try {
+        const raw = await enterpriseFetch<Record<string, unknown>>(
+          '/api/enterprise/commercial/config'
+        );
+        return mapServerConfigToDoc(raw);
+      } catch {
+        return buildDefaultCommercialConfig();
+      }
+    },
+    options
+  );
 }
 
 export function listenToCommercialConfig(
   callback: (config: CommercialConfigDoc) => void
 ): Unsubscribe {
   let active = true;
+  let lastHiddenAt = 0;
+  let lastResyncAt = Date.now();
+  let jitterTimer: number | null = null;
+
   void getOrCreateCommercialConfig().then((cfg) => {
     if (active) callback(cfg);
   });
@@ -113,14 +163,55 @@ export function listenToCommercialConfig(
     (evt: EnterpriseWsEvent) => {
       if (!active) return;
       if (evt.type === 'enterprise:commercial_config' && evt.payload) {
+        commercialConfigCoalescer.invalidate('commercial:config');
         callback(mapServerConfigToDoc(evt.payload as Record<string, unknown>));
       }
     }
   );
 
+  const handleVisibilityChange = () => {
+    if (!active || typeof document === 'undefined') return;
+    if (document.visibilityState === 'hidden') {
+      lastHiddenAt = Date.now();
+      return;
+    }
+    if (document.visibilityState === 'visible') {
+      const now = Date.now();
+      if (
+        !shouldTriggerWakeResync(lastHiddenAt, lastResyncAt, now, {
+          minHiddenMs: 5_000,
+          cooldownMs: 15_000,
+        })
+      ) {
+        return;
+      }
+      lastResyncAt = now;
+      if (jitterTimer !== null) {
+        window.clearTimeout(jitterTimer);
+      }
+      jitterTimer = window.setTimeout(() => {
+        jitterTimer = null;
+        if (!active || document.visibilityState !== 'visible') return;
+        void getOrCreateCommercialConfig().then((cfg) => {
+          if (active) callback(cfg);
+        });
+      }, computeJitterMs(200, 700));
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+
   return () => {
     active = false;
     unsub();
+    if (jitterTimer !== null) {
+      window.clearTimeout(jitterTimer);
+      jitterTimer = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
   };
 }
 
@@ -161,6 +252,18 @@ export async function updateCommercialConfig(
   if (Array.isArray(partial.howToPlayCards)) {
     payload.howToPlayCards = sanitizeHowToPlayCards(partial.howToPlayCards);
   }
+  if (partial.maintenanceMode !== undefined) {
+    payload.maintenanceMode = Boolean(partial.maintenanceMode);
+  }
+  if (partial.maintenanceTitle !== undefined) {
+    payload.maintenanceTitle = partial.maintenanceTitle;
+  }
+  if (partial.maintenanceMessage !== undefined) {
+    payload.maintenanceMessage = partial.maintenanceMessage;
+  }
+  if (partial.maintenanceEstimatedReturn !== undefined) {
+    payload.maintenanceEstimatedReturn = partial.maintenanceEstimatedReturn;
+  }
   if (
     partial.resetAllSeats ||
     (Array.isArray(partial.activeSeatUids) && partial.activeSeatUids.length === 0)
@@ -175,6 +278,7 @@ export async function updateCommercialConfig(
       body: JSON.stringify(payload),
     }
   );
+  commercialConfigCoalescer.invalidate('commercial:config');
   return mapServerConfigToDoc(raw);
 }
 
@@ -226,6 +330,15 @@ export function listenToLicensePackage(
   };
 }
 
+export async function fetchAdminOverviewSnapshot(
+  forceRefresh = false
+): Promise<AdminOverviewSnapshot> {
+  const qs = forceRefresh ? '?refresh=1' : '';
+  return enterpriseFetch<AdminOverviewSnapshot>(
+    `/api/enterprise/admin/overview${qs}`
+  );
+}
+
 export async function fetchAdminUsersPaginated(params: {
   search?: string;
   filter?:
@@ -237,12 +350,14 @@ export async function fetchAdminUsersPaginated(params: {
     | 'unseated'
     | 'vip_admin'
     | 'banned';
+  sortBy?: AdminUserSortBy;
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResponse<UserProfile>> {
   const qs = new URLSearchParams();
   if (params.search) qs.set('search', params.search);
   if (params.filter) qs.set('filter', params.filter);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
   qs.set('page', String(params.page || 1));
   qs.set('pageSize', String(params.pageSize || 20));
 
@@ -255,9 +370,43 @@ export async function fetchAdminUsersPaginated(params: {
   };
 }
 
+export async function fetchAdminUserDetail(
+  uid: string
+): Promise<AdminUserDetailSnapshot> {
+  const raw = await enterpriseFetch<{
+    user: Record<string, unknown>;
+    boundLicense: Record<string, unknown> | null;
+    recentSlips: VerifiedSlipItem[];
+    recentAuditLogs: AuditLogRecord[];
+  }>(`/api/enterprise/admin/users/${encodeURIComponent(uid)}/detail`);
+  return {
+    user: mapServerUserToProfile(raw.user),
+    boundLicense: raw.boundLicense
+      ? mapServerLicenseToDoc(raw.boundLicense)
+      : null,
+    recentSlips: Array.isArray(raw.recentSlips) ? raw.recentSlips : [],
+    recentAuditLogs: Array.isArray(raw.recentAuditLogs)
+      ? raw.recentAuditLogs
+      : [],
+  };
+}
+
+export async function bulkUpdateUsersTierByAdmin(
+  uids: string[],
+  packageTier: 'plus' | 'pro' | 'ultra' | 'enterprise'
+): Promise<BulkUsersUpdateResult> {
+  return enterpriseFetch<BulkUsersUpdateResult>(
+    '/api/enterprise/admin/users/bulk',
+    {
+      method: 'POST',
+      body: JSON.stringify({ uids, packageTier }),
+    }
+  );
+}
+
 export async function fetchAdminLicensesPaginated(params: {
   search?: string;
-  status?: 'all' | 'active' | 'inactive' | 'expired';
+  status?: 'all' | 'active' | 'expiring_soon' | 'inactive' | 'expired';
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResponse<LicensePackageDoc>> {
@@ -274,6 +423,25 @@ export async function fetchAdminLicensesPaginated(params: {
     ...res,
     items: (res.items || []).map(mapServerLicenseToDoc),
   };
+}
+
+export async function generateBatchLicensesByAdmin(payload: {
+  prefix: string;
+  count: number;
+  label: string;
+  tier: 'plus' | 'pro' | 'ultra' | 'enterprise';
+  maxSeats: number;
+  expiresAt?: string | null;
+  notes?: string;
+}): Promise<LicensePackageDoc[]> {
+  const res = await enterpriseFetch<{
+    items: Array<Record<string, unknown>>;
+    count: number;
+  }>('/api/enterprise/admin/licenses/batch', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return (res.items || []).map(mapServerLicenseToDoc);
 }
 
 export async function fetchAdminAuditLogsPaginated(params: {

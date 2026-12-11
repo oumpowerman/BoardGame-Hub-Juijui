@@ -17,6 +17,9 @@ export interface SaboteurMineBoardProps {
   validPlacementCoords?: { x: number; y: number }[];
   selectableRockfallMode?: boolean;
   selectableGoalMapMode?: boolean;
+  previewCoord?: { x: number; y: number } | null;
+  previewCardId?: string | null;
+  previewRotated?: boolean;
   highlightCoord?: string;
   privatePeekedGoals?: Record<string, 'gold' | 'stone'>;
   onSelectEmptyCoord?: (x: number, y: number) => void;
@@ -39,6 +42,9 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
   validPlacementCoords = [],
   selectableRockfallMode = false,
   selectableGoalMapMode = false,
+  previewCoord = null,
+  previewCardId = null,
+  previewRotated = false,
   highlightCoord,
   privatePeekedGoals,
   onSelectEmptyCoord,
@@ -87,9 +93,15 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
       if (c.y < loY) loY = c.y;
       if (c.y > hiY) hiY = c.y;
     }
+    if (previewCoord) {
+      if (previewCoord.x < loX) loX = previewCoord.x;
+      if (previewCoord.x > hiX) hiX = previewCoord.x;
+      if (previewCoord.y < loY) loY = previewCoord.y;
+      if (previewCoord.y > hiY) hiY = previewCoord.y;
+    }
 
     return { minX: loX, maxX: hiX, minY: loY, maxY: hiY };
-  }, [board, validPlacementCoords]);
+  }, [board, validPlacementCoords, previewCoord]);
 
   const cols = maxX - minX + 1;
   const rows = maxY - minY + 1;
@@ -135,6 +147,10 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
             Boolean(tile) &&
             Boolean(tile.isGoal) &&
             !tile.revealed;
+          const isPreviewTarget =
+            Boolean(previewCoord) &&
+            previewCoord?.x === x &&
+            previewCoord?.y === y;
           const isHighlighted = highlightCoord === key;
           const isTorchConnected =
             Boolean(tile) &&
@@ -187,7 +203,9 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
                 className={`relative aspect-square ${cellSizeClass} rounded-xl p-0 focus:outline-none ${
                   isInteractive ? 'cursor-pointer' : 'cursor-default'
                 } ${
-                  isRockfallTarget
+                  isRockfallTarget && isPreviewTarget
+                    ? 'ring-4 ring-orange-300 shadow-[0_0_26px_rgba(249,115,22,0.85)]'
+                    : isRockfallTarget
                     ? 'ring-2 ring-orange-400 shadow-[0_0_18px_rgba(251,146,60,0.5)]'
                     : isGoalMapTarget
                     ? 'ring-2 ring-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.55)]'
@@ -261,8 +279,17 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
                 )}
 
                 {isRockfallTarget && (
-                  <span className="absolute inset-0 bg-orange-500/20 rounded-xl flex items-center justify-center pointer-events-none">
-                    <Mountain className="w-5 h-5 text-orange-200 drop-shadow" />
+                  <span
+                    className={`absolute inset-0 rounded-xl flex flex-col items-center justify-center gap-0.5 pointer-events-none ${
+                      isPreviewTarget ? 'bg-orange-600/45' : 'bg-orange-500/20'
+                    }`}
+                  >
+                    <Mountain className="w-5 h-5 text-orange-100 drop-shadow" />
+                    {isPreviewTarget && (
+                      <span className="px-1.5 py-0.5 rounded bg-orange-950/90 text-[9px] font-black text-orange-200 border border-orange-300/60">
+                        เตรียมถล่ม
+                      </span>
+                    )}
                   </span>
                 )}
 
@@ -276,6 +303,30 @@ export const SaboteurMineBoard: React.FC<SaboteurMineBoardProps> = ({
           }
 
           if (isValidPlace) {
+            if (isPreviewTarget && previewCardId) {
+              return (
+                <motion.button
+                  key={`${key}_preview_${previewCardId}_${previewRotated ? 'r' : 'n'}`}
+                  type="button"
+                  onClick={() => onSelectEmptyCoord?.(x, y)}
+                  initial={{ scale: 0.9, opacity: 0.7 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  className={`relative aspect-square ${cellSizeClass} rounded-xl p-0 border-2 border-emerald-400 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(16,185,129,0.6)] cursor-pointer overflow-hidden`}
+                  aria-label={`พรีวิววางอุโมงค์ที่ช่อง (${x},${y})`}
+                >
+                  <div className="w-full h-full opacity-90">
+                    <SaboteurTileSvg
+                      cardId={previewCardId}
+                      rotated={Boolean(previewRotated)}
+                    />
+                  </div>
+                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400 text-[9px] font-black text-emerald-200 pointer-events-none">
+                    พรีวิว
+                  </span>
+                </motion.button>
+              );
+            }
+
             return (
               <motion.button
                 key={key}

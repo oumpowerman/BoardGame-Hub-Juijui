@@ -13,6 +13,58 @@ export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
 export const COMMERCIAL_CONFIG_ID = 'commercial_config';
 export const LANDING_MEDIA_CONFIG_ID = 'landing_how_to_play_media';
+export const MAINTENANCE_CONFIG_ID = 'server_maintenance_config';
+
+export const DEFAULT_MAINTENANCE_TITLE = 'กำลังปิดปรับปรุงเซิร์ฟเวอร์ชั่วคราว';
+export const DEFAULT_MAINTENANCE_MESSAGE =
+  'ทีมงานกำลังอัปเดตระบบและปรับปรุงความเสถียร เพื่อให้การเล่นลื่นไหลยิ่งขึ้น กรุณากลับมาลองใหม่อีกครั้งในอีกสักครู่ครับ';
+
+export interface MaintenanceModeSettings {
+  maintenanceMode: boolean;
+  maintenanceTitle: string;
+  maintenanceMessage: string;
+  maintenanceEstimatedReturn: string;
+  maintenanceUpdatedAt: string;
+}
+
+export function sanitizeMaintenanceSettings(
+  raw?: unknown,
+  fallback?: Partial<MaintenanceModeSettings>
+): MaintenanceModeSettings {
+  const src =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const fallbackTitle = fallback?.maintenanceTitle || DEFAULT_MAINTENANCE_TITLE;
+  const fallbackMessage =
+    fallback?.maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE;
+  const fallbackReturn = fallback?.maintenanceEstimatedReturn || '';
+
+  const rawTitle =
+    typeof src.maintenanceTitle === 'string'
+      ? src.maintenanceTitle.trim().slice(0, 100)
+      : fallbackTitle;
+  const rawMessage =
+    typeof src.maintenanceMessage === 'string'
+      ? src.maintenanceMessage.trim().slice(0, 400)
+      : fallbackMessage;
+  const rawReturn =
+    typeof src.maintenanceEstimatedReturn === 'string'
+      ? src.maintenanceEstimatedReturn.trim().slice(0, 80)
+      : fallbackReturn;
+
+  return {
+    maintenanceMode:
+      typeof src.maintenanceMode === 'boolean'
+        ? src.maintenanceMode
+        : Boolean(fallback?.maintenanceMode),
+    maintenanceTitle: rawTitle || DEFAULT_MAINTENANCE_TITLE,
+    maintenanceMessage: rawMessage || DEFAULT_MAINTENANCE_MESSAGE,
+    maintenanceEstimatedReturn: rawReturn,
+    maintenanceUpdatedAt:
+      typeof src.maintenanceUpdatedAt === 'string' && src.maintenanceUpdatedAt
+        ? src.maintenanceUpdatedAt
+        : fallback?.maintenanceUpdatedAt || '',
+  };
+}
 
 export type CorePackageTierId = 'plus' | 'pro' | 'ultra' | 'enterprise';
 
@@ -57,6 +109,11 @@ export interface EnterpriseCommercialConfig {
   slipOkEnabled?: boolean;
   packageTiers: CommercialPackageTierOption[];
   howToPlayCards?: HowToPlayMediaCard[];
+  maintenanceMode?: boolean;
+  maintenanceTitle?: string;
+  maintenanceMessage?: string;
+  maintenanceEstimatedReturn?: string;
+  maintenanceUpdatedAt?: string;
   updatedAt: string;
   hasPinConfigured?: boolean;
   pinManagedByEnv?: boolean;
@@ -160,7 +217,8 @@ export type AuditActionType =
   | 'ROOM_CREATED'
   | 'ROOM_DELETED'
   | 'FIRESTORE_MIGRATED'
-  | 'SLIP_VERIFIED';
+  | 'SLIP_VERIFIED'
+  | 'MAINTENANCE_TOGGLED';
 
 export interface AuditLogEntry {
   id: string;
@@ -382,6 +440,11 @@ export function buildDefaultCommercialConfig(): EnterpriseCommercialConfig {
       allowedGames: [...t.allowedGames],
     })),
     howToPlayCards: DEFAULT_HOW_TO_PLAY_CARDS.map((c) => ({ ...c })),
+    maintenanceMode: false,
+    maintenanceTitle: DEFAULT_MAINTENANCE_TITLE,
+    maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+    maintenanceEstimatedReturn: '',
+    maintenanceUpdatedAt: '',
     updatedAt: new Date().toISOString(),
   };
 }

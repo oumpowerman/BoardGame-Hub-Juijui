@@ -91,17 +91,20 @@ export async function loadBrowserSupabaseConfig(
     let anonKey = envCfg.anonKey;
     let authEnabled = Boolean(url && anonKey);
     let realtimeEnabled = Boolean(url && anonKey);
-    let wsEnabled = true;
+    let wsEnabled = false;
     let realtimeMode: 'supabase-realtime' | 'local-ws' | 'polling' = realtimeEnabled
       ? 'supabase-realtime'
-      : 'local-ws';
+      : 'polling';
     let legacyFirebaseEnabled =
       String(import.meta.env.VITE_DISABLE_LEGACY_FIREBASE || '').toLowerCase() !==
       'true';
 
     if (typeof window !== 'undefined') {
       try {
-        const resp = await fetch('/api/enterprise/status', { cache: 'no-store' });
+        const resp = await fetch(
+          force ? '/api/enterprise/status?force=1' : '/api/enterprise/status',
+          force ? { cache: 'no-store' } : undefined
+        );
         if (resp.ok) {
           const data = (await resp.json()) as {
             wsEnabled?: boolean;
@@ -114,7 +117,7 @@ export async function loadBrowserSupabaseConfig(
               realtimeEnabled?: boolean;
             };
           };
-          wsEnabled = data.wsEnabled !== false;
+          wsEnabled = data.wsEnabled === true;
           if (typeof data.legacyFirebaseEnabled === 'boolean') {
             legacyFirebaseEnabled = data.legacyFirebaseEnabled;
           }

@@ -10,10 +10,21 @@ import {
 } from '../data/ayutthayaData';
 import {
   buildShuffledRoyalDecreeDeck,
-  computeLongestCanalForPlayer,
   createSeededRng,
   generateAyutthayaBoard,
 } from './ayutthayaMapTopology';
+import {
+  createAyutthayaEventId,
+  createEmptyResources,
+  getMonsoonStealCandidates,
+  getTotalResourceCount,
+  getValidBuildCanalEdges,
+  getValidBuildVillageVertices,
+  getValidSetupCanalEdges,
+  getValidSetupVillageVertices,
+  getValidUpgradeCitadelVertices,
+  recomputeAwardsAndPrestige,
+} from './ayutthayaRulesValidators';
 import {
   buyRoyalDecreeCard,
   canAffordAction,
@@ -30,12 +41,22 @@ import {
 export {
   buyRoyalDecreeCard,
   canAffordAction,
+  createAyutthayaEventId,
+  createEmptyResources,
   endAyutthayaTurn,
   executeBankOrPortTrade,
   executeNextAyutthayaBotStep,
+  getMonsoonStealCandidates,
   getPlayerTradeRates,
+  getTotalResourceCount,
+  getValidBuildCanalEdges,
+  getValidBuildVillageVertices,
+  getValidSetupCanalEdges,
+  getValidSetupVillageVertices,
+  getValidUpgradeCitadelVertices,
   playRoyalDecreeCard,
   proposePlayerTrade,
+  recomputeAwardsAndPrestige,
   respondToPlayerTrade,
 };
 export type { PlayRoyalDecreePayload };
@@ -45,41 +66,20 @@ export interface AyutthayaPlayerInput {
   name: string;
 }
 
-export function createEmptyResources(): Record<AyutthayaResourceId, number> {
-  return {
-    rice: 0,
-    teak: 0,
-    silk: 0,
-    brick: 0,
-    spices: 0,
-  };
-}
-
-export function getTotalResourceCount(
-  resources: Record<AyutthayaResourceId, number>
-): number {
-  return (
-    resources.rice +
-    resources.teak +
-    resources.silk +
-    resources.brick +
-    resources.spices
-  );
-}
-
 function appendLog(logs: readonly string[], entry: string): string[] {
   return [...logs, entry].slice(-28);
 }
 
 export function buildDefaultLobbyAyutthayaState(
   roundNumber: number = 1,
-  mapSeed: number = 1656099
+  mapSeed: number = 1656099,
+  targetPrestige: number = 10
 ): AyutthayaGameState {
   const board = generateAyutthayaBoard(mapSeed);
   const rng = createSeededRng(mapSeed + 77);
   return {
     roundNumber,
-    targetPrestige: 10,
+    targetPrestige,
     mapSeed,
     subPhase: 'setup_village',
     turnNumber: 1,
@@ -176,168 +176,6 @@ export function createInitialAyutthayaMatchState(
   };
 }
 
-export function getValidSetupVillageVertices(state: AyutthayaGameState): number[] {
-  return state.vertices
-    .filter((v) => v.building === null && v.neighborVertexIds.every((nId) => state.vertices[nId]?.building === null))
-    .map((v) => v.id);
-}
-
-export function getValidSetupCanalEdges(state: AyutthayaGameState): number[] {
-  const anchorVertexId = state.setupLastVillageVertexId;
-  if (anchorVertexId === null) return [];
-  const vertex = state.vertices[anchorVertexId];
-  return vertex ? vertex.incidentEdgeIds.filter((edgeId) => state.edges[edgeId]?.ownerId === null) : [];
-}
-
-export function getValidBuildCanalEdges(state: AyutthayaGameState, playerId: string): number[] {
-  return state.edges
-    .filter((edge) => {
-      if (edge.ownerId !== null) return false;
-      const connectsAtVertex = (vId: number): boolean => {
-        const v = state.vertices[vId];
-        if (!v) return false;
-        if (v.ownerId === playerId) return true;
-        if (v.ownerId !== null && v.ownerId !== playerId) return false;
-        return v.incidentEdgeIds.some((eId) => state.edges[eId]?.ownerId === playerId);
-      };
-      return connectsAtVertex(edge.v1) || connectsAtVertex(edge.v2);
-    })
-    .map((e) => e.id);
-}
-
-export function getValidBuildVillageVertices(state: AyutthayaGameState, playerId: string): number[] {
-  return state.vertices
-    .filter(
-      (v) =>
-        v.building === null &&
-        v.neighborVertexIds.every((nId) => state.vertices[nId]?.building === null) &&
-        v.incidentEdgeIds.some((eId) => state.edges[eId]?.ownerId === playerId)
-    )
-    .map((v) => v.id);
-}
-
-export function getValidUpgradeCitadelVertices(state: AyutthayaGameState, playerId: string): number[] {
-  return state.vertices.filter((v) => v.ownerId === playerId && v.building === 'village').map((v) => v.id);
-}
-
-export function recomputeAwardsAndPrestige(
-  state: AyutthayaGameState
-): AyutthayaGameState {
-  const nextMerchants: Record<string, AyutthayaMerchantState> = {};
-
-  for (const pid of state.turnOrderIds) {
-    const m = state.merchants[pid];
-    if (!m) continue;
-    const villageCount = state.vertices.filter(
-      (v) => v.ownerId === pid && v.building === 'village'
-    ).length;
-    const citadelCount = state.vertices.filter(
-      (v) => v.ownerId === pid && v.building === 'citadel'
-    ).length;
-    const longestCanalLength = computeLongestCanalForPlayer(
-      pid,
-      state.vertices,
-      state.edges
-    );
-    nextMerchants[pid] = {
-      ...m,
-      villageCount,
-      citadelCount,
-      longestCanalLength,
-    };
-  }
-
-  let longestCanalOwnerId = state.longestCanalOwnerId;
-  const currentCanalBest =
-    longestCanalOwnerId && nextMerchants[longestCanalOwnerId]
-      ? nextMerchants[longestCanalOwnerId].longestCanalLength
-      : 4;
-  if (longestCanalOwnerId && currentCanalBest < 5) {
-    longestCanalOwnerId = null;
-  }
-
-  let bestCanalLen = longestCanalOwnerId ? currentCanalBest : 4;
-  for (const pid of state.turnOrderIds) {
-    const len = nextMerchants[pid]?.longestCanalLength ?? 0;
-    if (len >= 5 && len > bestCanalLen) {
-      bestCanalLen = len;
-      longestCanalOwnerId = pid;
-    }
-  }
-
-  let largestPatrolOwnerId = state.largestPatrolOwnerId;
-  const currentPatrolBest =
-    largestPatrolOwnerId && nextMerchants[largestPatrolOwnerId]
-      ? nextMerchants[largestPatrolOwnerId].playedPatrolCount
-      : 2;
-
-  let bestPatrolCount = largestPatrolOwnerId ? currentPatrolBest : 2;
-  for (const pid of state.turnOrderIds) {
-    const count = nextMerchants[pid]?.playedPatrolCount ?? 0;
-    if (count >= 3 && count > bestPatrolCount) {
-      bestPatrolCount = count;
-      largestPatrolOwnerId = pid;
-    }
-  }
-
-  for (const pid of state.turnOrderIds) {
-    const m = nextMerchants[pid];
-    if (!m) continue;
-    const buildingPoints = m.villageCount * 1 + m.citadelCount * 2;
-    const canalAwardBonus = longestCanalOwnerId === pid ? 2 : 0;
-    const patrolAwardBonus = largestPatrolOwnerId === pid ? 2 : 0;
-    const heritageCards = m.decreeHand.filter(
-      (c) => c.type === 'heritage_temple'
-    ).length;
-
-    const publicPrestige =
-      buildingPoints + canalAwardBonus + patrolAwardBonus;
-    const totalPrestige = publicPrestige + heritageCards;
-
-    nextMerchants[pid] = {
-      ...m,
-      publicPrestige,
-      totalPrestige,
-    };
-  }
-
-  let subPhase = state.subPhase;
-  let winnerId = state.winnerId;
-  let winnerName = state.winnerName;
-  let actionLog = state.actionLog;
-  let lastEventId = state.lastEventId;
-  let lastEventSummaryTh = state.lastEventSummaryTh;
-
-  const candidates = [
-    state.activePlayerId,
-    ...state.turnOrderIds.filter((id) => id !== state.activePlayerId),
-  ];
-  for (const pid of candidates) {
-    const m = nextMerchants[pid];
-    if (m && m.totalPrestige >= state.targetPrestige && !winnerId) {
-      winnerId = pid;
-      winnerName = m.playerName;
-      subPhase = 'finished';
-      lastEventId = `win_${pid}_${Date.now()}`;
-      lastEventSummaryTh = `ขอสดุดี "${m.playerName}" บรรลุ ${m.totalPrestige} คะแนนบารมี ขึ้นแท่นเจ้าสัวเอกแห่งอโยธยา!`;
-      actionLog = appendLog(actionLog, `🏆 ${lastEventSummaryTh}`);
-      break;
-    }
-  }
-
-  return {
-    ...state,
-    subPhase,
-    merchants: nextMerchants,
-    longestCanalOwnerId,
-    largestPatrolOwnerId,
-    winnerId,
-    winnerName,
-    actionLog,
-    lastEventId,
-    lastEventSummaryTh,
-  };
-}
 
 export function placeSetupVillage(
   state: AyutthayaGameState,
@@ -482,7 +320,7 @@ export function rollAyutthayaDice(
       lastDice: [d1, d2],
       merchants: nextMerchants,
       actionLog: appendLog(state.actionLog, `🌊 ${summary}`),
-      lastEventId: `roll7_${state.turnNumber}_${Date.now()}`,
+      lastEventId: createAyutthayaEventId(`roll7_${state.turnNumber}`),
       lastEventSummaryTh: summary,
     };
   }
@@ -536,7 +374,7 @@ export function rollAyutthayaDice(
     lastDice: [d1, d2],
     merchants: nextMerchants,
     actionLog: appendLog(state.actionLog, `🎲 ${summary}`),
-    lastEventId: `roll_${state.turnNumber}_${sum}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`roll_${state.turnNumber}_${sum}`),
     lastEventSummaryTh: summary,
   };
 }
@@ -588,30 +426,11 @@ export function submitMonsoonDiscard(
     subPhase: anyStillPending ? 'monsoon_discard' : 'monsoon_move',
     merchants: nextMerchants,
     actionLog: appendLog(state.actionLog, `🌊 ${summary}`),
-    lastEventId: `discard_${playerId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`discard_${playerId}`),
     lastEventSummaryTh: summary,
   };
 }
 
-export function getMonsoonStealCandidates(
-  state: AyutthayaGameState,
-  actingPlayerId: string,
-  targetHexId: number
-): string[] {
-  const hex = state.hexes[targetHexId];
-  if (!hex) return [];
-  const candidateIds = new Set<string>();
-  for (const vId of hex.vertexIds) {
-    const v = state.vertices[vId];
-    if (v && v.ownerId && v.ownerId !== actingPlayerId) {
-      const m = state.merchants[v.ownerId];
-      if (m && getTotalResourceCount(m.resources) > 0) {
-        candidateIds.add(v.ownerId);
-      }
-    }
-  }
-  return Array.from(candidateIds);
-}
 
 export function moveMonsoonAndSteal(
   state: AyutthayaGameState,
@@ -685,7 +504,7 @@ export function moveMonsoonAndSteal(
     hexes: nextHexes,
     merchants: nextMerchants,
     actionLog: appendLog(state.actionLog, `🌊 ${summary}`),
-    lastEventId: `monsoon_move_${targetHexId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`monsoon_move_${targetHexId}`),
     lastEventSummaryTh: summary,
   };
 }
@@ -705,17 +524,26 @@ export function buildAyutthayaCanal(
     ? { ...merchant.resources }
     : { ...merchant.resources, teak: merchant.resources.teak - 1, brick: merchant.resources.brick - 1 };
   const nextEdges = state.edges.map((e) => (e.id === edgeId ? { ...e, ownerId: playerId } : e));
+  let nextFreeCanals = usingFree
+    ? state.freeCanalsRemaining - 1
+    : state.freeCanalsRemaining;
+  if (
+    nextFreeCanals > 0 &&
+    getValidBuildCanalEdges({ ...state, edges: nextEdges }, playerId).length === 0
+  ) {
+    nextFreeCanals = 0;
+  }
   const summary = usingFree
-    ? `${merchant.playerName} ใช้สิทธิ์ขุดคลองลัดฟรี (เหลือสิทธิ์ฟรี ${state.freeCanalsRemaining - 1} เส้น)`
+    ? `${merchant.playerName} ใช้สิทธิ์ขุดคลองลัดฟรี (เหลือสิทธิ์ฟรี ${nextFreeCanals} เส้น)`
     : `${merchant.playerName} ขุดคลอง/ทางเกวียนขยายเส้นทางค้าขาย`;
 
   return recomputeAwardsAndPrestige({
     ...state,
-    freeCanalsRemaining: usingFree ? state.freeCanalsRemaining - 1 : state.freeCanalsRemaining,
+    freeCanalsRemaining: nextFreeCanals,
     edges: nextEdges,
     merchants: { ...state.merchants, [playerId]: { ...merchant, resources: nextResources } },
     actionLog: appendLog(state.actionLog, `🛶 ${summary}`),
-    lastEventId: `canal_${edgeId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`canal_${edgeId}`),
     lastEventSummaryTh: summary,
   });
 }
@@ -750,7 +578,7 @@ export function buildAyutthayaVillage(
     vertices: nextVertices,
     merchants: { ...state.merchants, [playerId]: { ...merchant, resources: nextResources } },
     actionLog: appendLog(state.actionLog, `🏡 ${summary}`),
-    lastEventId: `village_${vertexId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`village_${vertexId}`),
     lastEventSummaryTh: summary,
   });
 }
@@ -780,7 +608,7 @@ export function upgradeAyutthayaCitadel(
     vertices: nextVertices,
     merchants: { ...state.merchants, [playerId]: { ...merchant, resources: nextResources } },
     actionLog: appendLog(state.actionLog, `🏯 ${summary}`),
-    lastEventId: `citadel_${vertexId}_${Date.now()}`,
+    lastEventId: createAyutthayaEventId(`citadel_${vertexId}`),
     lastEventSummaryTh: summary,
   });
 }

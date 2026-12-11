@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Coins,
@@ -13,11 +13,13 @@ import {
   RotateCw,
   ShoppingBag,
   Sparkles,
+  Tablet,
 } from 'lucide-react';
 import {
   FirestorePlayer,
   FirestoreRoom,
   SabActionPayload,
+  syncSaboteurDraftSelection,
 } from '../../firebase/tableService';
 import {
   SABOTEUR_ROLES,
@@ -166,16 +168,73 @@ export const SaboteurMobileController: React.FC<
 
   const inspectedEntries = Object.entries(myPlayer?.sabInspectedRoles || {});
 
-  const clearSelection = () => {
+  const clearSelection = (options?: { skipServerSync?: boolean }) => {
     setSelectedCardId(null);
     setRotated(false);
     setDiscardMode(false);
     setDiscardSelectedIds([]);
     setRepairToolChoice(null);
+    if (!options?.skipServerSync && myPlayer && isMyTurn) {
+      void syncSaboteurDraftSelection(room.id, myPlayer.id, null).catch(
+        () => undefined
+      );
+    }
+  };
+
+  // Clear local hand selection whenever turn or round changes
+  useEffect(() => {
+    setSelectedCardId(null);
+    setRotated(false);
+    setDiscardMode(false);
+    setDiscardSelectedIds([]);
+    setRepairToolChoice(null);
+  }, [room.sabCurrentPlayerId, room.sabRoundNumber, room.sabTurnIndex]);
+
+  // Reflect 180° rotation toggled from the iPad screen back onto the Mobile preview
+  useEffect(() => {
+    const draft = room.sabDraftSelection;
+    if (!myPlayer || !isMyTurn || !draft) return;
+    if (
+      draft.playerId === myPlayer.id &&
+      draft.roundNumber === (room.sabRoundNumber || 1) &&
+      draft.turnIndex === (room.sabTurnIndex ?? 0) &&
+      selectedCardId === draft.cardId
+    ) {
+      setRotated(Boolean(draft.rotated));
+    }
+  }, [
+    room.sabDraftSelection,
+    room.sabRoundNumber,
+    room.sabTurnIndex,
+    myPlayer,
+    isMyTurn,
+    selectedCardId,
+  ]);
+
+  const handleToggleRotate = () => {
+    const nextRotated = !rotated;
+    setRotated(nextRotated);
+    if (
+      myPlayer &&
+      isMyTurn &&
+      !discardMode &&
+      selectedCardId &&
+      isSelectedPath
+    ) {
+      const existingPreview =
+        room.sabDraftSelection?.cardId === selectedCardId
+          ? room.sabDraftSelection.previewCoord ?? null
+          : null;
+      void syncSaboteurDraftSelection(room.id, myPlayer.id, {
+        cardId: selectedCardId,
+        rotated: nextRotated,
+        previewCoord: existingPreview,
+      }).catch(() => undefined);
+    }
   };
 
   const handleCardTap = (cardId: string) => {
-    if (!isMyTurn || isBusy) return;
+    if (!isMyTurn || isBusy || !myPlayer) return;
 
     if (discardMode) {
       setDiscardSelectedIds((prev) => {
@@ -189,30 +248,42 @@ export const SaboteurMobileController: React.FC<
     if (selectedCardId === cardId) {
       setSelectedCardId(null);
       setRotated(false);
+      void syncSaboteurDraftSelection(room.id, myPlayer.id, null).catch(
+        () => undefined
+      );
     } else {
       setSelectedCardId(cardId);
       setRotated(false);
+      const def = getSabCardDef(cardId);
+      const isBoardTargetable =
+        def?.kind === 'path' ||
+        (def?.kind === 'action' && def.actionType === 'rockfall');
+      void syncSaboteurDraftSelection(
+        room.id,
+        myPlayer.id,
+        isBoardTargetable ? { cardId, rotated: false, previewCoord: null } : null
+      ).catch(() => undefined);
     }
   };
 
   const handlePlaceTile = async (x: number, y: number) => {
     if (!selectedCardId || !isMyTurn || isBusy) return;
     await onPlayPath(selectedCardId, x, y, rotated);
-    clearSelection();
+    clearSelection({ skipServerSync: true });
     setIsFullMapOpen(false);
   };
 
   const handleRockfallCoord = async (x: number, y: number) => {
     if (!selectedCardId || !isMyTurn || isBusy) return;
     await onPlayAction(selectedCardId, { targetCoord: { x, y } });
-    clearSelection();
+    clearSelection({ skipServerSync: true });
     setIsFullMapOpen(false);
   };
 
   const handleMapGoalSlot = async (slotIndex: number) => {
     if (!selectedCardId || !isMyTurn || isBusy) return;
     const res = await onPlayAction(selectedCardId, { goalSlotIndex: slotIndex });
-    clearSelection();
+    clearSelection({ skipServerSync: true });
     setIsFullMapOpen(false);
     if (res) setPrivateReveal(res);
   };
@@ -226,20 +297,20 @@ export const SaboteurMobileController: React.FC<
       targetPlayerId,
       ...(toolToFix ? { toolToFix } : {}),
     });
-    clearSelection();
+    clearSelection({ skipServerSync: true });
     if (res) setPrivateReveal(res);
   };
 
   const handleSelfTheft = async () => {
     if (!selectedCardId || !isMyTurn || isBusy) return;
     await onPlayAction(selectedCardId, {});
-    clearSelection();
+    clearSelection({ skipServerSync: true });
   };
 
   const handleConfirmDiscard = async () => {
     if (!isMyTurn || isBusy || discardSelectedIds.length === 0) return;
     await onDiscardCards(discardSelectedIds, repairToolChoice ?? undefined);
-    clearSelection();
+    clearSelection({ skipServerSync: true });
   };
 
   const renderToolIcon = (tool: SabToolType) => {
@@ -269,7 +340,7 @@ export const SaboteurMobileController: React.FC<
           <div className="flex items-center gap-2">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                isMyTurn ? 'bg-amber-400 animate-pulse' : 'bg-stone-500'
+                isMyTurn ? 'bg-amber-400' : 'bg-stone-500'
               }`}
             />
             <span className="text-sm font-black text-white truncate">
@@ -422,6 +493,27 @@ export const SaboteurMobileController: React.FC<
         </div>
       )}
 
+      {/* Synced iPad Placement Status Strip */}
+      {isMyTurn &&
+        !discardMode &&
+        room.sabIpadConnected &&
+        ((isSelectedPath && !isBlockedFromPath) ||
+          isRockfallTargeting ||
+          isMapTargeting) && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-amber-950/60 border border-amber-500/45 text-xs font-bold text-amber-100 flex items-center gap-2">
+            <Tablet className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>
+              {isMapTargeting
+                ? 'แผนที่ลับ (ส่วนตัว): แตะการ์ดเป้าหมายบนมือถือเพื่อแอบส่อง — ไม่แสดงผลบนจอ iPad'
+                : room.sabDraftSelection?.playerId === myPlayer?.id &&
+                  room.sabDraftSelection?.cardId === selectedCardId &&
+                  room.sabDraftSelection?.previewCoord
+                ? `กำลังพรีวิวที่ช่อง (${room.sabDraftSelection.previewCoord.x}, ${room.sabDraftSelection.previewCoord.y}) บน iPad — กดยืนยันบน iPad หรือแตะวางจากมือถือได้เลย`
+                : 'ซิงก์การ์ดขึ้นจอ iPad แล้ว — แตะช่องเรืองแสงบน iPad เพื่อพรีวิวก่อนกดยืนยัน (หมุน 180° ได้ทั้งสองเครื่อง)'}
+            </span>
+          </div>
+        )}
+
       {/* Interactive Mine Map Section */}
       {(!cardOnlyMode ||
         (isSelectedPath && !discardMode) ||
@@ -447,7 +539,7 @@ export const SaboteurMobileController: React.FC<
               {isSelectedPath && !discardMode && (
                 <button
                   type="button"
-                  onClick={() => setRotated((r) => !r)}
+                  onClick={handleToggleRotate}
                   className="min-h-[40px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black flex items-center gap-1.5 cursor-pointer shadow"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
@@ -541,7 +633,7 @@ export const SaboteurMobileController: React.FC<
         brokenTools={brokenTools}
         discardSelectedIds={discardSelectedIds}
         repairToolChoice={repairToolChoice}
-        onClearSelection={clearSelection}
+        onClearSelection={() => clearSelection()}
         onSelfTheft={handleSelfTheft}
         onMapGoalSlot={handleMapGoalSlot}
         onPlayerTargetAction={handlePlayerTargetAction}
@@ -563,7 +655,7 @@ export const SaboteurMobileController: React.FC<
         is3DMode={is3DMineMode}
         onInspectingChange={setIsHandCardInspecting}
         onCardTap={handleCardTap}
-        onToggleRotate={() => setRotated((r) => !r)}
+        onToggleRotate={handleToggleRotate}
         onToggleDiscardMode={() => {
           if (discardMode) {
             clearSelection();
@@ -572,6 +664,11 @@ export const SaboteurMobileController: React.FC<
             setDiscardMode(true);
             setDiscardSelectedIds([]);
             setRepairToolChoice(null);
+            if (myPlayer && isMyTurn) {
+              void syncSaboteurDraftSelection(room.id, myPlayer.id, null).catch(
+                () => undefined
+              );
+            }
           }
         }}
       />
@@ -599,7 +696,7 @@ export const SaboteurMobileController: React.FC<
         selectedCardId={selectedCardId}
         selectedDef={selectedDef}
         rotated={rotated}
-        onToggleRotate={() => setRotated((r) => !r)}
+        onToggleRotate={handleToggleRotate}
         validPathCoords={validPathCoords}
         isRockfallTargeting={isRockfallTargeting}
         isMapTargeting={isMapTargeting}

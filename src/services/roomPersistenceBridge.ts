@@ -10,6 +10,12 @@
  */
 import { enterpriseFetch } from './enterpriseAuthSession';
 import { enterpriseWsClient, EnterpriseWsEvent } from './enterpriseWsClient';
+import { createRequestCoalescer } from '../utils/sharedWifiThrottle';
+import {
+  acquireRoomAdaptivePoller,
+  attachJitteredWakeListener,
+  attachLobbyAdaptivePoller,
+} from './roomAdaptivePoller';
 
 export type Unsubscribe = () => void;
 
@@ -144,8 +150,16 @@ function isRoomFullPayload(value: unknown): value is RoomFullPayload {
   );
 }
 
+const roomFetchCoalescer = createRequestCoalescer<RoomFullPayload | null>(2_500);
+const lobbyFetchCoalescer = createRequestCoalescer<{
+  items: Array<Record<string, unknown>>;
+}>(2_500);
+
+
 function applyAuthoritativeRoomDoc(doc: unknown): void {
   if (isRoomFullPayload(doc)) {
+    roomFetchCoalescer.invalidate(doc.id);
+    lobbyFetchCoalescer.invalidate();
     enterpriseWsClient.publishLocalRoomSnapshot(doc);
   }
 }
@@ -155,6 +169,8 @@ function applyBatchCommitResult(res: RoomBatchCommitResponse | undefined): void 
   if (Array.isArray(res.deletedRoomIds)) {
     for (const deletedId of res.deletedRoomIds) {
       if (typeof deletedId === 'string' && deletedId.trim()) {
+        roomFetchCoalescer.invalidate(deletedId);
+        lobbyFetchCoalescer.invalidate();
         enterpriseWsClient.publishLocalRoomDeleted(deletedId);
       }
     }
@@ -362,23 +378,32 @@ export function query(baseRef: any, ...constraints: any[]): any {
   } satisfies BridgeQueryRef;
 }
 
-async function fetchRoomFullSafe(roomId: string): Promise<RoomFullPayload | null> {
-  try {
-    return await enterpriseFetch<RoomFullPayload>(
-      `/api/enterprise/rooms/${encodeURIComponent(roomId)}`
-    );
-  } catch (err) {
-    const e = err as { status?: number };
-    if (e.status === 404) return null;
-    throw err;
-  }
+async function fetchRoomFullSafe(
+  roomId: string,
+  options?: { force?: boolean }
+): Promise<RoomFullPayload | null> {
+  return roomFetchCoalescer.run(
+    roomId,
+    async () => {
+      try {
+        return await enterpriseFetch<RoomFullPayload>(
+          `/api/enterprise/rooms/${encodeURIComponent(roomId)}`
+        );
+      } catch (err) {
+        const e = err as { status?: number };
+        if (e.status === 404) return null;
+        throw err;
+      }
+    },
+    options
+  );
 }
 
 export async function getDoc(ref: any): Promise<BridgeDocSnapshot> {
   if (!isBridgeDoc(ref)) {
     return makeDocSnap('unknown', null);
   }
-  const full = await fetchRoomFullSafe(ref.roomId);
+  const full = await fetchRoomFullSafe(ref.roomId, { force: true });
   if (!full) return makeDocSnap(ref.id, null, ref);
   if (ref.target === 'room') {
     return makeDocSnap(ref.roomId, full.room, ref);
@@ -527,6 +552,8 @@ export async function deleteDoc(ref: any): Promise<void> {
     await enterpriseFetch(`/api/enterprise/rooms/${encodeURIComponent(ref.roomId)}`, {
       method: 'DELETE',
     });
+    roomFetchCoalescer.invalidate(ref.roomId);
+    lobbyFetchCoalescer.invalidate();
     enterpriseWsClient.publishLocalRoomDeleted(ref.roomId);
     return;
   }
@@ -630,7 +657,7 @@ export async function runTransaction<T>(
         if (!isBridgeDoc(ref)) {
           return makeDocSnap('unknown', null);
         }
-        const full = await fetchRoomFullSafe(ref.roomId);
+        const full = await fetchRoomFullSafe(ref.roomId, { force: true });
         if (!full) return makeDocSnap(ref.id, null, ref);
         readVersions.set(ref.roomId, full.version);
         if (ref.target === 'room') {
@@ -712,15 +739,25 @@ export async function runTransaction<T>(
       }
     }
 
-    const batchRes = await enterpriseFetch<RoomBatchCommitResponse>(
-      '/api/enterprise/rooms/batch',
-      {
-        method: 'POST',
-        body: JSON.stringify({ ops: pendingOps }),
+    try {
+      const expectedVersions = Object.fromEntries(readVersions.entries());
+      const batchRes = await enterpriseFetch<RoomBatchCommitResponse>(
+        '/api/enterprise/rooms/batch',
+        {
+          method: 'POST',
+          body: JSON.stringify({ ops: pendingOps, expectedVersions }),
+        }
+      );
+      applyBatchCommitResult(batchRes);
+      return result;
+    } catch (err) {
+      const e = err as { status?: number };
+      if (e.status === 409 && attempt < MAX_RETRIES - 1) {
+        await new Promise((r) => setTimeout(r, 40 * (attempt + 1)));
+        continue;
       }
-    );
-    applyBatchCommitResult(batchRes);
-    return result;
+      throw err;
+    }
   }
 
   throw new Error('Room transaction failed after maximum optimistic retries');
@@ -751,8 +788,8 @@ export function onSnapshot(
       }
     });
 
-    const refresh = () => {
-      void fetchRoomFullSafe(roomId)
+    const refresh = (force = false) => {
+      void fetchRoomFullSafe(roomId, { force })
         .then((full) => {
           if (!active) return;
           enterpriseWsClient.publishLocalRoomSnapshot(full, roomId);
@@ -762,21 +799,24 @@ export function onSnapshot(
 
     refresh();
 
-    const onReconnect = () => {
-      if (active && document.visibilityState === 'visible') refresh();
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', onReconnect);
-      document.addEventListener('visibilitychange', onReconnect);
-    }
+    const releasePoller = acquireRoomAdaptivePoller(
+      roomId,
+      (id) => fetchRoomFullSafe(id, { force: true }),
+      onError
+    );
+
+    const detachWake = attachJitteredWakeListener(
+      () => {
+        if (active) refresh(true);
+      },
+      { minHiddenMs: 2_000, cooldownMs: 5_000 }
+    );
 
     return () => {
       active = false;
       unsub();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', onReconnect);
-        document.removeEventListener('visibilitychange', onReconnect);
-      }
+      releasePoller();
+      detachWake();
     };
   }
 
@@ -809,8 +849,8 @@ export function onSnapshot(
       }
     });
 
-    const refresh = () => {
-      void fetchRoomFullSafe(roomId)
+    const refresh = (force = false) => {
+      void fetchRoomFullSafe(roomId, { force })
         .then((full) => {
           if (active) {
             enterpriseWsClient.publishLocalRoomSnapshot(full, roomId);
@@ -821,21 +861,24 @@ export function onSnapshot(
 
     refresh();
 
-    const onReconnect = () => {
-      if (active && document.visibilityState === 'visible') refresh();
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', onReconnect);
-      document.addEventListener('visibilitychange', onReconnect);
-    }
+    const releasePoller = acquireRoomAdaptivePoller(
+      roomId,
+      (id) => fetchRoomFullSafe(id, { force: true }),
+      onError
+    );
+
+    const detachWake = attachJitteredWakeListener(
+      () => {
+        if (active) refresh(true);
+      },
+      { minHiddenMs: 2_000, cooldownMs: 5_000 }
+    );
 
     return () => {
       active = false;
       unsub();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', onReconnect);
-        document.removeEventListener('visibilitychange', onReconnect);
-      }
+      releasePoller();
+      detachWake();
     };
   }
 
@@ -863,12 +906,17 @@ export function onSnapshot(
       emitNext(makeQuerySnap(rows));
     };
 
-    const refreshLobby = () => {
-      void enterpriseFetch<{ items: Array<Record<string, unknown>> }>(
-        `/api/enterprise/lobby/rooms?pageSize=${limitConstraint}${
-          gameFilter ? `&gameId=${encodeURIComponent(String(gameFilter))}` : ''
-        }`
-      )
+    const lobbyUrl = `/api/enterprise/lobby/rooms?pageSize=${limitConstraint}${
+      gameFilter ? `&gameId=${encodeURIComponent(String(gameFilter))}` : ''
+    }`;
+
+    const refreshLobby = (force = false) => {
+      void lobbyFetchCoalescer
+        .run(
+          lobbyUrl,
+          () => enterpriseFetch<{ items: Array<Record<string, unknown>> }>(lobbyUrl),
+          { force }
+        )
         .then((res) => {
           if (!active) return;
           lobbyMap.clear();
@@ -909,21 +957,22 @@ export function onSnapshot(
       }
     });
 
-    const onReconnect = () => {
-      if (active && document.visibilityState === 'visible') refreshLobby();
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', onReconnect);
-      document.addEventListener('visibilitychange', onReconnect);
-    }
+    const releaseLobbyPoller = attachLobbyAdaptivePoller(lobbyChannel, () =>
+      refreshLobby(true)
+    );
+
+    const detachWake = attachJitteredWakeListener(
+      () => {
+        if (active) refreshLobby(true);
+      },
+      { minHiddenMs: 3_000, cooldownMs: 8_000 }
+    );
 
     return () => {
       active = false;
       unsub();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('online', onReconnect);
-        document.removeEventListener('visibilitychange', onReconnect);
-      }
+      releaseLobbyPoller();
+      detachWake();
     };
   }
 

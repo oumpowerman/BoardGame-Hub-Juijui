@@ -34,6 +34,11 @@ export class EnterpriseWsClient {
   private lastEventByChannel = new Map<string, EnterpriseWsEvent>();
   private roomVersionGuard = new RoomVersionGuard();
   private supabaseChannels = new Map<string, RealtimeChannel>();
+  private supabaseChannelStates = new Map<
+    string,
+    'connecting' | 'connected' | 'degraded'
+  >();
+  private healthListeners = new Set<(channel?: string) => void>();
   private supabaseClient: SupabaseClient | null = null;
 
   private transportMode: 'unknown' | 'resolving' | 'supabase-realtime' | 'local-ws' | 'disabled' =
@@ -43,6 +48,16 @@ export class EnterpriseWsClient {
   private isConnecting = false;
   private everConnected = false;
   private consecutiveFailures = 0;
+
+  private notifyHealthListeners(channel?: string): void {
+    this.healthListeners.forEach((cb) => {
+      try {
+        cb(channel);
+      } catch {
+        // Isolate health listener exceptions
+      }
+    });
+  }
 
   private getWsUrl(): string {
     if (typeof window === 'undefined') return '';
@@ -120,6 +135,7 @@ export class EnterpriseWsClient {
           for (const channel of this.listeners.keys()) {
             this.attachSupabaseChannel(channel);
           }
+          this.notifyHealthListeners();
           return;
         }
       }
@@ -129,15 +145,15 @@ export class EnterpriseWsClient {
         if (this.listeners.size > 0) {
           this.ensureLocalWsConnected();
         }
+        this.notifyHealthListeners();
         return;
       }
 
       this.transportMode = 'disabled';
+      this.notifyHealthListeners();
     } catch {
-      this.transportMode = 'local-ws';
-      if (this.listeners.size > 0) {
-        this.ensureLocalWsConnected();
-      }
+      this.transportMode = 'disabled';
+      this.notifyHealthListeners();
     }
   }
 
@@ -145,6 +161,7 @@ export class EnterpriseWsClient {
     if (!this.supabaseClient) return;
     if (this.supabaseChannels.has(channel)) return;
 
+    this.supabaseChannelStates.set(channel, 'connecting');
     const topic = `tn:${channel}`;
     const rtChannel = this.supabaseClient
       .channel(topic, {
@@ -158,13 +175,26 @@ export class EnterpriseWsClient {
           this.dispatchChannelEvent(channel, payload);
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          this.supabaseChannelStates.set(channel, 'connected');
+          this.notifyHealthListeners(channel);
+        } else if (
+          status === 'CHANNEL_ERROR' ||
+          status === 'TIMED_OUT' ||
+          status === 'CLOSED'
+        ) {
+          this.supabaseChannelStates.set(channel, 'degraded');
+          this.notifyHealthListeners(channel);
+        }
+      });
 
     this.supabaseChannels.set(channel, rtChannel);
   }
 
   private detachSupabaseChannel(channel: string): void {
     const existing = this.supabaseChannels.get(channel);
+    this.supabaseChannelStates.delete(channel);
     if (!existing || !this.supabaseClient) return;
     this.supabaseChannels.delete(channel);
     void this.supabaseClient.removeChannel(existing).catch(() => undefined);
@@ -201,6 +231,7 @@ export class EnterpriseWsClient {
         for (const channel of this.listeners.keys()) {
           this.sendRaw({ type: 'enterprise:subscribe', channel });
         }
+        this.notifyHealthListeners();
       };
 
       socket.onmessage = (msg) => {
@@ -220,17 +251,21 @@ export class EnterpriseWsClient {
           this.consecutiveFailures += 1;
           if (this.consecutiveFailures >= 3) {
             this.transportMode = 'disabled';
+            this.notifyHealthListeners();
             return;
           }
         }
+        this.notifyHealthListeners();
         this.scheduleReconnect();
       };
 
       socket.onerror = () => {
         this.isConnecting = false;
+        this.notifyHealthListeners();
       };
     } catch {
       this.isConnecting = false;
+      this.notifyHealthListeners();
       this.scheduleReconnect();
     }
   }
@@ -259,6 +294,34 @@ export class EnterpriseWsClient {
 
   getActiveTransportMode(): string {
     return this.transportMode;
+  }
+
+  /**
+   * Returns true only when the active realtime transport (Supabase Realtime channel or Local WS)
+   * is currently healthy and connected for the given channel.
+   */
+  isChannelRealtimeHealthy(channel?: string): boolean {
+    if (this.transportMode === 'local-ws') {
+      return Boolean(this.ws && this.ws.readyState === WebSocket.OPEN);
+    }
+    if (this.transportMode === 'supabase-realtime') {
+      if (channel) {
+        return this.supabaseChannelStates.get(channel) === 'connected';
+      }
+      if (this.supabaseChannelStates.size === 0) return true;
+      for (const state of this.supabaseChannelStates.values()) {
+        if (state !== 'connected') return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  onTransportHealthChange(listener: (channel?: string) => void): () => void {
+    this.healthListeners.add(listener);
+    return () => {
+      this.healthListeners.delete(listener);
+    };
   }
 
   /**

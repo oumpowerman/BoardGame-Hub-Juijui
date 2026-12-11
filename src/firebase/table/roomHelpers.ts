@@ -93,6 +93,7 @@ export function buildInitialGameScopedRoomFields(
       return {
         hcIpadConnected: false,
         hcRoundNumber: 0,
+        hcUsedTileIds: [],
         hcGuesses: {},
         hcScores: { [hostUid]: 0 },
         hcRoundScores: {},
@@ -150,7 +151,7 @@ export function buildInitialGameScopedRoomFields(
         ipadConnected: false,
         speakerMode: 'ipad',
         gameState: buildDefaultLobbyAyutthayaState(
-          1,
+          0,
           Math.floor(Math.random() * 9000000) + 1000000
         ) as unknown as Record<string, unknown>,
       };

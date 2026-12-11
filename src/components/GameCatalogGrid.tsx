@@ -293,63 +293,130 @@ export const GameCatalogGrid: React.FC<GameCatalogGridProps> = ({
       )}
 
       {/* Universal 4-Digit Room Code Quick Join Bar (Host-Entitlement Join for Any Game) */}
-      {onJoinRoomByCode && (
-        <div className="p-3 sm:p-4 rounded-2xl bg-white border border-[#E4D9C8] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300/80 text-amber-900 flex items-center justify-center shrink-0">
-              <KeyRound className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-extrabold text-[#1C1917] truncate">
-                มีรหัสห้อง 4 หลักจากเพื่อน? เข้าแจมได้ทุกเกมทันที
-              </div>
-              <div className="text-[11px] text-[#786A58] truncate">
-                ใช้สิทธิ์ตามโฮสต์ผู้สร้างห้อง (Pro / Ultra / Enterprise) เข้าโต๊ะได้โดยไม่ต้องปลดล็อกเอง
+      {onJoinRoomByCode && (() => {
+        const cleanedLength = quickRoomCodeInput.trim().length;
+        const isCodeReady = cleanedLength === 4;
+        const isActionDisabled = !isCodeReady || isJoiningByCode;
+
+        return (
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#E4D9C8] shadow-[0_8px_24px_-16px_rgba(28,25,23,0.14)] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FBF6EC] to-[#F1E4CD] border border-[#D4B074]/60 text-[#8A6533] flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold text-[#1C1917] truncate">
+                  มีรหัสห้อง 4 หลักจากเพื่อน? เข้าแจมได้ทุกเกมทันที
+                </div>
+                <div className="text-[11px] text-[#786A58] truncate">
+                  ใช้สิทธิ์ตามโฮสต์ผู้สร้างห้อง (Pro / Ultra / Enterprise) เข้าโต๊ะได้โดยไม่ต้องปลดล็อกเอง
+                </div>
               </div>
             </div>
-          </div>
 
-          <form
-            onSubmit={(e) => void handleQuickJoinSubmit(e)}
-            className="flex flex-wrap items-center gap-2 shrink-0"
-          >
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={quickRoomCodeInput}
-              onChange={(e) =>
-                setQuickRoomCodeInput(
-                  e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
-                )
-              }
-              placeholder="รหัส 4 หลัก"
-              aria-label="กรอกรหัสห้อง 4 หลัก"
-              className="w-28 sm:w-32 min-h-[42px] px-3 py-2 rounded-xl bg-[#FAF7F2] border border-[#D8CBB8] text-center font-mono font-black text-sm tracking-widest text-[#1C1917] placeholder:text-[#A29380] placeholder:font-sans placeholder:tracking-normal placeholder:font-semibold focus:outline-none focus:border-[#B08952]"
-            />
-            <button
-              type="submit"
-              disabled={quickRoomCodeInput.trim().length !== 4 || isJoiningByCode}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1C1917] hover:bg-[#352E29] disabled:opacity-40 text-[#FAF7F2] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            <form
+              onSubmit={(e) => void handleQuickJoinSubmit(e)}
+              className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0"
             >
-              <LogIn className="w-3.5 h-3.5 shrink-0" />
-              <span>{isJoiningByCode ? 'กำลังค้นหา...' : 'เข้าโต๊ะ'}</span>
-            </button>
-            {onJoinRoomAsIpadBoard && (
-              <button
-                type="button"
-                disabled={quickRoomCodeInput.trim().length !== 4 || isJoiningByCode}
-                onClick={() => void handleQuickJoinAsIpadBoard()}
-                title="เข้าโหมดจอกลาง iPad โดยไม่นับเป็นที่นั่งผู้เล่น (เข้าได้แม้โต๊ะเต็มแล้ว)"
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 disabled:opacity-40 text-amber-950 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Tablet className="w-3.5 h-3.5 shrink-0" />
-                <span>จอกลาง iPad</span>
-              </button>
-            )}
-          </form>
-        </div>
-      )}
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                value={quickRoomCodeInput}
+                onChange={(e) =>
+                  setQuickRoomCodeInput(e.target.value.replace(/[^0-9]/g, ''))
+                }
+                placeholder="รหัส 4 หลัก"
+                aria-label="กรอกรหัสห้อง 4 หลัก"
+                className={`w-full sm:w-32 min-h-[44px] px-3.5 py-2 rounded-xl border text-center font-mono font-black text-sm tracking-[0.2em] text-[#1C1917] placeholder:text-[#A29380] placeholder:font-sans placeholder:tracking-normal placeholder:font-semibold focus:outline-none transition-[border-color,background-color,box-shadow] duration-150 ${
+                  isCodeReady
+                    ? 'bg-[#FBF8F1] border-[#B08952] ring-2 ring-[#D4B074]/25'
+                    : 'bg-[#FAF7F2] border-[#D8CBB8] focus:border-[#B08952] focus:bg-[#FBF8F1]'
+                }`}
+              />
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <motion.button
+                  type="submit"
+                  disabled={isActionDisabled}
+                  whileHover={
+                    isActionDisabled || prefersReducedMotion
+                      ? undefined
+                      : { y: -1 }
+                  }
+                  whileTap={
+                    isActionDisabled || prefersReducedMotion
+                      ? undefined
+                      : { scale: 0.97 }
+                  }
+                  transition={{ duration: 0.16, ease: SMOOTH_OUT_EASE }}
+                  className={`relative overflow-hidden flex-[1.35] sm:flex-initial min-h-[44px] px-5 py-2.5 rounded-xl border text-xs sm:text-[13px] font-extrabold tracking-wide inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B08952] focus-visible:ring-offset-2 transition-[background-color,border-color,box-shadow,opacity] duration-150 ${
+                    isCodeReady && !isJoiningByCode
+                      ? 'bg-gradient-to-b from-[#29231F] to-[#171412] hover:from-[#342C26] hover:to-[#1C1917] border-[#D4B074]/85 hover:border-[#E5C68C] text-[#FAF7F2] shadow-[0_10px_22px_-12px_rgba(28,25,23,0.75),0_0_0_1px_rgba(212,176,116,0.22)] cursor-pointer'
+                      : 'bg-[#292524]/75 border-[#D8CBB8] text-[#FAF7F2]/80 opacity-55 cursor-not-allowed'
+                  }`}
+                >
+                  {isCodeReady && !isJoiningByCode && !prefersReducedMotion && (
+                    <motion.span
+                      key="ready-gold-sweep"
+                      aria-hidden="true"
+                      initial={{ x: '-120%', opacity: 0 }}
+                      animate={{ x: '160%', opacity: [0, 0.55, 0] }}
+                      transition={{ duration: 0.65, ease: SMOOTH_OUT_EASE }}
+                      className="pointer-events-none absolute inset-y-0 left-0 w-1/2 -skew-x-20 bg-gradient-to-r from-transparent via-[#F3D79B]/40 to-transparent"
+                    />
+                  )}
+                  <LogIn
+                    className={`w-3.5 h-3.5 shrink-0 transition-colors duration-150 ${
+                      isCodeReady && !isJoiningByCode
+                        ? 'text-[#E6C386]'
+                        : 'text-[#FAF7F2]/75'
+                    }`}
+                  />
+                  <span className="relative z-10">
+                    {isJoiningByCode ? 'กำลังค้นหา...' : 'เข้าโต๊ะ'}
+                  </span>
+                </motion.button>
+
+                {onJoinRoomAsIpadBoard && (
+                  <motion.button
+                    type="button"
+                    disabled={isActionDisabled}
+                    onClick={() => void handleQuickJoinAsIpadBoard()}
+                    whileHover={
+                      isActionDisabled || prefersReducedMotion
+                        ? undefined
+                        : { y: -1 }
+                    }
+                    whileTap={
+                      isActionDisabled || prefersReducedMotion
+                        ? undefined
+                        : { scale: 0.97 }
+                    }
+                    transition={{ duration: 0.16, ease: SMOOTH_OUT_EASE }}
+                    title="เข้าโหมดจอกลาง iPad โดยไม่นับเป็นที่นั่งผู้เล่น (เข้าได้แม้โต๊ะเต็มแล้ว)"
+                    className={`flex-1 sm:flex-initial min-h-[44px] px-4 py-2.5 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B08952] focus-visible:ring-offset-2 transition-[background-color,border-color,box-shadow,opacity] duration-150 ${
+                      isCodeReady && !isJoiningByCode
+                        ? 'bg-gradient-to-b from-[#FFFDF9] to-[#F7EFE0] hover:from-[#FAF2E3] hover:to-[#EFE1C6] border-[#C8A46B] hover:border-[#B08952] text-[#1C1917] shadow-[0_6px_16px_-10px_rgba(176,137,82,0.45)] cursor-pointer'
+                        : 'bg-[#FAF7F2] border-[#E4D9C8] text-[#786A58] opacity-65 cursor-not-allowed'
+                    }`}
+                  >
+                    <Tablet
+                      className={`w-3.5 h-3.5 shrink-0 transition-colors duration-150 ${
+                        isCodeReady && !isJoiningByCode
+                          ? 'text-[#9A7440]'
+                          : 'text-[#A29380]'
+                      }`}
+                    />
+                    <span>จอกลาง iPad</span>
+                  </motion.button>
+                )}
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* Clean Editorial Category Underline Bar (Zero Outer Tray / Zero Boxes) */}
       <div className="flex items-end justify-between gap-4 border-b border-[#E8DFD1]">

@@ -34,6 +34,8 @@ export interface UserProfile {
     | 'super_admin';
   customSeatLimit?: number;
   isBanned?: boolean;
+  banReason?: string;
+  lastSeenAt?: string;
   friendCode: string;
   friends: string[];
   createdAt: string;

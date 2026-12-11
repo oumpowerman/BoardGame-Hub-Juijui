@@ -11,6 +11,7 @@ import {
   HUES_CUES_TILE_MAP,
   COL_LETTERS,
   calculateTileDistance,
+  buildHuesCuesPlayerMarkerMap,
 } from '../../data/huesCuesColors';
 import { FirestorePlayer, HuesCuesGuessEntry } from '../../firebase/table/types';
 import { HuesCuesTileCell } from './HuesCuesTileCell';
@@ -83,6 +84,11 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
     guesserPlayers.some((p) => p.id === activeIpadPlayerId)
       ? activeIpadPlayerId
       : guesserPlayers[0]?.id || myUid;
+
+  const playerMarkerMap = useMemo(
+    () => buildHuesCuesPlayerMarkerMap(players),
+    [players]
+  );
 
   const tilesWithGuesses = useMemo(() => {
     const map: Record<string, HuesCuesGuessEntry[]> = {};
@@ -231,7 +237,10 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
               const pTile = pGuess
                 ? HUES_CUES_TILE_MAP[pGuess.tileId]
                 : undefined;
+              const marker = playerMarkerMap[p.id];
               const isSelectedForTap = effectiveIpadPlayerId === p.id;
+              const badgeLabel =
+                marker?.badgeLabel || p.name.slice(0, 1).toUpperCase();
 
               return (
                 <div
@@ -244,7 +253,7 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
                   }}
                   onDragEnd={() => setDraggedPlayerId(null)}
                   onClick={() => setActiveIpadPlayerId(p.id)}
-                  className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-xs font-bold transition-all cursor-grab active:cursor-grabbing select-none ${
+                  className={`inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border text-xs font-bold transition-all duration-150 cursor-grab active:cursor-grabbing select-none ${
                     isSelectedForTap
                       ? isFullscreen
                         ? 'bg-amber-400 text-amber-950 border-amber-300 shadow-sm scale-[1.02]'
@@ -255,25 +264,35 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
                   }`}
                 >
                   <span
-                    className="w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-black border border-white shadow-2xs"
+                    className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-black border-2 shadow-xs ring-1 ring-slate-950/30 shrink-0"
                     style={{
-                      backgroundColor: pTile ? pTile.hex : '#F472B6',
-                      color: '#fff',
+                      backgroundColor: marker?.bg || '#111827',
+                      color: marker?.text || '#FFFFFF',
+                      borderColor: marker?.ring || '#FFFFFF',
                     }}
+                    title={`สีหมากประจำตัว: ${marker?.labelTh || ''}`}
                   >
-                    {p.name.slice(0, 1).toUpperCase()}
+                    {badgeLabel}
                   </span>
                   <span className="truncate max-w-[90px]">{p.name}</span>
                   <span
-                    className={`font-mono text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                    className={`inline-flex items-center gap-1 font-mono text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
                       isSelectedForTap
-                        ? 'bg-slate-900 text-white font-black'
+                        ? isFullscreen
+                          ? 'bg-amber-950/15 text-amber-950 font-black'
+                          : 'bg-white/15 text-white font-black'
                         : isFullscreen
                         ? 'bg-slate-900 text-slate-300'
                         : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {pGuess ? pGuess.tileId : 'ยังไม่วาง'}
+                    {pTile && (
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs border border-black/20 shrink-0"
+                        style={{ backgroundColor: pTile.hex }}
+                      />
+                    )}
+                    <span>{pGuess ? pGuess.tileId : 'ยังไม่วาง'}</span>
                   </span>
                 </div>
               );
@@ -350,6 +369,7 @@ export const HuesCuesIpadGrid: React.FC<HuesCuesIpadGridProps> = ({
                         tile={tile}
                         isMyGuess={isMyGuess}
                         tileGuesses={tileGuesses}
+                        playerMarkerMap={playerMarkerMap}
                         distToSecret={distToSecret}
                         canInteract={canInteract}
                         myUid={myUid}

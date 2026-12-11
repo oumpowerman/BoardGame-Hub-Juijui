@@ -25,6 +25,10 @@ export function createCommercialRoutes(
   router.get('/commercial/config', async (_req, res) => {
     try {
       const config = await getCommercialConfig();
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=5, s-maxage=10, stale-while-revalidate=30'
+      );
       res.json(config);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Config error' });

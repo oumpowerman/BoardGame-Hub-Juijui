@@ -5,6 +5,7 @@ import {
   ServerWsEvent,
   ThreadTag,
 } from '../types/boardgame';
+import { loadBrowserSupabaseConfig } from '../services/supabaseBrowserClient';
 
 interface AuthorContext {
   authorName: string;
@@ -12,15 +13,20 @@ interface AuthorContext {
   authorElo: number;
 }
 
+const MAX_CONSECUTIVE_WS_FAILURES = 3;
+
 export function useCommunityThreads(author: AuthorContext) {
   const [threads, setThreads] = useState<ForumThread[]>([]);
   const [onlineClientsCount, setOnlineClientsCount] = useState<number>(1);
-  const [wsConnected, setWsConnected] = useState<boolean>(true);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let isUnmounted = false;
+    let everConnected = false;
+    let consecutiveFailures = 0;
+    let reconnectDelayMs = 3000;
 
     const connectWebSocket = () => {
       if (isUnmounted) return;
@@ -30,7 +36,11 @@ export function useCommunityThreads(author: AuthorContext) {
       try {
         ws = new WebSocket(wsUrl);
         ws.onopen = () => {
-          if (!isUnmounted) setWsConnected(true);
+          if (isUnmounted) return;
+          everConnected = true;
+          consecutiveFailures = 0;
+          reconnectDelayMs = 3000;
+          setWsConnected(true);
         };
         ws.onmessage = (event) => {
           try {
@@ -74,17 +84,39 @@ export function useCommunityThreads(author: AuthorContext) {
           }
         };
         ws.onclose = () => {
-          if (!isUnmounted) {
-            setWsConnected(false);
-            reconnectTimer = window.setTimeout(connectWebSocket, 3000);
+          if (isUnmounted) return;
+          setWsConnected(false);
+          ws = null;
+          if (!everConnected) {
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= MAX_CONSECUTIVE_WS_FAILURES) {
+              // Stop retrying when host does not support WebSockets (e.g. Vercel Serverless)
+              return;
+            }
           }
+          const delay = reconnectDelayMs;
+          reconnectDelayMs = Math.min(30000, reconnectDelayMs * 2);
+          reconnectTimer = window.setTimeout(connectWebSocket, delay);
         };
       } catch {
         // Fallback if WebSocket unavailable
       }
     };
 
-    connectWebSocket();
+    void loadBrowserSupabaseConfig()
+      .then((cfg) => {
+        if (isUnmounted) return;
+        // Skip raw WebSocket on serverless hosts (e.g. Vercel) where wsEnabled is false
+        if (!cfg.wsEnabled) {
+          setWsConnected(false);
+          return;
+        }
+        connectWebSocket();
+      })
+      .catch(() => {
+        // Do not blindly hammer WebSocket handshakes if server status is unreachable
+      });
+
     return () => {
       isUnmounted = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);

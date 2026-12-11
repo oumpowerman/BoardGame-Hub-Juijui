@@ -290,12 +290,13 @@ export const AyutthayaScreen: React.FC<AyutthayaScreenProps> = ({
                     discardMap
                   )
                 }
-                onMoveMonsoon={(hexId) =>
+                onMoveMonsoon={(hexId, victimPlayerId) =>
                   void submitAyutthayaMonsoonMove(
                     room.id,
                     seatedPlayers,
                     currentUser.uid,
-                    hexId
+                    hexId,
+                    victimPlayerId
                   )
                 }
                 onBuildCanal={(eId) =>

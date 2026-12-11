@@ -3,6 +3,8 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
+  Layers,
   Loader2,
   Plus,
   RefreshCw,
@@ -20,14 +22,26 @@ import {
   upsertLicensePackageByAdmin,
 } from '../../firebase/commercialService';
 import { getEffectivePackageTiers } from '../../utils/packageEntitlement';
+import { downloadAdminCsvFile } from '../../utils/adminCsvExport';
 import { AnimatedCounter } from './AnimatedCounter';
+import { SuperAdminBatchLicenseModal } from './SuperAdminBatchLicenseModal';
 import { SuperAdminLicenseModal } from './SuperAdminLicenseModal';
 import { SuperAdminLicenseRow } from './SuperAdminLicenseRow';
+
+type LicenseStatusFilterId =
+  | 'all'
+  | 'active'
+  | 'expiring_soon'
+  | 'inactive'
+  | 'expired';
 
 interface SuperAdminLicensesTabProps {
   config: CommercialConfigDoc;
   notify: (type: 'success' | 'error', text: string) => void;
   onTotalCountChange?: (total: number) => void;
+  onLicensesMutated?: () => void;
+  initialStatusFilter?: LicenseStatusFilterId;
+  openBatchModalTrigger?: number;
 }
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -37,14 +51,16 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
   config,
   notify,
   onTotalCountChange,
+  onLicensesMutated,
+  initialStatusFilter = 'all',
+  openBatchModalTrigger = 0,
 }) => {
   const prefersReducedMotion = useReducedMotion();
 
   const [search, setSearch] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'active' | 'inactive' | 'expired'
-  >('all');
+  const [statusFilter, setStatusFilter] =
+    useState<LicenseStatusFilterId>(initialStatusFilter);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
   const [pageJumpInput, setPageJumpInput] = useState<string>('');
@@ -59,9 +75,26 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
+  const [batchModalOpen, setBatchModalOpen] = useState<boolean>(false);
   const [editingLicense, setEditingLicense] = useState<LicensePackageDoc | null>(
     null
   );
+  const lastBatchTriggerRef = useRef<number>(openBatchModalTrigger);
+
+  useEffect(() => {
+    setStatusFilter(initialStatusFilter);
+    setPage(1);
+  }, [initialStatusFilter]);
+
+  useEffect(() => {
+    if (
+      openBatchModalTrigger > 0 &&
+      openBatchModalTrigger !== lastBatchTriggerRef.current
+    ) {
+      lastBatchTriggerRef.current = openBatchModalTrigger;
+      setBatchModalOpen(true);
+    }
+  }, [openBatchModalTrigger]);
 
   const [paged, setPaged] = useState<PaginatedResponse<LicensePackageDoc>>({
     items: [],
@@ -212,6 +245,7 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
         expiresAt: lic.expiresAt,
       });
       notify('success', successText);
+      onLicensesMutated?.();
       await loadLicenses({ silent: true });
     } catch (err) {
       notify(
@@ -230,6 +264,7 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
       setConfirmDeleteKey(null);
       if (expandedKey === licenseKey) setExpandedKey(null);
       notify('success', `ลบรหัสคูปอง ${licenseKey} เรียบร้อยแล้ว`);
+      onLicensesMutated?.();
       await loadLicenses({ silent: true });
     } catch (err) {
       notify(
@@ -239,6 +274,42 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const handleExportCouponsCsv = () => {
+    if (paged.items.length === 0) {
+      notify('error', 'ไม่มีรายการคูปองสำหรับส่งออก');
+      return;
+    }
+    downloadAdminCsvFile(
+      'tabletopnexus-coupons',
+      [
+        'LicenseKey',
+        'PackageName',
+        'Tier',
+        'UsedSeats',
+        'MaxSeats',
+        'IsActive',
+        'ExpiresAt',
+        'CustomerNote',
+        'CreatedAt',
+      ],
+      paged.items.map((lic) => [
+        lic.licenseKey,
+        lic.packageName,
+        lic.tier,
+        lic.activeMemberUids.length,
+        lic.maxSeats,
+        lic.isActive ? 'ACTIVE' : 'INACTIVE',
+        lic.expiresAt || 'ไม่มีกำหนด',
+        lic.customerNote || '',
+        lic.createdAt,
+      ])
+    );
+    notify(
+      'success',
+      `ส่งออกรายการคูปอง ${paged.items.length} รหัสเป็นไฟล์ CSV แล้ว`
+    );
   };
 
   const handleRemoveMember = async (
@@ -321,16 +392,15 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
             <select
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(
-                  e.target.value as 'all' | 'active' | 'inactive' | 'expired'
-                );
+                setStatusFilter(e.target.value as LicenseStatusFilterId);
                 setPage(1);
               }}
               aria-label="กรองตามสถานะคูปอง"
               className="px-2.5 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-slate-50 text-slate-800 cursor-pointer"
             >
               <option value="all">ทุกสถานะ</option>
-              <option value="active">เปิดใช้งาน</option>
+              <option value="active">เปิดใช้งาน (ยังไม่หมดอายุ)</option>
+              <option value="expiring_soon">ใกล้หมดอายุ (ใน 7 วัน)</option>
               <option value="inactive">ปิดใช้งาน</option>
               <option value="expired">หมดอายุแล้ว</option>
             </select>
@@ -346,7 +416,18 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
             >
               <option value={20}>20 / หน้า</option>
               <option value={50}>50 / หน้า</option>
+              <option value={100}>100 / หน้า</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleExportCouponsCsv}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="ส่งออกรายการคูปองเป็น CSV"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
 
             <button
               type="button"
@@ -376,6 +457,16 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
               <span>ชุดมาตรฐาน</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setBatchModalOpen(true)}
+              className="px-3 py-2 rounded-lg border border-slate-900 bg-white hover:bg-slate-50 text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              title="สร้างคูปองทีละ 2–50 รหัสพร้อมกัน"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>สร้างเป็นชุด</span>
+            </button>
+
             <motion.button
               type="button"
               whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
@@ -386,7 +477,7 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
               className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>สร้างคูปอง</span>
+              <span>สร้าง 1 โค้ด</span>
             </motion.button>
           </div>
         </div>
@@ -564,13 +655,28 @@ export const SuperAdminLicensesTab: React.FC<SuperAdminLicensesTabProps> = ({
         </div>
       </motion.div>
 
-      {/* Portal Modal for Create / Edit License */}
+      {/* Portal Modal for Create / Edit Single License */}
       <SuperAdminLicenseModal
         isOpen={modalOpen}
         config={config}
         editingLicense={editingLicense}
         onClose={() => setModalOpen(false)}
-        onSaved={() => void loadLicenses({ silent: true })}
+        onSaved={() => {
+          onLicensesMutated?.();
+          void loadLicenses({ silent: true });
+        }}
+        notify={notify}
+      />
+
+      {/* Batch Coupon Generator Modal */}
+      <SuperAdminBatchLicenseModal
+        isOpen={batchModalOpen}
+        config={config}
+        onClose={() => setBatchModalOpen(false)}
+        onGenerated={() => {
+          onLicensesMutated?.();
+          void loadLicenses({ silent: true });
+        }}
         notify={notify}
       />
     </>

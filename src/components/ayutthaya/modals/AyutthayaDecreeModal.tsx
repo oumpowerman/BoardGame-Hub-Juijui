@@ -10,6 +10,7 @@ import {
 } from '../../../data/ayutthayaData';
 import {
   canAffordAction,
+  getValidBuildCanalEdges,
   PlayRoyalDecreePayload,
 } from '../../../utils/ayutthayaEngine';
 
@@ -159,12 +160,17 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
                 const meta = AYUTTHAYA_DECREE_META[card.type];
                 const boughtThisTurn =
                   card.boughtTurnNumber === gameState.turnNumber;
+                const noCanalEdge =
+                  card.type === 'shortcut_canal' &&
+                  getValidBuildCanalEdges(gameState, currentPlayerId).length ===
+                    0;
                 const canPlay =
                   isMyActionTurn &&
                   !gameState.decreePlayedThisTurn &&
                   !card.played &&
                   card.type !== 'heritage_temple' &&
-                  !boughtThisTurn;
+                  !boughtThisTurn &&
+                  !noCanalEdge;
 
                 return (
                   <div
@@ -189,6 +195,8 @@ export const AyutthayaDecreeModal: React.FC<AyutthayaDecreeModalProps> = ({
                             ? 'ใช้แล้ว'
                             : boughtThisTurn
                             ? 'เพิ่งจั่วเทิร์นนี้'
+                            : noCanalEdge
+                            ? 'ไม่มีขอบว่าง'
                             : 'พร้อมใช้งาน'}
                         </span>
                       </div>

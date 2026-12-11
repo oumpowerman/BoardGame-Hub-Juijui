@@ -8,6 +8,7 @@ import {
   resolveCard3DPropDescriptor,
 } from './propClassifier';
 import { create3DPropForEvidenceCard } from './evidencePropsLifestyle';
+import { applyCardBespoke3DDiorama } from './evidenceCardBespokeDiorama';
 
 function computeGeometricSignature(group: THREE.Group): string {
   const parts: string[] = [];
@@ -48,6 +49,25 @@ describe('Dying Message 200-Card 3D Prop Classifier & Procedural Factory', () =>
       const desc = resolveCard3DPropDescriptor(card);
       assert.equal(desc.cardId, card.id);
       assert.ok(desc.labelTh.length > 2);
+    }
+  });
+
+  it('provides bespoke 3D diorama components for all 150 non-avatar cards (100% coverage)', () => {
+    const nonAvatarCards = DYING_MESSAGE_ALL_CARDS.filter(
+      (c) => c.category !== 'avatar_vibe'
+    );
+    assert.equal(nonAvatarCards.length, 150);
+
+    for (const card of nonAvatarCards) {
+      const desc = resolveCard3DPropDescriptor(card);
+      const testGroup = new THREE.Group();
+      const applied = applyCardBespoke3DDiorama(testGroup, desc);
+      assert.equal(
+        applied,
+        true,
+        `Missing bespoke 3D diorama for card.id=${card.id} (${card.titleTh})`
+      );
+      disposeObjectTree(testGroup);
     }
   });
 

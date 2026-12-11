@@ -250,11 +250,12 @@ export const PackageSeatManagerModal: React.FC<
                   <input
                     type="text"
                     inputMode="numeric"
+                    pattern="[0-9]*"
                     maxLength={4}
                     value={friendRoomCodeInput}
                     onChange={(e) =>
                       setFriendRoomCodeInput(
-                        e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
+                        e.target.value.replace(/[^0-9]/g, '')
                       )
                     }
                     placeholder="รหัส 4 หลัก"

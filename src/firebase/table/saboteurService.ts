@@ -26,6 +26,10 @@ export {
 export {
   playSaboteurPathTile,
   discardSaboteurCards,
+  syncSaboteurDraftSelection,
+  rotateSaboteurDraftSelection,
+  setSaboteurDraftPreviewCoord,
+  confirmSaboteurDraftFromIpad,
 } from './saboteur/saboteurGameplayService';
 
 export { playSaboteurActionCard } from './saboteur/saboteurActionCardService';

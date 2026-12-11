@@ -17,19 +17,21 @@ import {
 } from '../../firebase/commercialService';
 import { SuperAdminAuditLogTab } from './SuperAdminAuditLogTab';
 import { SuperAdminFirestoreMigrationCard } from './SuperAdminFirestoreMigrationCard';
+import { SuperAdminMaintenanceCard } from './SuperAdminMaintenanceCard';
 
 interface SuperAdminSystemAndAuditTabProps {
   config: CommercialConfigDoc;
   notify: (type: 'success' | 'error', text: string) => void;
   onTotalCountChange: (total: number) => void;
   refreshTrigger: number;
+  onConfigUpdated?: (nextConfig: CommercialConfigDoc) => void;
 }
 
 const SMOOTH_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 export const SuperAdminSystemAndAuditTab: React.FC<
   SuperAdminSystemAndAuditTabProps
-> = ({ config, notify, onTotalCountChange, refreshTrigger }) => {
+> = ({ config, notify, onTotalCountChange, refreshTrigger, onConfigUpdated }) => {
   const prefersReducedMotion = useReducedMotion();
 
   const [newAdminPin, setNewAdminPin] = useState<string>('');
@@ -140,6 +142,13 @@ export const SuperAdminSystemAndAuditTab: React.FC<
       transition={{ duration: 0.2, ease: SMOOTH_EASE }}
       className="space-y-6"
     >
+      {/* Server Maintenance Mode Control */}
+      <SuperAdminMaintenanceCard
+        config={config}
+        notify={notify}
+        onConfigUpdated={onConfigUpdated}
+      />
+
       {/* Top Row: Admin Security (PIN + Super Admin Email Whitelist) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Admin PIN Configuration */}

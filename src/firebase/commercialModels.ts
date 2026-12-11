@@ -14,6 +14,9 @@ export { CENTRAL_PACKAGE_TIER_MAX_SEATS, CENTRAL_PACKAGE_TIER_NAMES };
 
 export const PRIMARY_SUPER_ADMIN_EMAIL = 'jengwaachanel@gmail.com';
 export const COMMERCIAL_CONFIG_DOC_ID = 'commercial_config';
+export const DEFAULT_MAINTENANCE_TITLE = 'กำลังปิดปรับปรุงเซิร์ฟเวอร์ชั่วคราว';
+export const DEFAULT_MAINTENANCE_MESSAGE =
+  'ทีมงานกำลังอัปเดตระบบและปรับปรุงความเสถียร เพื่อให้การเล่นลื่นไหลยิ่งขึ้น กรุณากลับมาลองใหม่อีกครั้งในอีกสักครู่ครับ';
 
 export type CommercialPackageTier =
   | 'plus'
@@ -61,6 +64,11 @@ export interface CommercialConfigDoc {
   pricingTiersJson: string;
   packageTiers?: PricingTierCard[];
   howToPlayCards?: HowToPlayMediaCard[];
+  maintenanceMode?: boolean;
+  maintenanceTitle?: string;
+  maintenanceMessage?: string;
+  maintenanceEstimatedReturn?: string;
+  maintenanceUpdatedAt?: string;
   updatedAt: string;
   hasPinConfigured?: boolean;
   pinManagedByEnv?: boolean;
@@ -157,6 +165,66 @@ export interface PaginatedResponse<T> {
   page: number;
   pageSize: number;
   totalPages: number;
+}
+
+export type AdminUserSortBy =
+  | 'last_seen_desc'
+  | 'created_desc'
+  | 'name_asc'
+  | 'tier_desc';
+
+export interface AdminOverviewSnapshot {
+  generatedAt: string;
+  users: {
+    total: number;
+    plus: number;
+    pro: number;
+    ultra: number;
+    enterprise: number;
+    admins: number;
+    banned: number;
+    paidCount: number;
+    newLast7Days: number;
+  };
+  revenue: {
+    todayAmount: number;
+    todayCount: number;
+    last30DaysAmount: number;
+    last30DaysCount: number;
+    allTimeAmount: number;
+    allTimeCount: number;
+  };
+  licenses: {
+    total: number;
+    active: number;
+    expiringSoon: number;
+    expired: number;
+    inactive: number;
+  };
+  totalAuditLogs: number;
+  expiringSoonLicenses: Array<{
+    code: string;
+    label: string;
+    tier: string;
+    maxSeats: number;
+    usedSeats: number;
+    expiresAt: string;
+    notes: string;
+  }>;
+  recentSlips: VerifiedSlipItem[];
+}
+
+export interface AdminUserDetailSnapshot {
+  user: UserProfile;
+  boundLicense: LicensePackageDoc | null;
+  recentSlips: VerifiedSlipItem[];
+  recentAuditLogs: AuditLogRecord[];
+}
+
+export interface BulkUsersUpdateResult {
+  updatedCount: number;
+  skippedCount: number;
+  failedUids: string[];
 }
 
 export interface SeatQuotaEvaluationResult {
@@ -284,6 +352,11 @@ export function buildDefaultCommercialConfig(): CommercialConfigDoc {
     pricingTiersJson: JSON.stringify(DEFAULT_PRICING_TIERS),
     packageTiers: DEFAULT_PRICING_TIERS,
     howToPlayCards: DEFAULT_HOW_TO_PLAY_CARDS.map((c) => ({ ...c })),
+    maintenanceMode: false,
+    maintenanceTitle: DEFAULT_MAINTENANCE_TITLE,
+    maintenanceMessage: DEFAULT_MAINTENANCE_MESSAGE,
+    maintenanceEstimatedReturn: '',
+    maintenanceUpdatedAt: '',
     updatedAt: new Date().toISOString(),
   };
 }
@@ -406,6 +479,23 @@ export function mapServerConfigToDoc(raw: Record<string, unknown>): CommercialCo
     })(),
     packageTiers: mapRawTiersToCards(raw.packageTiers),
     howToPlayCards: sanitizeHowToPlayCards(raw.howToPlayCards),
+    maintenanceMode: Boolean(raw.maintenanceMode),
+    maintenanceTitle:
+      typeof raw.maintenanceTitle === 'string' && raw.maintenanceTitle.trim()
+        ? raw.maintenanceTitle.trim()
+        : defaults.maintenanceTitle,
+    maintenanceMessage:
+      typeof raw.maintenanceMessage === 'string' && raw.maintenanceMessage.trim()
+        ? raw.maintenanceMessage.trim()
+        : defaults.maintenanceMessage,
+    maintenanceEstimatedReturn:
+      typeof raw.maintenanceEstimatedReturn === 'string'
+        ? raw.maintenanceEstimatedReturn.trim()
+        : '',
+    maintenanceUpdatedAt:
+      typeof raw.maintenanceUpdatedAt === 'string'
+        ? raw.maintenanceUpdatedAt
+        : '',
     updatedAt: String(raw.updatedAt || defaults.updatedAt),
     hasPinConfigured: Boolean(raw.hasPinConfigured),
     pinManagedByEnv: Boolean(raw.pinManagedByEnv),
@@ -473,6 +563,8 @@ export function mapServerUserToProfile(raw: Record<string, unknown>): UserProfil
     licenseKey: raw.licenseCode ? String(raw.licenseCode) : undefined,
     isSuperAdmin: Boolean(raw.isSuperAdmin),
     isBanned: Boolean(raw.isBanned),
+    banReason: raw.banReason ? String(raw.banReason) : undefined,
+    lastSeenAt: raw.lastSeenAt ? String(raw.lastSeenAt) : undefined,
     friendCode: String(raw.friendCode || String(raw.uid || '').slice(0, 6).toUpperCase()),
     friends: Array.isArray(raw.friends) ? (raw.friends as string[]) : [],
     createdAt: String(raw.createdAt || nowIso),

@@ -187,6 +187,16 @@ export interface DoraemonDrawHistoryItem {
   timestamp: string;
 }
 
+export interface SabDraftSelection {
+  playerId: string;
+  roundNumber: number;
+  turnIndex: number;
+  cardId: string;
+  rotated: boolean;
+  previewCoord?: { x: number; y: number } | null;
+  updatedAt: string;
+}
+
 export interface FirestoreRoom {
   id: string;
   roomCode: string;
@@ -309,6 +319,7 @@ export interface FirestoreRoom {
   hcClueGiverName?: string;
   hcSecretTileId?: string;
   hcCandidateTileIds?: string[];
+  hcUsedTileIds?: string[];
   hcClue1?: string;
   hcClue2?: string;
   hcGuesses?: Record<string, HuesCuesGuessEntry>;
@@ -425,6 +436,7 @@ export interface FirestoreRoom {
     highlightCoord?: string;
     timestamp: string;
   };
+  sabDraftSelection?: SabDraftSelection | null;
   sabGoldScores?: Record<string, number>;
   sabPendingTheftIds?: string[];
   sabRoundSummary?: {

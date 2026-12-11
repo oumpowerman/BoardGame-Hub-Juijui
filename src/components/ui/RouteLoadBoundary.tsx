@@ -1,5 +1,10 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import {
+  attemptAutoRecoverChunkError,
+  clearPwaCachesAndReload,
+  isChunkLoadError,
+} from '../../utils/appAutoUpdate';
 
 interface RouteLoadErrorBoundaryProps {
   children: React.ReactNode;
@@ -8,33 +13,56 @@ interface RouteLoadErrorBoundaryProps {
 
 interface RouteLoadErrorBoundaryState {
   hasError: boolean;
+  isChunkError: boolean;
+  isRecovering: boolean;
 }
 
 /**
  * Resilient Error Boundary guarding async lazy-loaded routes and game chunks.
- * Allows users to retry loading if their network drops while fetching a chunk.
+ * Automatically clears stale PWA caches after a new deploy and provides a
+ * cache-busting manual reload button if recovery is needed.
  */
 export class RouteLoadErrorBoundary extends React.Component<
   RouteLoadErrorBoundaryProps,
   RouteLoadErrorBoundaryState
 > {
-  state: RouteLoadErrorBoundaryState = { hasError: false };
+  state: RouteLoadErrorBoundaryState = {
+    hasError: false,
+    isChunkError: false,
+    isRecovering: false,
+  };
 
-  static getDerivedStateFromError(): RouteLoadErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): RouteLoadErrorBoundaryState {
+    return {
+      hasError: true,
+      isChunkError: isChunkLoadError(error),
+      isRecovering: false,
+    };
+  }
+
+  componentDidCatch(error: unknown) {
+    if (isChunkLoadError(error)) {
+      const triggered = attemptAutoRecoverChunkError();
+      if (triggered) {
+        this.setState({ isRecovering: true });
+      }
+    }
   }
 
   componentDidUpdate(prevProps: RouteLoadErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false });
+      this.setState({
+        hasError: false,
+        isChunkError: false,
+        isRecovering: false,
+      });
     }
   }
 
-  handleRetry = () => {
-    this.setState({ hasError: false });
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
+  handleRetry = async () => {
+    if (this.state.isRecovering) return;
+    this.setState({ isRecovering: true });
+    await clearPwaCachesAndReload();
   };
 
   render() {
@@ -49,15 +77,27 @@ export class RouteLoadErrorBoundary extends React.Component<
               โหลดหน้าจอไม่สำเร็จชั่วคราว
             </h2>
             <p className="text-xs text-stone-500 leading-relaxed">
-              สัญญาณอินเทอร์เน็ตอาจขาดหายระหว่างดาวน์โหลดชิ้นส่วนหน้าเว็บ กดลองใหม่อีกครั้งได้เลยครับ
+              {this.state.isChunkError
+                ? 'แอปอาจเพิ่งอัปเดตเวอร์ชันใหม่หรือสัญญาณอินเทอร์เน็ตสะดุด กดปุ่มด้านล่างเพื่อล้างแคชและโหลดหน้าเวอร์ชันล่าสุดได้เลยครับ'
+                : 'เกิดข้อผิดพลาดระหว่างโหลดหน้านี้ กดปุ่มด้านล่างเพื่อล้างแคชและลองใหม่อีกครั้งได้เลยครับ'}
             </p>
             <button
               type="button"
-              onClick={this.handleRetry}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+              disabled={this.state.isRecovering}
+              onClick={() => void this.handleRetry()}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>โหลดหน้านี้ใหม่</span>
+              {this.state.isRecovering ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>กำลังล้างแคชและโหลดใหม่...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>ล้างแคชและโหลดหน้านี้ใหม่</span>
+                </>
+              )}
             </button>
           </div>
         </div>

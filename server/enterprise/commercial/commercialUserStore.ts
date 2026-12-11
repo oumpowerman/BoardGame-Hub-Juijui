@@ -217,6 +217,12 @@ export async function evaluateHostRoomEntitlement(params: {
   });
 }
 
+export type AdminUserSortBy =
+  | 'last_seen_desc'
+  | 'created_desc'
+  | 'name_asc'
+  | 'tier_desc';
+
 export async function listUsersPaginated(params: {
   search?: string;
   filter?:
@@ -228,6 +234,7 @@ export async function listUsersPaginated(params: {
     | 'unseated'
     | 'vip_admin'
     | 'banned';
+  sortBy?: AdminUserSortBy;
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResult<EnterpriseUserProfile>> {
@@ -235,6 +242,7 @@ export async function listUsersPaginated(params: {
   const pageSize = Math.max(5, Math.min(100, Number(params.pageSize) || 20));
   const search = sanitizeCommercialIlikeTerm(params.search || '');
   const filter = params.filter || 'all';
+  const sortBy: AdminUserSortBy = params.sortBy || 'last_seen_desc';
   const cfg = await getCommercialConfig();
   const activeSet = new Set(cfg.activeSeatUids);
 
@@ -282,9 +290,20 @@ export async function listUsersPaginated(params: {
 
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
-    const { data, count, error } = await q
-      .order('last_seen_at', { ascending: false })
-      .range(from, to);
+    let orderedQuery = q;
+    if (sortBy === 'created_desc') {
+      orderedQuery = q.order('created_at', { ascending: false });
+    } else if (sortBy === 'name_asc') {
+      orderedQuery = q.order('account_name', { ascending: true });
+    } else if (sortBy === 'tier_desc') {
+      orderedQuery = q
+        .order('is_super_admin', { ascending: false })
+        .order('package_tier', { ascending: false })
+        .order('last_seen_at', { ascending: false });
+    } else {
+      orderedQuery = q.order('last_seen_at', { ascending: false });
+    }
+    const { data, count, error } = await orderedQuery.range(from, to);
 
     if (error) throw new Error(error.message);
     const totalCount = Number(count || 0);
@@ -331,9 +350,29 @@ export async function listUsersPaginated(params: {
         (u.licenseCode || '').toLowerCase().includes(lower)
       );
     })
-    .sort((a, b) =>
-      (b.lastSeenAt || b.createdAt).localeCompare(a.lastSeenAt || a.createdAt)
-    );
+    .sort((a, b) => {
+      if (sortBy === 'created_desc') {
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      }
+      if (sortBy === 'name_asc') {
+        return (a.accountName || '').localeCompare(b.accountName || '', 'th');
+      }
+      if (sortBy === 'tier_desc') {
+        const rank = (u: EnterpriseUserProfile) => {
+          if (u.isSuperAdmin || u.packageTier === 'super_admin') return 5;
+          const core = normalizeCorePackageTier(u.packageTier);
+          if (core === 'enterprise') return 4;
+          if (core === 'ultra') return 3;
+          if (core === 'pro') return 2;
+          return 1;
+        };
+        const diff = rank(b) - rank(a);
+        if (diff !== 0) return diff;
+      }
+      return (b.lastSeenAt || b.createdAt).localeCompare(
+        a.lastSeenAt || a.createdAt
+      );
+    });
 
   const totalCount = filtered.length;
   const start = (page - 1) * pageSize;

@@ -117,6 +117,7 @@ export async function advanceSaboteurNextRoundOrFinish(
 
   await updateDoc(doc(db, 'rooms', roomId), {
     status: 'saboteur_game_over',
+    sabDraftSelection: null,
     ...buildRoomActivityTimestamps(),
   });
 
@@ -166,6 +167,7 @@ export async function resetSaboteurToLobby(
       sabPendingTheftIds: [],
       sabRoundSummary: null,
       sabLastEvent: null,
+      sabDraftSelection: null,
       ...buildRoomActivityTimestamps(),
     });
     await batch.commit();

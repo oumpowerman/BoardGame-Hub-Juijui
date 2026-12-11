@@ -3,37 +3,31 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
   Box,
-  ChevronDown,
-  ChevronUp,
-  Coins,
-  Crosshair,
-  Flame,
   Gem,
-  Hammer,
   Layers,
-  Lock,
   LogOut,
   Maximize2,
   Minimize2,
   Settings,
-  ShoppingBag,
-  Sparkles,
   Tablet,
-  Users,
   Volume2,
   X,
   ZoomIn,
 } from 'lucide-react';
-import { FirestorePlayer, FirestoreRoom } from '../../firebase/tableService';
-import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
 import {
-  SABOTEUR_ROLES,
-  SabRoleId,
-  getSabToolLabel,
-} from '../../data/saboteurCards';
+  FirestorePlayer,
+  FirestoreRoom,
+  confirmSaboteurDraftFromIpad,
+  rotateSaboteurDraftSelection,
+  setSaboteurDraftPreviewCoord,
+} from '../../firebase/tableService';
+import { TtsStatusSnapshot } from '../../utils/thaiGameMasterTTS';
+import { SABOTEUR_ROLES, getSabCardDef } from '../../data/saboteurCards';
 import {
   SabPlacedTile,
+  coordKey,
   countVisibleCrystals,
+  getValidPlacementsForCard,
 } from '../../utils/saboteurEngine';
 import {
   computeSaboteurRolePoolBreakdown,
@@ -41,16 +35,16 @@ import {
 } from '../../utils/saboteurRoleConfig';
 import { SaboteurMineBoard } from './SaboteurMineBoard';
 import { TabletopAudioControlBar } from '../common/TabletopAudioControlBar';
-import { WaitingPlayersNotice } from '../common/WaitingPlayersNotice';
-import {
-  SaboteurCinematicCutscenes,
-  SaboteurPickaxeRhythmSoundcheckBar,
-  getSaboteurDwarfFamilyTitle,
-} from './SaboteurFamilyAndCutscenes';
+import { SaboteurCinematicCutscenes } from './SaboteurFamilyAndCutscenes';
 import { SaboteurIpad3DMineArena } from './three3d/SaboteurIpad3DMineArena';
 import { Saboteur3DInspectModal } from './three3d/Saboteur3DInspectModal';
 import { Saboteur3DShowcaseItem } from './three3d/saboteur3DModels';
 import { useIpadViewportContext } from '../common/IpadFullscreenViewport';
+import { SaboteurIpadDraftDock } from './SaboteurIpadDraftDock';
+import {
+  SaboteurIpadBottomStatusBar,
+  SaboteurIpadTopLeftRoster,
+} from './SaboteurIpadStatusOverlays';
 
 interface SaboteurIpadBoardViewProps {
   room: FirestoreRoom;
@@ -105,6 +99,8 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
     coordKey?: string;
     showcaseItem?: Saboteur3DShowcaseItem;
   }>({ isOpen: false });
+  const [isDraftBusy, setIsDraftBusy] = useState<boolean>(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
 
   const board = room.sabBoard || {};
   const roleConfig = resolveSabRoleConfig(room);
@@ -122,6 +118,161 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
     room.status === 'saboteur_round_end' ||
     room.status === 'saboteur_game_over';
 
+  const activeDraft = useMemo(() => {
+    const raw = room.sabDraftSelection;
+    if (!raw || room.status !== 'saboteur_playing') return null;
+    if (raw.playerId !== room.sabCurrentPlayerId) return null;
+    if (raw.roundNumber !== currentRound) return null;
+    if (raw.turnIndex !== (room.sabTurnIndex ?? 0)) return null;
+    const actor = players.find((p) => p.id === raw.playerId);
+    if (!actor || !(actor.sabHand || []).includes(raw.cardId)) return null;
+    const def = getSabCardDef(raw.cardId);
+    if (!def) return null;
+    if (
+      def.kind !== 'path' &&
+      !(def.kind === 'action' && def.actionType === 'rockfall')
+    ) {
+      return null;
+    }
+    return { raw, def, actor };
+  }, [
+    room.sabDraftSelection,
+    room.status,
+    room.sabCurrentPlayerId,
+    room.sabTurnIndex,
+    currentRound,
+    players,
+  ]);
+
+  const isDraftActorBlocked = Boolean(
+    activeDraft?.actor.sabJailed ||
+      (activeDraft?.actor.sabBrokenTools?.length || 0) > 0
+  );
+
+  const draftValidPlacementCoords = useMemo(() => {
+    if (!activeDraft || activeDraft.def.kind !== 'path' || isDraftActorBlocked) {
+      return [];
+    }
+    return getValidPlacementsForCard(
+      board,
+      activeDraft.raw.cardId,
+      activeDraft.raw.rotated
+    );
+  }, [activeDraft, isDraftActorBlocked, board]);
+
+  const isDraftRockfallMode = Boolean(
+    activeDraft &&
+      activeDraft.def.kind === 'action' &&
+      activeDraft.def.actionType === 'rockfall'
+  );
+
+  const activePreviewCoord = useMemo(() => {
+    const p = activeDraft?.raw.previewCoord;
+    if (!activeDraft || !p) return null;
+    if (activeDraft.def.kind === 'path') {
+      const ok = draftValidPlacementCoords.some(
+        (c) => c.x === p.x && c.y === p.y
+      );
+      return ok ? p : null;
+    }
+    if (isDraftRockfallMode) {
+      const tile = board[coordKey(p.x, p.y)];
+      return tile && !tile.isStart && !tile.isGoal ? p : null;
+    }
+    return null;
+  }, [activeDraft, draftValidPlacementCoords, isDraftRockfallMode, board]);
+
+  const handleIpadSelectEmptyCoord = async (x: number, y: number) => {
+    if (!activeDraft || activeDraft.def.kind !== 'path' || isDraftBusy) return;
+    setDraftError(null);
+    setIsDraftBusy(true);
+    try {
+      await setSaboteurDraftPreviewCoord(room.id, activeDraft.raw.playerId, {
+        x,
+        y,
+      });
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : 'ไม่สามารถพรีวิวตำแหน่งนี้ได้'
+      );
+    } finally {
+      setIsDraftBusy(false);
+    }
+  };
+
+  const handleIpadSelectRockfallCoord = async (x: number, y: number) => {
+    if (!activeDraft || !isDraftRockfallMode || isDraftBusy) return;
+    setDraftError(null);
+    setIsDraftBusy(true);
+    try {
+      await setSaboteurDraftPreviewCoord(room.id, activeDraft.raw.playerId, {
+        x,
+        y,
+      });
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : 'ไม่สามารถเลือกช่องถล่มนี้ได้'
+      );
+    } finally {
+      setIsDraftBusy(false);
+    }
+  };
+
+  const handleIpadToggleRotate = async () => {
+    if (!activeDraft || activeDraft.def.kind !== 'path' || isDraftBusy) return;
+    setDraftError(null);
+    setIsDraftBusy(true);
+    try {
+      await rotateSaboteurDraftSelection(room.id, activeDraft.raw.playerId);
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : 'ไม่สามารถหมุนการ์ดได้'
+      );
+    } finally {
+      setIsDraftBusy(false);
+    }
+  };
+
+  const handleIpadClearPreview = async () => {
+    if (!activeDraft || isDraftBusy) return;
+    setDraftError(null);
+    setIsDraftBusy(true);
+    try {
+      await setSaboteurDraftPreviewCoord(
+        room.id,
+        activeDraft.raw.playerId,
+        null
+      );
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : 'ไม่สามารถยกเลิกพรีวิวได้'
+      );
+    } finally {
+      setIsDraftBusy(false);
+    }
+  };
+
+  const handleIpadConfirmPlacement = async () => {
+    if (!activeDraft || !activePreviewCoord || isDraftBusy) return;
+    setDraftError(null);
+    setIsDraftBusy(true);
+    try {
+      await confirmSaboteurDraftFromIpad(room.id, activeDraft.raw.playerId, {
+        cardId: activeDraft.raw.cardId,
+        rotated: activeDraft.raw.rotated,
+        previewCoord: activePreviewCoord,
+        roundNumber: activeDraft.raw.roundNumber,
+        turnIndex: activeDraft.raw.turnIndex,
+      });
+    } catch (err) {
+      setDraftError(
+        err instanceof Error ? err.message : 'ไม่สามารถยืนยันวางการ์ดได้'
+      );
+    } finally {
+      setIsDraftBusy(false);
+    }
+  };
+
   // Detect if tunnels have dug close to the 3 goal cards (column x >= 6)
   const isNearGoalCards = useMemo(() => {
     return Object.values(board).some(
@@ -137,11 +288,6 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
     }
     return max;
   }, [players, goldScores]);
-
-  const selectedMiner = useMemo(
-    () => players.find((p) => p.id === selectedMinerId) || null,
-    [players, selectedMinerId]
-  );
 
   const needsAudioUnlock =
     isDesignatedSpeaker &&
@@ -174,186 +320,6 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
     } catch {
       // Ignore if not in native browser fullscreen
     }
-  };
-
-  const renderToolIcon = (tool: 'pickaxe' | 'lantern' | 'cart') => {
-    if (tool === 'pickaxe') return <Hammer className="w-3 h-3" />;
-    if (tool === 'lantern') return <Flame className="w-3 h-3" />;
-    return <Sparkles className="w-3 h-3" />;
-  };
-
-  // Compact 36x36px Circular Avatar Head for 3D Mine Mode
-  const renderCircularMinerAvatar = (p: FirestorePlayer) => {
-    const isTurn =
-      room.status === 'saboteur_playing' && room.sabCurrentPlayerId === p.id;
-    const gold = goldScores[p.id] ?? p.sabGold ?? 0;
-    const broken = p.sabBrokenTools || [];
-    const isSelected = selectedMinerId === p.id;
-
-    return (
-      <button
-        key={p.id}
-        type="button"
-        onClick={() =>
-          setSelectedMinerId((prev) => (prev === p.id ? null : p.id))
-        }
-        title={`${p.name} (ทอง ${gold})`}
-        aria-label={`${p.name} (ทอง ${gold})`}
-        className={`pointer-events-auto relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 text-[11px] font-black shadow-lg ${
-          isSelected
-            ? 'border-amber-200 bg-amber-300 text-stone-950 ring-2 ring-amber-400'
-            : isTurn
-            ? 'border-amber-300 bg-amber-400 text-stone-950 ring-2 ring-amber-400/80'
-            : broken.length > 0 || p.sabJailed
-            ? 'border-rose-400 bg-rose-950 text-rose-100'
-            : 'border-stone-600 bg-stone-800 text-amber-200 hover:border-amber-300'
-        }`}
-      >
-        <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
-          {p.avatarUrl ? (
-            <img
-              src={p.avatarUrl}
-              alt={p.name}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            p.name.slice(0, 2).toUpperCase()
-          )}
-        </span>
-
-        {/* Active Turn / Broken Tool Dot */}
-        <span
-          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border border-stone-950 ${
-            isTurn
-              ? 'bg-amber-400'
-              : broken.length > 0 || p.sabJailed
-              ? 'bg-rose-500'
-              : 'bg-emerald-400'
-          }`}
-        />
-
-        {/* Gold Count Badge */}
-        {gold > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 rounded-full border border-stone-950 bg-amber-400 px-1 font-mono text-[9px] font-black text-stone-950 shadow tabular-nums">
-            {gold}
-          </span>
-        )}
-      </button>
-    );
-  };
-
-  // Full Card Badge used in 2D Board Mode or when a circular avatar is tapped
-  const renderMinerSeatBadge = (p: FirestorePlayer) => {
-    const isTurn =
-      room.status === 'saboteur_playing' && room.sabCurrentPlayerId === p.id;
-    const gold = goldScores[p.id] ?? p.sabGold ?? 0;
-    const lastGain =
-      room.sabRoundSummary?.roundGoldAwards?.[p.id] ?? p.sabLastRoundGold ?? 0;
-    const broken = p.sabBrokenTools || [];
-    const handCount = p.sabHand?.length ?? 0;
-    const roleMeta =
-      showRoleReveal && p.role ? SABOTEUR_ROLES[p.role as SabRoleId] : null;
-    const familyTitle = showRoleReveal
-      ? getSaboteurDwarfFamilyTitle(
-          p,
-          lastGain,
-          topGoldScore > 0 && gold === topGoldScore
-        )
-      : null;
-
-    return (
-      <motion.div
-        key={p.id}
-        layout
-        className={`pointer-events-auto relative px-3 py-1.5 rounded-2xl border flex items-center gap-2.5 min-w-[165px] max-w-[240px] shadow-xl ${
-          isTurn
-            ? 'bg-amber-500/25 border-2 border-amber-400'
-            : 'bg-stone-900/95 border-stone-700/90'
-        }`}
-      >
-        <div
-          className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 overflow-hidden border ${
-            isTurn
-              ? 'bg-amber-400 text-stone-950 border-yellow-200'
-              : 'bg-stone-800 text-amber-300 border-stone-700'
-          }`}
-        >
-          {p.avatarUrl ? (
-            <img
-              src={p.avatarUrl}
-              alt={p.name}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            p.name.slice(0, 2).toUpperCase()
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-xs font-black text-white truncate">
-              {p.name}
-            </span>
-            <span className="inline-flex items-center gap-0.5 text-xs font-black text-amber-400 font-mono tabular-nums shrink-0">
-              <Coins className="w-3 h-3" />
-              {gold}
-            </span>
-          </div>
-
-          <div className="mt-0.5 flex flex-wrap items-center gap-1">
-            {isTurn && (
-              <span className="px-1.5 py-0.2 rounded bg-amber-400 text-stone-950 text-[9px] font-black">
-                กำลังขุด
-              </span>
-            )}
-            {!showRoleReveal &&
-              broken.length === 0 &&
-              !p.sabJailed &&
-              !p.sabHasTheft && (
-                <span className="text-[10px] font-semibold text-stone-400 font-mono tabular-nums">
-                  ไพ่ {handCount} ใบ
-                </span>
-              )}
-            {broken.map((tool) => (
-              <span
-                key={tool}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-950 border border-rose-500/70 text-rose-200 text-[9px] font-bold"
-              >
-                {renderToolIcon(tool)}
-                {getSabToolLabel(tool)}พัง
-              </span>
-            ))}
-            {p.sabJailed && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-700 text-white text-[9px] font-black">
-                <Lock className="w-2.5 h-2.5" />
-                ติดกรง
-              </span>
-            )}
-            {p.sabHasTheft && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-900/90 border border-amber-500/60 text-amber-200 text-[9px] font-bold">
-                <ShoppingBag className="w-2.5 h-2.5" />
-                จ้องฉกทอง
-              </span>
-            )}
-            {roleMeta && (
-              <span
-                className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[9px] font-black ${roleMeta.badgeColor}`}
-              >
-                {roleMeta.emoji} {roleMeta.nameTh.split(' (')[0]}
-              </span>
-            )}
-          </div>
-
-          {familyTitle && (
-            <div className="text-[9px] font-bold text-amber-300/95 truncate mt-0.5">
-              {familyTitle}
-            </div>
-          )}
-        </div>
-      </motion.div>
-    );
   };
 
   return (
@@ -640,17 +606,28 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
         </button>
       )}
 
-      {/* 2. Main Arena: 100% Fullscreen 3D Mine Mode OR 2D Grid Mode */}
-      {is3DMineMode ? (
-        <main className="relative flex-1 min-h-0 w-full overflow-hidden">
+      {/* Shared Top-Left Roster & Bottom Overlays used identically across 3D and 2D Arena Modes */}
+      <main className="relative flex-1 min-h-0 w-full overflow-hidden">
+        {is3DMineMode ? (
           <div className="absolute inset-0 h-full w-full">
             <SaboteurIpad3DMineArena
               board={board}
+              validPlacementCoords={draftValidPlacementCoords}
+              selectedPathCardId={
+                activeDraft?.def.kind === 'path' ? activeDraft.raw.cardId : null
+              }
+              selectedPathRotated={Boolean(activeDraft?.raw.rotated)}
+              selectableRockfallMode={isDraftRockfallMode}
+              previewCoord={activePreviewCoord}
               highlightCoord={room.sabLastEvent?.highlightCoord}
               focusRequestNonce={focusRequestNonce}
               lastEventKind={room.sabLastEvent?.type}
               isPaused={inspectModalState.isOpen}
               topRightOffset={effectiveHudCollapsed}
+              onSelectEmptyCoord={(x, y) => void handleIpadSelectEmptyCoord(x, y)}
+              onSelectRockfallCoord={(x, y) =>
+                void handleIpadSelectRockfallCoord(x, y)
+              }
               onInspectTileOrProp={(payload) =>
                 setInspectModalState({
                   isOpen: true,
@@ -662,178 +639,82 @@ export const SaboteurIpadBoardView: React.FC<SaboteurIpadBoardViewProps> = ({
               onWebGLError={() => setIs3DMineMode(false)}
             />
           </div>
-
-          {/* Floating Overlay A (Top-Left): Default-Collapsed Circular Dwarf Avatar Strip */}
-          <div className="pointer-events-none absolute top-2.5 right-36 left-3 z-10 flex flex-col items-start gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsRosterExpanded((v) => {
-                    const next = !v;
-                    if (!next) setSelectedMinerId(null);
-                    return next;
-                  });
-                }}
-                className="pointer-events-auto flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-amber-500/45 bg-stone-950/92 px-3 text-xs font-black text-amber-200 shadow-lg hover:bg-stone-900"
-              >
-                <Users className="h-3.5 w-3.5 text-amber-400" />
-                <span>คนแคระ ({players.length})</span>
-                {isRosterExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-
-              {isRosterExpanded &&
-                players.map((p) => renderCircularMinerAvatar(p))}
-            </div>
-
-            {/* Compact Popover when tapping a circular dwarf avatar */}
-            <AnimatePresence>
-              {isRosterExpanded && selectedMiner && (
-                <motion.div
-                  key={`miner-detail-${selectedMiner.id}`}
-                  initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                  transition={{ duration: 0.14 }}
-                  className="pointer-events-auto relative"
-                >
-                  {renderMinerSeatBadge(selectedMiner)}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {(isNearGoalCards || showRhythmBar) &&
-              room.status === 'saboteur_playing' && (
-                <div className="pointer-events-auto max-w-xl w-full">
-                  <SaboteurPickaxeRhythmSoundcheckBar
-                    nearGoalReached={isNearGoalCards}
-                    compact
-                  />
-                </div>
-              )}
-          </div>
-
-          {/* Floating Overlay B (Bottom-Right): Turn Pill, Last Event Focus & Round CTAs */}
-          <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-10 flex flex-wrap items-center justify-end gap-2">
-            {activePlayer && room.status === 'saboteur_playing' && (
-              <div className="pointer-events-auto px-3.5 py-1.5 rounded-2xl bg-amber-400 text-stone-950 text-xs font-black shadow-xl">
-                ⛏️ เทิร์นของ: {activePlayer.name}
-              </div>
-            )}
-
-            {room.sabLastEvent &&
-              (room.sabLastEvent.highlightCoord ? (
-                <motion.button
-                  key={room.sabLastEvent.id}
-                  type="button"
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => setFocusRequestNonce((n) => n + 1)}
-                  className="pointer-events-auto px-3.5 py-1.5 rounded-2xl bg-stone-950/92 hover:bg-stone-900 border border-amber-500/55 text-xs font-bold text-amber-100 flex items-center gap-1.5 max-w-xl shadow-xl cursor-pointer"
-                  title="แตะเพื่อแพนกล้อง 3D โฟกัสช่องล่าสุดอีกครั้ง"
-                >
-                  <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">{room.sabLastEvent.summaryTh}</span>
-                </motion.button>
-              ) : (
-                <motion.div
-                  key={room.sabLastEvent.id}
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="pointer-events-auto px-3.5 py-1.5 rounded-2xl bg-stone-950/92 border border-amber-500/40 text-xs font-bold text-amber-100 truncate max-w-xl shadow-xl"
-                >
-                  {room.sabLastEvent.summaryTh}
-                </motion.div>
-              ))}
-
-            {room.status === 'saboteur_role_deal' && (
-              <div className="pointer-events-auto px-4 py-2.5 rounded-2xl bg-stone-950/92 border border-amber-400/60 space-y-2 shadow-2xl max-w-xl">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs font-black text-amber-200 tabular-nums">
-                    แจกบทบาทลับรอบ {currentRound}/{totalRounds} (พร้อมแล้ว{' '}
-                    {players.filter((p) => p.roleAcknowledged).length}/
-                    {players.length} คน)
-                  </span>
-                  {onForceStartPlaying && (
-                    <button
-                      type="button"
-                      onClick={onForceStartPlaying}
-                      className="px-3 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
-                    >
-                      เริ่มขุดทันที
-                    </button>
-                  )}
-                </div>
-                <WaitingPlayersNotice
-                  theme="dark"
-                  compact
-                  waitingPlayers={players.filter((p) => !p.roleAcknowledged)}
-                  totalCount={players.length}
-                  completedLabel="ยืนยันบทบาทแล้ว"
-                  waitingLabel="เหลือยังไม่กดรับทราบบทบาท"
-                />
-              </div>
-            )}
-
-            {(room.status === 'saboteur_round_end' ||
-              room.status === 'saboteur_game_over') &&
-              room.sabRoundSummary && (
-                <div className="pointer-events-auto px-4 py-2 rounded-2xl bg-stone-950/92 border border-amber-300 flex flex-wrap items-center gap-3 shadow-2xl">
-                  <span className="text-xs font-black text-white">
-                    🏆 {room.sabRoundSummary.winnerSummaryTh}
-                  </span>
-                  {room.status === 'saboteur_round_end' &&
-                    (room.sabPendingTheftIds?.length || 0) === 0 &&
-                    onAdvanceNextRound && (
-                      <button
-                        type="button"
-                        onClick={onAdvanceNextRound}
-                        className="px-3.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
-                      >
-                        {currentRound < totalRounds
-                          ? `ไปรอบที่ ${currentRound + 1}`
-                          : 'ประกาศแชมป์เหมือง!'}
-                      </button>
-                    )}
-                  {room.status === 'saboteur_game_over' && onResetToLobby && (
-                    <button
-                      type="button"
-                      onClick={onResetToLobby}
-                      className="px-3.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs cursor-pointer"
-                    >
-                      เล่นรอบใหม่
-                    </button>
-                  )}
-                </div>
-              )}
-          </div>
-        </main>
-      ) : (
-        /* 2D Mine Grid Fallback Mode */
-        <main className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden px-3 sm:px-5 py-2 sm:py-3 gap-2">
-          <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
-            {players.map(renderMinerSeatBadge)}
-          </div>
-
-          <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden py-1">
+        ) : (
+          /* 2D Mine Grid Fallback Mode with full HUD space */
+          <div className="absolute inset-0 h-full w-full flex items-center justify-center overflow-hidden px-3 sm:px-5 pt-14 pb-20">
             <div
               data-ipad-scrollable="true"
               className="w-full h-full flex items-center justify-center overflow-auto touch-pan-x touch-pan-y"
             >
               <SaboteurMineBoard
                 board={board}
+                validPlacementCoords={draftValidPlacementCoords}
+                selectableRockfallMode={isDraftRockfallMode}
+                previewCoord={activePreviewCoord}
+                previewCardId={
+                  activeDraft?.def.kind === 'path' ? activeDraft.raw.cardId : null
+                }
+                previewRotated={Boolean(activeDraft?.raw.rotated)}
                 highlightCoord={room.sabLastEvent?.highlightCoord}
+                onSelectEmptyCoord={(x, y) => void handleIpadSelectEmptyCoord(x, y)}
+                onSelectRockfallCoord={(x, y) =>
+                  void handleIpadSelectRockfallCoord(x, y)
+                }
                 sizeMode="ipad"
               />
             </div>
           </div>
-        </main>
-      )}
+        )}
+
+        <SaboteurIpadTopLeftRoster
+          room={room}
+          players={players}
+          goldScores={goldScores}
+          topGoldScore={topGoldScore}
+          showRoleReveal={showRoleReveal}
+          isNearGoalCards={isNearGoalCards}
+          showRhythmBar={showRhythmBar}
+          isRosterExpanded={isRosterExpanded}
+          selectedMinerId={selectedMinerId}
+          onToggleRoster={() => {
+            setIsRosterExpanded((v) => {
+              const next = !v;
+              if (!next) setSelectedMinerId(null);
+              return next;
+            });
+          }}
+          onSelectMiner={(playerId) => setSelectedMinerId(playerId)}
+        />
+
+        {/* Floating Overlay B (Bottom): Draft Confirm Dock + Turn / Last Event / Round CTAs */}
+        <div className="pointer-events-none absolute right-3 bottom-3 left-3 z-20 flex flex-col gap-2">
+          <SaboteurIpadDraftDock
+            activeDraft={activeDraft}
+            activePreviewCoord={activePreviewCoord}
+            validPlacementCount={draftValidPlacementCoords.length}
+            isDraftActorBlocked={isDraftActorBlocked}
+            isDraftRockfallMode={isDraftRockfallMode}
+            isDraftBusy={isDraftBusy}
+            draftError={draftError}
+            onToggleRotate={() => void handleIpadToggleRotate()}
+            onClearPreview={() => void handleIpadClearPreview()}
+            onConfirmPlacement={() => void handleIpadConfirmPlacement()}
+          />
+
+          <SaboteurIpadBottomStatusBar
+            room={room}
+            players={players}
+            activePlayer={activePlayer}
+            currentRound={currentRound}
+            totalRounds={totalRounds}
+            is3DMineMode={is3DMineMode}
+            onFocusHighlight={() => setFocusRequestNonce((n) => n + 1)}
+            onForceStartPlaying={onForceStartPlaying}
+            onAdvanceNextRound={onAdvanceNextRound}
+            onResetToLobby={onResetToLobby}
+          />
+        </div>
+      </main>
 
       <Saboteur3DInspectModal
         isOpen={inspectModalState.isOpen}

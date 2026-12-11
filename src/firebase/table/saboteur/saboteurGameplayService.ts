@@ -13,6 +13,7 @@ import {
   coordKey,
   revealReachedGoals,
 } from '../../../utils/saboteurEngine';
+import { playSaboteurActionCard } from './saboteurActionCardService';
 import {
   buildRoundEndUpdates,
   findNextActivePlayer,
@@ -135,6 +136,7 @@ export async function playSaboteurPathTile(
         winnerTeam: endData.winnerTeam,
         sabBoard: updatedBoard,
         sabDeck: deck,
+        sabDraftSelection: null,
         sabGoldScores: endData.updatedGoldScores,
         sabPendingTheftIds: endData.pendingTheftIds,
         sabRoundSummary: {
@@ -168,6 +170,7 @@ export async function playSaboteurPathTile(
       tx.update(roomRef, {
         sabBoard: updatedBoard,
         sabDeck: deck,
+        sabDraftSelection: null,
         sabTurnIndex: nextOutcome.nextTurnIndex,
         sabCurrentPlayerId: nextOutcome.nextPlayerId,
         sabLastEvent: {
@@ -293,6 +296,7 @@ export async function discardSaboteurCards(
         winnerTeam: endData.winnerTeam,
         sabDeck: deck,
         sabDiscardCount: (room.sabDiscardCount || 0) + cardIds.length,
+        sabDraftSelection: null,
         sabGoldScores: endData.updatedGoldScores,
         sabPendingTheftIds: endData.pendingTheftIds,
         sabRoundSummary: {
@@ -318,6 +322,7 @@ export async function discardSaboteurCards(
       tx.update(roomRef, {
         sabDeck: deck,
         sabDiscardCount: (room.sabDiscardCount || 0) + cardIds.length,
+        sabDraftSelection: null,
         sabTurnIndex: nextOutcome.nextTurnIndex,
         sabCurrentPlayerId: nextOutcome.nextPlayerId,
         sabLastEvent: {
@@ -332,4 +337,249 @@ export async function discardSaboteurCards(
       });
     }
   });
+}
+
+function isIpadTargetableCard(cardId: string): boolean {
+  const def = getSabCardDef(cardId);
+  if (!def) return false;
+  if (def.kind === 'path') return true;
+  return def.kind === 'action' && def.actionType === 'rockfall';
+}
+
+/**
+ * Syncs the active turn player's selected Path/Rockfall card from Mobile to the iPad board.
+ * Non-board cards (including Secret Map) always clear the iPad draft so private actions remain private.
+ */
+export async function syncSaboteurDraftSelection(
+  roomId: string,
+  playerId: string,
+  selection: {
+    cardId: string;
+    rotated: boolean;
+    previewCoord?: { x: number; y: number } | null;
+  } | null
+): Promise<void> {
+  await ensureAuthUser();
+  await runTransaction(db, async (tx) => {
+    const roomRef = doc(db, 'rooms', roomId);
+    const roomSnap = await tx.get(roomRef);
+    if (!roomSnap.exists()) return;
+    const room = roomSnap.data() as FirestoreRoom;
+
+    if (
+      room.status !== 'saboteur_playing' ||
+      room.sabCurrentPlayerId !== playerId
+    ) {
+      return;
+    }
+
+    if (!selection || !isIpadTargetableCard(selection.cardId)) {
+      if (room.sabDraftSelection) {
+        tx.update(roomRef, {
+          sabDraftSelection: null,
+          ...buildRoomActivityTimestamps(),
+        });
+      }
+      return;
+    }
+
+    const board: SabBoardMap = room.sabBoard || {};
+    const def = getSabCardDef(selection.cardId);
+    let nextPreview = selection.previewCoord ?? null;
+    if (nextPreview && def?.kind === 'path') {
+      if (
+        !canPlacePathCard(
+          board,
+          selection.cardId,
+          nextPreview.x,
+          nextPreview.y,
+          selection.rotated
+        )
+      ) {
+        nextPreview = null;
+      }
+    }
+
+    tx.update(roomRef, {
+      sabDraftSelection: {
+        playerId,
+        roundNumber: room.sabRoundNumber || 1,
+        turnIndex: room.sabTurnIndex ?? 0,
+        cardId: selection.cardId,
+        rotated: selection.rotated,
+        previewCoord: nextPreview,
+        updatedAt: new Date().toISOString(),
+      },
+      ...buildRoomActivityTimestamps(),
+    });
+  });
+}
+
+/**
+ * Toggles 180-degree rotation on the active draft Path card from either Mobile or iPad.
+ */
+export async function rotateSaboteurDraftSelection(
+  roomId: string,
+  expectedPlayerId: string
+): Promise<boolean> {
+  await ensureAuthUser();
+  let nextRotated = false;
+
+  await runTransaction(db, async (tx) => {
+    const roomRef = doc(db, 'rooms', roomId);
+    const roomSnap = await tx.get(roomRef);
+    if (!roomSnap.exists()) return;
+    const room = roomSnap.data() as FirestoreRoom;
+    const draft = room.sabDraftSelection;
+
+    if (
+      room.status !== 'saboteur_playing' ||
+      room.sabCurrentPlayerId !== expectedPlayerId ||
+      !draft ||
+      draft.playerId !== expectedPlayerId ||
+      draft.roundNumber !== (room.sabRoundNumber || 1) ||
+      draft.turnIndex !== (room.sabTurnIndex ?? 0)
+    ) {
+      return;
+    }
+
+    const def = getSabCardDef(draft.cardId);
+    if (!def || def.kind !== 'path') return;
+
+    nextRotated = !draft.rotated;
+    const board: SabBoardMap = room.sabBoard || {};
+    let nextPreview = draft.previewCoord ?? null;
+    if (
+      nextPreview &&
+      !canPlacePathCard(
+        board,
+        draft.cardId,
+        nextPreview.x,
+        nextPreview.y,
+        nextRotated
+      )
+    ) {
+      nextPreview = null;
+    }
+
+    tx.update(roomRef, {
+      sabDraftSelection: {
+        ...draft,
+        rotated: nextRotated,
+        previewCoord: nextPreview,
+        updatedAt: new Date().toISOString(),
+      },
+      ...buildRoomActivityTimestamps(),
+    });
+  });
+
+  return nextRotated;
+}
+
+/**
+ * Sets or clears the preview target coordinate on the iPad board for the active Path or Rockfall draft.
+ */
+export async function setSaboteurDraftPreviewCoord(
+  roomId: string,
+  expectedPlayerId: string,
+  coord: { x: number; y: number } | null
+): Promise<void> {
+  await ensureAuthUser();
+  await runTransaction(db, async (tx) => {
+    const roomRef = doc(db, 'rooms', roomId);
+    const roomSnap = await tx.get(roomRef);
+    if (!roomSnap.exists()) return;
+    const room = roomSnap.data() as FirestoreRoom;
+    const draft = room.sabDraftSelection;
+
+    if (
+      room.status !== 'saboteur_playing' ||
+      room.sabCurrentPlayerId !== expectedPlayerId ||
+      !draft ||
+      draft.playerId !== expectedPlayerId ||
+      draft.roundNumber !== (room.sabRoundNumber || 1) ||
+      draft.turnIndex !== (room.sabTurnIndex ?? 0)
+    ) {
+      return;
+    }
+
+    if (coord !== null) {
+      const def = getSabCardDef(draft.cardId);
+      const board: SabBoardMap = room.sabBoard || {};
+      if (def?.kind === 'path') {
+        const actorSnap = await tx.get(
+          doc(db, 'rooms', roomId, 'players', expectedPlayerId)
+        );
+        const actor = actorSnap.exists()
+          ? (actorSnap.data() as FirestorePlayer)
+          : null;
+        if (actor?.sabJailed || (actor?.sabBrokenTools?.length || 0) > 0) {
+          throw new Error('ผู้เล่นถูกขังหรืออุปกรณ์พัง ยังวางอุโมงค์ไม่ได้');
+        }
+        if (
+          !canPlacePathCard(board, draft.cardId, coord.x, coord.y, draft.rotated)
+        ) {
+          throw new Error('ตำแหน่งหรือทิศทางนี้ไม่สามารถวางอุโมงค์ได้');
+        }
+      } else if (def?.kind === 'action' && def.actionType === 'rockfall') {
+        const targetTile = board[coordKey(coord.x, coord.y)];
+        if (!targetTile || targetTile.isStart || targetTile.isGoal) {
+          throw new Error('ไม่สามารถถล่มจุดเริ่มต้นหรือการ์ดเป้าหมายได้');
+        }
+      } else {
+        return;
+      }
+    }
+
+    tx.update(roomRef, {
+      sabDraftSelection: {
+        ...draft,
+        previewCoord: coord,
+        updatedAt: new Date().toISOString(),
+      },
+      ...buildRoomActivityTimestamps(),
+    });
+  });
+}
+
+/**
+ * Confirms the currently previewed Path or Rockfall draft placement from the shared iPad board.
+ */
+export async function confirmSaboteurDraftFromIpad(
+  roomId: string,
+  expectedPlayerId: string,
+  draftSnapshot: {
+    cardId: string;
+    rotated: boolean;
+    previewCoord: { x: number; y: number };
+    roundNumber: number;
+    turnIndex: number;
+  }
+): Promise<void> {
+  const def = getSabCardDef(draftSnapshot.cardId);
+  if (!def) throw new Error('ไม่พบข้อมูลการ์ดที่เลือก');
+
+  if (def.kind === 'path') {
+    await playSaboteurPathTile(
+      roomId,
+      expectedPlayerId,
+      draftSnapshot.cardId,
+      draftSnapshot.previewCoord.x,
+      draftSnapshot.previewCoord.y,
+      draftSnapshot.rotated
+    );
+    return;
+  }
+
+  if (def.kind === 'action' && def.actionType === 'rockfall') {
+    await playSaboteurActionCard(
+      roomId,
+      expectedPlayerId,
+      draftSnapshot.cardId,
+      { targetCoord: draftSnapshot.previewCoord }
+    );
+    return;
+  }
+
+  throw new Error('การ์ดประเภทนี้ต้องดำเนินการบนมือถือของผู้เล่น');
 }

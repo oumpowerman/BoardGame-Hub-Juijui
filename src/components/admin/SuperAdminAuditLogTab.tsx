@@ -36,6 +36,7 @@ const ACTION_LABELS: Record<string, { label: string; toneClass: string }> = {
   STOREFRONT_UPDATED: { label: 'ตั้งค่าหน้าร้าน', toneClass: 'text-slate-700' },
   ADMIN_AUTH: { label: 'สิทธิ์แอดมิน', toneClass: 'text-indigo-700' },
   FIRESTORE_MIGRATED: { label: 'ย้ายข้อมูล Firestore', toneClass: 'text-teal-700' },
+  MAINTENANCE_TOGGLED: { label: 'ปิด/เปิดปรับปรุงเซิร์ฟเวอร์', toneClass: 'text-rose-700' },
 };
 
 function formatThaiTimestamp(iso: string): string {

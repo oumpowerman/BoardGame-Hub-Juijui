@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Sparkles,
   ArrowRight,
@@ -10,7 +10,10 @@ import {
   Loader2,
 } from 'lucide-react';
 import { FirestoreRoom, FirestorePlayer } from '../../firebase/table/types';
-import { HUES_CUES_TILE_MAP } from '../../data/huesCuesColors';
+import {
+  HUES_CUES_TILE_MAP,
+  buildHuesCuesPlayerMarkerMap,
+} from '../../data/huesCuesColors';
 
 interface HuesCuesPlayerControlsProps {
   room: FirestoreRoom;
@@ -65,6 +68,11 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
     ? HUES_CUES_TILE_MAP[room.hcSecretTileId]
     : null;
   const candidateIds = room.hcCandidateTileIds || (room.hcSecretTileId ? [room.hcSecretTileId] : []);
+
+  const playerMarkerMap = useMemo(
+    () => buildHuesCuesPlayerMarkerMap(players),
+    [players]
+  );
 
   const guesserPlayers = players.filter((p) => p.id !== room.hcClueGiverId);
   const guessesMap = room.hcGuesses || {};
@@ -417,6 +425,9 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
               const guessedTile = guess
                 ? HUES_CUES_TILE_MAP[guess.tileId]
                 : undefined;
+              const marker = playerMarkerMap[p.id];
+              const badgeLabel =
+                marker?.badgeLabel || p.name.slice(0, 1).toUpperCase();
 
               return (
                 <div
@@ -430,15 +441,15 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
                       #{idx + 1}
                     </span>
                     <div
-                      className="w-7 h-7 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border border-amber-200"
+                      className="w-7 h-7 rounded-full font-black text-[11px] flex items-center justify-center shrink-0 border-2 ring-1 ring-slate-950/20 shadow-2xs"
                       style={{
-                        backgroundColor: guessedTile
-                          ? guessedTile.hex
-                          : '#FEF3C7',
-                        color: guessedTile ? '#fff' : '#78350F',
+                        backgroundColor: marker?.bg || '#111827',
+                        color: marker?.text || '#FFFFFF',
+                        borderColor: marker?.ring || '#FFFFFF',
                       }}
+                      title={`สีหมากประจำตัว: ${marker?.labelTh || ''}`}
                     >
-                      {p.name.slice(0, 1).toUpperCase()}
+                      {badgeLabel}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-1">
@@ -455,7 +466,13 @@ export const HuesCuesPlayerControls: React.FC<HuesCuesPlayerControlsProps> = ({
                         ) : guess ? (
                           <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                             <CheckCircle2 className="w-3 h-3 shrink-0" />
-                            <span>ช่อง {guess.tileId}</span>
+                            {guessedTile && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-xs border border-black/20 shrink-0"
+                                style={{ backgroundColor: guessedTile.hex }}
+                              />
+                            )}
+                            <span className="font-mono">ช่อง {guess.tileId}</span>
                           </span>
                         ) : (
                           <span>กำลังเลือกสี...</span>

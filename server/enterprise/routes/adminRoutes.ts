@@ -1,11 +1,17 @@
 import express from 'express';
 import { type AuthenticatedRequest } from '../authGuard.ts';
 import {
+  type AdminUserSortBy,
   adminUpdateUserCommercialStatus,
   appendAuditLog,
+  bulkUpdateUsersPackageTier,
   deleteLicensePackageByAdmin,
+  generateBatchLicensePackages,
+  getAdminOverviewSnapshot,
+  getAdminUserDetailSnapshot,
   getCommercialConfig,
   getLicenseByCode,
+  invalidateAdminOverviewCache,
   listActiveSeatsPaginated,
   listAuditLogsPaginated,
   listLicensesPaginated,
@@ -18,6 +24,7 @@ import {
 import {
   COMMERCIAL_CONFIG_ID,
   type CommercialPackageTier,
+  type CorePackageTierId,
   normalizeLicenseCode,
 } from '../types.ts';
 import { enterpriseWsHub } from '../wsHub.ts';
@@ -33,6 +40,20 @@ import {
  */
 export function createAdminRoutes(): express.Router {
   const router = express.Router();
+
+  router.get('/overview', async (req, res) => {
+    try {
+      const force = req.query.refresh === '1' || req.query.refresh === 'true';
+      res.json(await getAdminOverviewSnapshot(force));
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถโหลดข้อมูลภาพรวมระบบได้',
+      });
+    }
+  });
 
   router.patch('/config', async (req: AuthenticatedRequest, res) => {
     try {
@@ -102,17 +123,77 @@ export function createAdminRoutes(): express.Router {
 
   router.get('/users', async (req, res) => {
     try {
+      const rawSort = String(req.query.sortBy || 'last_seen_desc');
+      const allowedSorts: AdminUserSortBy[] = [
+        'last_seen_desc',
+        'created_desc',
+        'name_asc',
+        'tier_desc',
+      ];
+      const sortBy: AdminUserSortBy = allowedSorts.includes(
+        rawSort as AdminUserSortBy
+      )
+        ? (rawSort as AdminUserSortBy)
+        : 'last_seen_desc';
       const result = await listUsersPaginated({
         search: String(req.query.search || ''),
         filter:
-          (req.query.filter as 'all' | 'active_seat' | 'unseated' | 'vip_admin' | 'banned') ||
-          'all',
+          (req.query.filter as
+            | 'all'
+            | 'plus'
+            | 'pro'
+            | 'ultra_enterprise'
+            | 'active_seat'
+            | 'unseated'
+            | 'vip_admin'
+            | 'banned') || 'all',
+        sortBy,
         page: Number(req.query.page) || 1,
         pageSize: Number(req.query.pageSize) || 20,
       });
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'List users failed' });
+    }
+  });
+
+  router.post('/users/bulk', async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = req.body || {};
+      const result = await bulkUpdateUsersPackageTier(
+        {
+          uids: Array.isArray(body.uids) ? body.uids : [],
+          packageTier: String(body.packageTier || 'plus') as CorePackageTierId,
+        },
+        req.actor!
+      );
+      enterpriseWsHub.broadcastCommercialConfig(await getCommercialConfig());
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถอัปเดตแพ็กเกจหลายคนพร้อมกันได้',
+      });
+    }
+  });
+
+  router.get('/users/:uid/detail', async (req, res) => {
+    try {
+      const detail = await getAdminUserDetailSnapshot(req.params.uid);
+      if (!detail) {
+        res.status(404).json({ error: 'ไม่พบข้อมูลบัญชีผู้ใช้นี้' });
+        return;
+      }
+      res.json(detail);
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถโหลดรายละเอียดผู้ใช้ได้',
+      });
     }
   });
 
@@ -131,6 +212,7 @@ export function createAdminRoutes(): express.Router {
         },
         req.actor!
       );
+      invalidateAdminOverviewCache();
       enterpriseWsHub.broadcastCommercialConfig(await getCommercialConfig());
       res.json(updated);
     } catch (err) {
@@ -143,13 +225,44 @@ export function createAdminRoutes(): express.Router {
       const result = await listLicensesPaginated({
         search: String(req.query.search || ''),
         statusFilter:
-          (req.query.status as 'all' | 'active' | 'inactive' | 'expired') || 'all',
+          (req.query.status as
+            | 'all'
+            | 'active'
+            | 'expiring_soon'
+            | 'inactive'
+            | 'expired') || 'all',
         page: Number(req.query.page) || 1,
         pageSize: Number(req.query.pageSize) || 20,
       });
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'List licenses failed' });
+    }
+  });
+
+  router.post('/licenses/batch', async (req: AuthenticatedRequest, res) => {
+    try {
+      const body = req.body || {};
+      const items = await generateBatchLicensePackages(
+        {
+          prefix: String(body.prefix || 'BATCH'),
+          count: Number(body.count) || 5,
+          label: String(body.label || ''),
+          tier: (body.tier as CommercialPackageTier) || 'pro',
+          maxSeats: Number(body.maxSeats) || 6,
+          expiresAt: body.expiresAt || null,
+          notes: body.notes ? String(body.notes) : '',
+        },
+        req.actor!
+      );
+      res.json({ items, count: items.length });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'ไม่สามารถสร้างคูปองเป็นชุดได้',
+      });
     }
   });
 
@@ -168,6 +281,7 @@ export function createAdminRoutes(): express.Router {
         },
         req.actor!
       );
+      invalidateAdminOverviewCache();
       enterpriseWsHub.broadcastLicenseUpdate(saved.code, saved);
       res.json(saved);
     } catch (err) {
@@ -179,6 +293,7 @@ export function createAdminRoutes(): express.Router {
     try {
       const code = normalizeLicenseCode(req.params.code);
       await deleteLicensePackageByAdmin(code, req.actor!);
+      invalidateAdminOverviewCache();
       enterpriseWsHub.broadcastLicenseUpdate(code, null);
       res.json({ ok: true });
     } catch (err) {

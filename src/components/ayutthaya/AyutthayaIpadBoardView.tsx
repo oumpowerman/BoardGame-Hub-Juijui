@@ -1,27 +1,20 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  BookOpen,
-  Box,
   ChevronDown,
   ChevronUp,
-  Compass,
   Crosshair,
   Crown,
   Dices,
   Hammer,
-  LogOut,
   Maximize2,
   Minimize2,
   RotateCcw,
-  Settings,
   SkipForward,
   Trophy,
   Users,
-  Volume2,
-  VolumeX,
-  X,
 } from 'lucide-react';
+import { AyutthayaIpadSettingsMenu } from './AyutthayaIpadSettingsMenu';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/table/types';
 import {
   getAyutthayaStateFromRoom,
@@ -37,6 +30,7 @@ import {
 import { AYUTTHAYA_MERCHANT_COLORS } from '../../data/ayutthayaData';
 import {
   canAffordAction,
+  getMonsoonStealCandidates,
   getTotalResourceCount,
   getValidBuildCanalEdges,
   getValidBuildVillageVertices,
@@ -50,6 +44,7 @@ import {
   AyutthayaHexMapSvg,
 } from './AyutthayaHexMapSvg';
 import { AyutthayaCinematicOverlays } from './AyutthayaCinematicOverlays';
+import { AyutthayaMonsoonStealModal } from './AyutthayaTradeAndDecreeModals';
 import {
   Ayutthaya3DCameraView,
   Ayutthaya3DIslandBoard,
@@ -93,6 +88,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   const [inspectLandmark, setInspectLandmark] =
     useState<Ayutthaya3DShowcaseId | null>(null);
   const [focusRequestNonce, setFocusRequestNonce] = useState<number>(0);
+  const [pendingMonsoonHexId, setPendingMonsoonHexId] = useState<number | null>(
+    null
+  );
 
   const handleEnterUnifiedFullscreen = async () => {
     setShowSettingsMenu(false);
@@ -126,6 +124,32 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
   const activePlayerId = gameState.activePlayerId;
   const activeMerchant = gameState.merchants[activePlayerId];
 
+  useEffect(() => {
+    if (gameState.subPhase !== 'monsoon_move') {
+      setPendingMonsoonHexId(null);
+    }
+    if (gameState.subPhase !== 'action_phase') {
+      setIpadBuildMode('none');
+    }
+  }, [gameState.subPhase, activePlayerId, gameState.turnNumber]);
+
+  const pendingDiscardCount = useMemo(
+    () =>
+      gameState.turnOrderIds.filter(
+        (pid) => (gameState.merchants[pid]?.pendingDiscardCount ?? 0) > 0
+      ).length,
+    [gameState.turnOrderIds, gameState.merchants]
+  );
+
+  const pendingMonsoonCandidates = useMemo(() => {
+    if (pendingMonsoonHexId === null || !activePlayerId) return [];
+    return getMonsoonStealCandidates(
+      gameState,
+      activePlayerId,
+      pendingMonsoonHexId
+    );
+  }, [pendingMonsoonHexId, gameState, activePlayerId]);
+
   const validVertices = useMemo(() => {
     if (!activePlayerId) return [];
     if (gameState.subPhase === 'setup_village') {
@@ -149,7 +173,8 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
     }
     if (
       gameState.subPhase === 'action_phase' &&
-      (ipadBuildMode === 'canal' || gameState.freeCanalsRemaining > 0)
+      (ipadBuildMode === 'canal' ||
+        (ipadBuildMode === 'none' && gameState.freeCanalsRemaining > 0))
     ) {
       return getValidBuildCanalEdges(gameState, activePlayerId);
     }
@@ -161,14 +186,22 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
     if (gameState.subPhase === 'setup_canal') return 'place_canal';
     if (gameState.subPhase === 'monsoon_move') return 'move_monsoon';
     if (gameState.subPhase === 'action_phase') {
-      if (gameState.freeCanalsRemaining > 0 || ipadBuildMode === 'canal') {
-        return 'place_canal';
-      }
       if (ipadBuildMode === 'village') return 'place_village';
       if (ipadBuildMode === 'citadel') return 'upgrade_citadel';
+      if (
+        ipadBuildMode === 'canal' ||
+        (gameState.freeCanalsRemaining > 0 && validEdges.length > 0)
+      ) {
+        return 'place_canal';
+      }
     }
     return 'none';
-  }, [gameState.subPhase, gameState.freeCanalsRemaining, ipadBuildMode]);
+  }, [
+    gameState.subPhase,
+    gameState.freeCanalsRemaining,
+    ipadBuildMode,
+    validEdges.length,
+  ]);
 
   return (
     <div
@@ -294,6 +327,18 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                   </button>
                 )}
 
+                {gameState.subPhase === 'monsoon_discard' && (
+                  <span className="inline-flex h-8 items-center rounded-xl border border-sky-400/50 bg-sky-500/20 px-2.5 text-xs font-black text-sky-200 tabular-nums">
+                    🌊 รอสละการ์ด {pendingDiscardCount} เจ้าสัว
+                  </span>
+                )}
+
+                {gameState.subPhase === 'monsoon_move' && (
+                  <span className="inline-flex h-8 items-center rounded-xl border border-amber-400/60 bg-amber-500/20 px-2.5 text-xs font-black text-amber-200">
+                    🌊 แตะช่องย้ายพายุน้ำหลาก
+                  </span>
+                )}
+
                 {gameState.subPhase === 'action_phase' && activeMerchant && (
                   <>
                     <button
@@ -397,145 +442,20 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 )}
 
                 {/* Unified Settings Popover */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowSettingsMenu((v) => !v)}
-                    aria-label="ตั้งค่ากระดานและเสียง"
-                    className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                      showSettingsMenu
-                        ? 'border-amber-300 bg-amber-400 text-slate-950 font-black'
-                        : 'border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
-                    }`}
-                  >
-                    <Settings className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">ตั้งค่า</span>
-                  </button>
-
-                  <AnimatePresence>
-                    {showSettingsMenu && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-30"
-                          onClick={() => setShowSettingsMenu(false)}
-                        />
-                        <motion.div
-                          key="ayu-settings-popover"
-                          initial={{ opacity: 0, y: -8, scale: 0.96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: -8, scale: 0.96 }}
-                          transition={{ duration: 0.16 }}
-                          className="absolute top-10 right-0 z-40 w-72 space-y-3 rounded-2xl border border-[#D4AF37]/45 bg-[#071120] p-3.5 shadow-[0_20px_60px_rgba(0,0,0,0.85)]"
-                        >
-                          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                            <span className="text-xs font-black text-amber-300">
-                              ⚙️ ตั้งค่าเกาะเมืองอยุธยา & เสียง
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setShowSettingsMenu(false)}
-                              aria-label="ปิดเมนูตั้งค่า"
-                              className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-
-                          {/* 1. 3D vs 2D & Camera Preset */}
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setIs3DMode((v) => !v)}
-                              className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 text-xs font-black text-amber-200 hover:bg-amber-500/30"
-                            >
-                              <Box className="h-3.5 w-3.5 text-amber-300" />
-                              <span>โหมด: {is3DMode ? '3D' : '2D'}</span>
-                            </button>
-
-                            {is3DMode && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCameraViewMode((v) =>
-                                    v === 'tilted' ? 'high' : 'tilted'
-                                  )
-                                }
-                                className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-amber-100 hover:bg-slate-800"
-                              >
-                                <Compass className="h-3.5 w-3.5 text-amber-300" />
-                                <span>
-                                  {cameraViewMode === 'tilted'
-                                    ? 'มุมเอียง 3D'
-                                    : 'มุมสูง'}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-
-                          {is3DMode && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowSettingsMenu(false);
-                                setInspectLandmark('citadel');
-                              }}
-                              className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-slate-900 text-xs font-bold text-amber-200 hover:bg-slate-800"
-                            >
-                              <span>🔍 ส่องโมเดล 3D รอบเกาะเมือง 360°</span>
-                            </button>
-                          )}
-
-                          {/* 2. Audio & Rulebook */}
-                          <div className="grid grid-cols-3 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setIsVoiceEnabled(!isVoiceEnabled)}
-                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:bg-slate-800"
-                            >
-                              {isVoiceEnabled ? (
-                                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-                              ) : (
-                                <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                              )}
-                              <span>{isVoiceEnabled ? 'GM เปิด' : 'GM ปิด'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={onReplayGm}
-                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-amber-300 hover:bg-slate-800"
-                            >
-                              <span>🔊 ทวนเสียง</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowSettingsMenu(false);
-                                onOpenRuleGuide();
-                              }}
-                              className="flex h-9 cursor-pointer items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-900 text-xs font-bold text-slate-200 hover:bg-slate-800"
-                            >
-                              <BookOpen className="h-3.5 w-3.5" />
-                              <span>กติกา</span>
-                            </button>
-                          </div>
-
-                          {/* 3. Exit iPad Mode */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowSettingsMenu(false);
-                              onExitIpadMode();
-                            }}
-                            className="flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/70 text-xs font-black text-rose-200 hover:bg-rose-900"
-                          >
-                            <LogOut className="h-3.5 w-3.5" />
-                            <span>ออกจากโหมดจอ iPad</span>
-                          </button>
-                        </motion.div>
-                      </>
-                    )}
-                  </AnimatePresence>
-                </div>
+                <AyutthayaIpadSettingsMenu
+                  showSettingsMenu={showSettingsMenu}
+                  setShowSettingsMenu={setShowSettingsMenu}
+                  is3DMode={is3DMode}
+                  setIs3DMode={setIs3DMode}
+                  cameraViewMode={cameraViewMode}
+                  setCameraViewMode={setCameraViewMode}
+                  isVoiceEnabled={isVoiceEnabled}
+                  setIsVoiceEnabled={setIsVoiceEnabled}
+                  onInspectLandmark={setInspectLandmark}
+                  onReplayGm={onReplayGm}
+                  onOpenRuleGuide={onOpenRuleGuide}
+                  onExitIpadMode={onExitIpadMode}
+                />
 
                 {/* Single Unified Fullscreen Button at Top-Right */}
                 <button
@@ -633,14 +553,23 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
           };
 
           const handleSelectHex = (hexId: number) => {
-            if (activePlayerId && gameState.subPhase === 'monsoon_move') {
-              void submitAyutthayaMonsoonMove(
-                room.id,
-                players,
-                activePlayerId,
-                hexId
-              );
+            if (!activePlayerId || gameState.subPhase !== 'monsoon_move') return;
+            const candidates = getMonsoonStealCandidates(
+              gameState,
+              activePlayerId,
+              hexId
+            );
+            if (candidates.length > 1) {
+              setPendingMonsoonHexId(hexId);
+              return;
             }
+            void submitAyutthayaMonsoonMove(
+              room.id,
+              players,
+              activePlayerId,
+              hexId,
+              candidates[0]
+            );
           };
 
           return is3DMode ? (
@@ -664,7 +593,9 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
                 }
               }}
               focusRequestNonce={focusRequestNonce}
-              isPaused={Boolean(inspectLandmark)}
+              isPaused={Boolean(
+                inspectLandmark || pendingMonsoonHexId !== null
+              )}
               onSelectVertex={handleSelectVertex}
               onSelectEdge={handleSelectEdge}
               onSelectHex={handleSelectHex}
@@ -705,11 +636,34 @@ export const AyutthayaIpadBoardView: React.FC<AyutthayaIpadBoardViewProps> = ({
         )}
       </div>
 
-      {/* 4. 360° 3D Landmark Inspector Modal */}
+      {/* 4. 360° 3D Landmark Inspector & Monsoon Steal Victim Selection */}
       <Ayutthaya3DInspectModal
         isOpen={Boolean(inspectLandmark)}
         initialItem={inspectLandmark ?? 'citadel'}
         onClose={() => setInspectLandmark(null)}
+      />
+
+      <AyutthayaMonsoonStealModal
+        isOpen={
+          pendingMonsoonHexId !== null && pendingMonsoonCandidates.length > 1
+        }
+        onClose={() => setPendingMonsoonHexId(null)}
+        gameState={gameState}
+        actingPlayerId={activePlayerId}
+        targetHexId={pendingMonsoonHexId}
+        candidateIds={pendingMonsoonCandidates}
+        onSelectVictim={(victimPlayerId) => {
+          if (activePlayerId && pendingMonsoonHexId !== null) {
+            void submitAyutthayaMonsoonMove(
+              room.id,
+              players,
+              activePlayerId,
+              pendingMonsoonHexId,
+              victimPlayerId
+            );
+          }
+          setPendingMonsoonHexId(null);
+        }}
       />
 
       {/* 5. Cinematic 3D Dice, Royal Decree, and Victory Ceremony Overlays */}

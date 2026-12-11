@@ -91,7 +91,7 @@ export async function getLicenseByCode(
 
 export async function listLicensesPaginated(params: {
   search?: string;
-  statusFilter?: 'all' | 'active' | 'inactive' | 'expired';
+  statusFilter?: 'all' | 'active' | 'expiring_soon' | 'inactive' | 'expired';
   page?: number;
   pageSize?: number;
 }): Promise<PaginatedResult<EnterpriseLicensePackage>> {
@@ -100,6 +100,7 @@ export async function listLicensesPaginated(params: {
   const search = sanitizeCommercialIlikeTerm(params.search || '');
   const statusFilter = params.statusFilter || 'all';
   const nowIso = new Date().toISOString();
+  const sevenDaysAheadIso = new Date(Date.now() + 7 * 86_400_000).toISOString();
 
   const sb = getSupabaseAdmin();
   if (sb) {
@@ -110,7 +111,14 @@ export async function listLicensesPaginated(params: {
       );
     }
     if (statusFilter === 'active') {
-      q = q.eq('is_active', true);
+      q = q
+        .eq('is_active', true)
+        .or(`expires_at.is.null,expires_at.gte.${nowIso}`);
+    } else if (statusFilter === 'expiring_soon') {
+      q = q
+        .eq('is_active', true)
+        .gte('expires_at', nowIso)
+        .lte('expires_at', sevenDaysAheadIso);
     } else if (statusFilter === 'inactive') {
       q = q.eq('is_active', false);
     } else if (statusFilter === 'expired') {
@@ -119,9 +127,11 @@ export async function listLicensesPaginated(params: {
 
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
-    const { data, count, error } = await q
-      .order('created_at', { ascending: false })
-      .range(from, to);
+    const ordered =
+      statusFilter === 'expiring_soon'
+        ? q.order('expires_at', { ascending: true })
+        : q.order('created_at', { ascending: false });
+    const { data, count, error } = await ordered.range(from, to);
 
     if (error) throw new Error(error.message);
 
@@ -192,8 +202,15 @@ export async function listLicensesPaginated(params: {
     .filter((item): item is EnterpriseLicensePackage => Boolean(item))
     .filter((lic) => {
       const isExpired = Boolean(lic.expiresAt && lic.expiresAt < nowIso);
+      const isExpiringSoon = Boolean(
+        lic.isActive &&
+          lic.expiresAt &&
+          lic.expiresAt >= nowIso &&
+          lic.expiresAt <= sevenDaysAheadIso
+      );
       if (statusFilter === 'active' && (!lic.isActive || isExpired))
         return false;
+      if (statusFilter === 'expiring_soon' && !isExpiringSoon) return false;
       if (statusFilter === 'inactive' && lic.isActive) return false;
       if (statusFilter === 'expired' && !isExpired) return false;
       if (!lower) return true;
@@ -203,7 +220,11 @@ export async function listLicensesPaginated(params: {
         (lic.notes || '').toLowerCase().includes(lower)
       );
     })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) =>
+      statusFilter === 'expiring_soon'
+        ? (a.expiresAt || '').localeCompare(b.expiresAt || '')
+        : b.createdAt.localeCompare(a.createdAt)
+    );
 
   const totalCount = filtered.length;
   const start = (page - 1) * pageSize;

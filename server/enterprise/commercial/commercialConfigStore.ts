@@ -18,9 +18,11 @@ import {
   DEFAULT_PACKAGE_TIERS,
   type EnterpriseCommercialConfig,
   LANDING_MEDIA_CONFIG_ID,
+  MAINTENANCE_CONFIG_ID,
   PRIMARY_SUPER_ADMIN_EMAIL,
   buildDefaultCommercialConfig,
   normalizeEmail,
+  sanitizeMaintenanceSettings,
   sanitizePackageTiers,
 } from '../types.ts';
 import {
@@ -49,6 +51,7 @@ export async function getCommercialConfig(
     const [
       { data: cfgRow },
       { data: mediaRow },
+      { data: maintenanceRow },
       { data: claimRows, count: totalSeatCount },
     ] = await Promise.all([
       sb
@@ -60,6 +63,11 @@ export async function getCommercialConfig(
         .from('commercial_config')
         .select('package_tiers')
         .eq('id', LANDING_MEDIA_CONFIG_ID)
+        .maybeSingle(),
+      sb
+        .from('commercial_config')
+        .select('package_tiers, updated_at')
+        .eq('id', MAINTENANCE_CONFIG_ID)
         .maybeSingle(),
       sb
         .from('active_seat_claims')
@@ -95,6 +103,13 @@ export async function getCommercialConfig(
       isSlipOkReadyForPublicPayments(),
     ]);
 
+    const maintenance = sanitizeMaintenanceSettings(
+      maintenanceRow?.package_tiers,
+      {
+        maintenanceUpdatedAt: String(maintenanceRow?.updated_at || ''),
+      }
+    );
+
     const result: EnterpriseCommercialConfig = {
       id: COMMERCIAL_CONFIG_ID,
       baseMaxSeats: Number(cfgRow?.base_max_seats) || defaults.baseMaxSeats,
@@ -122,6 +137,13 @@ export async function getCommercialConfig(
       slipOkEnabled: slipOkReady,
       packageTiers: tiers,
       howToPlayCards: sanitizeHowToPlayCards(mediaRow?.package_tiers),
+      maintenanceMode: maintenance.maintenanceMode,
+      maintenanceTitle: maintenance.maintenanceTitle,
+      maintenanceMessage: maintenance.maintenanceMessage,
+      maintenanceEstimatedReturn: maintenance.maintenanceEstimatedReturn,
+      maintenanceUpdatedAt:
+        maintenance.maintenanceUpdatedAt ||
+        String(maintenanceRow?.updated_at || ''),
       updatedAt: String(cfgRow?.updated_at || defaults.updatedAt),
       hasPinConfigured:
         isEnvPinConfigured() || Boolean(fallbackState.adminPinHash),
@@ -148,6 +170,8 @@ export async function getCommercialConfig(
     isSlipOkReadyForPublicPayments(),
   ]);
 
+  const fallbackMaintenance = sanitizeMaintenanceSettings(fallbackState.config);
+
   const fallbackResult: EnterpriseCommercialConfig = {
     ...fallbackState.config,
     enforceGlobalQuota: false,
@@ -158,6 +182,11 @@ export async function getCommercialConfig(
     slipOkEnabled: slipOkReady,
     packageTiers: sanitizePackageTiers(fallbackState.config.packageTiers),
     howToPlayCards: sanitizeHowToPlayCards(fallbackState.config.howToPlayCards),
+    maintenanceMode: fallbackMaintenance.maintenanceMode,
+    maintenanceTitle: fallbackMaintenance.maintenanceTitle,
+    maintenanceMessage: fallbackMaintenance.maintenanceMessage,
+    maintenanceEstimatedReturn: fallbackMaintenance.maintenanceEstimatedReturn,
+    maintenanceUpdatedAt: fallbackMaintenance.maintenanceUpdatedAt,
     activeSeatCount: uids.length,
     hasPinConfigured:
       isEnvPinConfigured() || Boolean(fallbackState.adminPinHash),
@@ -287,6 +316,37 @@ export async function updateCommercialConfig(
     ? sanitizeHowToPlayCards(patch.howToPlayCards)
     : sanitizeHowToPlayCards(current.howToPlayCards);
 
+  const hasMaintenancePatch =
+    patch.maintenanceMode !== undefined ||
+    patch.maintenanceTitle !== undefined ||
+    patch.maintenanceMessage !== undefined ||
+    patch.maintenanceEstimatedReturn !== undefined;
+
+  const nextMaintenance = sanitizeMaintenanceSettings(
+    {
+      maintenanceMode:
+        patch.maintenanceMode !== undefined
+          ? Boolean(patch.maintenanceMode)
+          : current.maintenanceMode,
+      maintenanceTitle:
+        patch.maintenanceTitle !== undefined
+          ? patch.maintenanceTitle
+          : current.maintenanceTitle,
+      maintenanceMessage:
+        patch.maintenanceMessage !== undefined
+          ? patch.maintenanceMessage
+          : current.maintenanceMessage,
+      maintenanceEstimatedReturn:
+        patch.maintenanceEstimatedReturn !== undefined
+          ? patch.maintenanceEstimatedReturn
+          : current.maintenanceEstimatedReturn,
+      maintenanceUpdatedAt: hasMaintenancePatch
+        ? nowIso
+        : current.maintenanceUpdatedAt || '',
+    },
+    current
+  );
+
   if (
     patch.promptPayTarget !== undefined ||
     patch.promptPayAccountName !== undefined
@@ -349,6 +409,15 @@ export async function updateCommercialConfig(
       if (mediaErr) throw new Error(mediaErr.message);
     }
 
+    if (hasMaintenancePatch) {
+      const { error: maintErr } = await sb.from('commercial_config').upsert({
+        id: MAINTENANCE_CONFIG_ID,
+        package_tiers: nextMaintenance,
+        updated_at: nowIso,
+      });
+      if (maintErr) throw new Error(maintErr.message);
+    }
+
     if (patch.resetAllSeats) {
       await sb
         .from('active_seat_claims')
@@ -396,6 +465,11 @@ export async function updateCommercialConfig(
           : fallbackState.config.promptPayInfo,
       packageTiers: nextPackageTiers,
       howToPlayCards: nextHowToPlayCards,
+      maintenanceMode: nextMaintenance.maintenanceMode,
+      maintenanceTitle: nextMaintenance.maintenanceTitle,
+      maintenanceMessage: nextMaintenance.maintenanceMessage,
+      maintenanceEstimatedReturn: nextMaintenance.maintenanceEstimatedReturn,
+      maintenanceUpdatedAt: nextMaintenance.maintenanceUpdatedAt,
       updatedAt: nowIso,
     };
     if (patch.resetAllSeats) {
@@ -412,14 +486,28 @@ export async function updateCommercialConfig(
     patch.excludeIpadFromQuota !== undefined ||
     patch.resetAllSeats;
 
-  const actionType: AuditActionType = hasPackageTiersPatch
+  const actionType: AuditActionType = hasMaintenancePatch
+    ? 'MAINTENANCE_TOGGLED'
+    : hasPackageTiersPatch
     ? 'PACKAGES_UPDATED'
     : isQuotaAction
     ? 'QUOTA_UPDATED'
     : 'STOREFRONT_UPDATED';
 
+  const maintenanceModeChanged =
+    patch.maintenanceMode !== undefined &&
+    Boolean(patch.maintenanceMode) !== Boolean(current.maintenanceMode);
+
   const summaryTh = patch.resetAllSeats
     ? 'รีเซ็ตที่นั่ง Active Accounts กลางทั้งหมดเป็น 0 ที่นั่ง'
+    : hasMaintenancePatch
+    ? maintenanceModeChanged
+      ? nextMaintenance.maintenanceMode
+        ? `เปิดโหมดปิดปรับปรุงเซิร์ฟเวอร์ (${nextMaintenance.maintenanceTitle})`
+        : 'ปิดโหมดปรับปรุงและเปิดเซิร์ฟเวอร์ให้บริการตามปกติแล้ว'
+      : `อัปเดตประกาศปิดปรับปรุงเซิร์ฟเวอร์ (${
+          nextMaintenance.maintenanceMode ? 'กำลังปิดปรับปรุง' : 'เซิร์ฟเวอร์เปิดปกติ'
+        })`
     : hasPackageTiersPatch
     ? `อัปเดตแพ็กเกจและสิทธิ์ล็อกเกม (${nextPackageTiers
         .map((t) => `${t.name}:${t.maxSeats}คน/${t.allowedGames.length}เกม`)
@@ -434,11 +522,18 @@ export async function updateCommercialConfig(
     actor,
     actionType,
     targetType: 'commercial_config',
-    targetId: COMMERCIAL_CONFIG_ID,
+    targetId: hasMaintenancePatch ? MAINTENANCE_CONFIG_ID : COMMERCIAL_CONFIG_ID,
     summaryTh,
     metadata: {
       baseMaxSeats: nextBaseSeats,
       resetAllSeats: Boolean(patch.resetAllSeats),
+      ...(hasMaintenancePatch
+        ? {
+            maintenanceMode: nextMaintenance.maintenanceMode,
+            maintenanceTitle: nextMaintenance.maintenanceTitle,
+            maintenanceEstimatedReturn: nextMaintenance.maintenanceEstimatedReturn,
+          }
+        : {}),
       ...(hasPackageTiersPatch
         ? {
             tiers: nextPackageTiers.map((t) => ({
