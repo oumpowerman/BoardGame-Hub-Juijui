@@ -12,7 +12,7 @@
     "lint": "tsc --noEmit && node scripts/check-file-lines.mjs",
     "lint:lines": "node scripts/check-file-lines.mjs",
     "test:ayutthaya": "tsx --test src/utils/ayutthayaEngine.test.ts src/utils/ayutthayaPhases.test.ts src/utils/ayutthayaUiPhases.test.tsx src/utils/ayutthayaE2E.test.ts",
-    "test:outbreak": "tsx --test src/utils/outbreakEngine.test.ts src/utils/outbreakE2E.test.ts src/utils/outbreakUiPhases.test.tsx"
+    "test:outbreak": "tsx --test src/utils/outbreakEngine.test.ts src/utils/outbreakE2E.test.ts src/utils/outbreakUiPhases.test.tsx src/utils/outbreak3DModels.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.4.0",

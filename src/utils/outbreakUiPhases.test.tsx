@@ -9,6 +9,7 @@ import {
   createInitialOutbreakMatchState,
 } from './outbreakEngine';
 import { OutbreakIpadBoardView } from '../components/outbreak/OutbreakIpadBoardView';
+import { OutbreakIpadRosterDrawer } from '../components/outbreak/OutbreakIpadRosterDrawer';
 import { OutbreakMobileController } from '../components/outbreak/OutbreakMobileController';
 import { OutbreakActionModals } from '../components/outbreak/OutbreakActionModals';
 import { OutbreakRuleGuideModal } from '../components/outbreak/OutbreakRuleGuideModal';
@@ -128,11 +129,27 @@ test('UI Dual-Screen Rendering: Mobile & iPad render cleanly across every Outbre
 
   const ipadAction = renderIpad(state);
   assert.ok(ipadAction.includes('ช่วงปฏิบัติการ (Action)'));
-  assert.ok(ipadAction.includes('ซ่อนผลติดเชื้อลับ'));
+  assert.ok(ipadAction.includes('แผนที่เมือง 3D เขตกักกันซอมบี้'));
   assert.equal(
     ipadAction.includes('พาหะไร้พ่าย'),
     false,
     'iPad board must NEVER leak secret Carrier role during active play'
+  );
+
+  // Verify collapsible Roster & Live Feed Drawer when opened (zero secret leaks)
+  const drawerHtml = renderToStaticMarkup(
+    React.createElement(OutbreakIpadRosterDrawer, {
+      isOpen: true,
+      onClose: noop,
+      gameState: state,
+      orderedPlayers: state.turnOrderIds.map((id) => state.players[id]).filter(Boolean),
+    })
+  );
+  assert.ok(drawerHtml.includes('ซ่อนผลติดเชื้อลับ'));
+  assert.equal(
+    drawerHtml.includes('พาหะไร้พ่าย'),
+    false,
+    'iPad roster drawer must NEVER leak secret Carrier role'
   );
 
   // 2. Intense-mode pre-Panic helicopter must NOT show ready badge on iPad
@@ -285,7 +302,24 @@ test('UI Dual-Screen Rendering: Mobile & iPad render cleanly across every Outbre
     },
   };
   assert.ok(renderMobile(gameOverState, 'u1').includes('กลับล็อบบี้เพื่อเริ่มเกมใหม่'));
-  assert.ok(renderIpad(gameOverState).includes('หลบหนีออกจากเขตกักกันสำเร็จ!'));
+  const ipadGameOverHtml = renderIpad(gameOverState);
+  assert.ok(ipadGameOverHtml.includes('หลบหนีออกจากเขตกักกันสำเร็จ!'));
+  assert.ok(
+    ipadGameOverHtml.includes('แผนที่เมือง 3D เขตกักกันซอมบี้'),
+    'iPad board should render 3D city viewport by default'
+  );
+  assert.ok(
+    ipadGameOverHtml.includes('สลับ 2D เรดาร์'),
+    'Collapsible bottom dock should include 2D radar switch'
+  );
+  assert.ok(
+    ipadGameOverHtml.includes('มุมสูง'),
+    'Collapsible bottom dock should include overhead camera toggle'
+  );
+  assert.ok(
+    ipadGameOverHtml.includes('ซ่อนแผงควบคุม'),
+    'Collapsible bottom dock should include hide/expand handle'
+  );
 });
 
 test('UI Modals & Bugfix Guards: Modals mount safely in SSR, RadarGrid hides helicopter badge until panic, and shotgun PvP requires ally items', async () => {

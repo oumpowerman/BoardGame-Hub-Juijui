@@ -1,29 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  AlertOctagon,
   BookOpen,
   CheckCircle2,
   Clock,
-  Heart,
   LogOut,
   Radio,
   RotateCcw,
-  ShieldAlert,
-  Skull,
   Swords,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { FirestorePlayer, FirestoreRoom } from '../../firebase/table/types';
 import {
-  OUTBREAK_CHARACTERS,
   OUTBREAK_EVENTS,
   OUTBREAK_TILES,
   OutbreakGameState,
 } from '../../data/outbreakData';
 import { tableAudio } from '../../utils/tableAudio';
+import { OutbreakIpadBottomDock } from './OutbreakIpadBottomDock';
+import { OutbreakIpadRosterDrawer } from './OutbreakIpadRosterDrawer';
 import { OutbreakRadarGrid } from './OutbreakRadarGrid';
+import {
+  Outbreak3DCameraMode,
+  OutbreakIpad3DCityBoard,
+} from './three3d/OutbreakIpad3DCityBoard';
+import { OutbreakTileInspectModal } from './three3d/OutbreakTileInspectModal';
 
 interface OutbreakIpadBoardViewProps {
   room: FirestoreRoom;
@@ -69,6 +71,19 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
   onResetToLobby,
 }) => {
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [webglFailed, setWebglFailed] = useState<boolean>(false);
+  const [cameraMode, setCameraMode] = useState<Outbreak3DCameraMode>('diorama');
+  const [zoomCommand, setZoomCommand] = useState<{ nonce: number; delta: number }>({
+    nonce: 0,
+    delta: 0,
+  });
+  const [resetCameraNonce, setResetCameraNonce] = useState<number>(0);
+  const [focusTileIndex, setFocusTileIndex] = useState<number | null>(null);
+  const [focusNonce, setFocusNonce] = useState<number>(0);
+  const [inspectedTileIndex, setInspectedTileIndex] = useState<number | null>(null);
+  const [isDockCollapsed, setIsDockCollapsed] = useState<boolean>(false);
+  const [isRosterOpen, setIsRosterOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const updateTimer = () => {
@@ -92,6 +107,30 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
     return () => window.clearInterval(id);
   }, [gameState.phaseDeadlineIso, gameState.subPhase]);
 
+  // Keyboard shortcut `H` to collapse/expand bottom HUD dock (Cinema / Zen mode)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key.toLowerCase() === 'h' &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        setIsDockCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleWebGLError = useCallback(() => {
+    setWebglFailed(true);
+    setViewMode('2d');
+  }, []);
+
+  const handleFocusTile = useCallback((tileIndex: number) => {
+    setFocusTileIndex(tileIndex);
+    setFocusNonce((n) => n + 1);
+  }, []);
+
   const isPanic = gameState.stage === 'panic';
   const orderedPlayers = gameState.turnOrderIds
     .map((id) => gameState.players[id])
@@ -113,29 +152,33 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
 
   return (
     <div className="flex flex-col h-dvh w-full overflow-hidden bg-[#090D12] text-slate-100 select-none">
-      {/* Top Tactical Command Header */}
+      {/* Slim Top Tactical Command Header */}
       <header
-        className={`h-16 shrink-0 px-4 border-b flex items-center justify-between gap-3 overflow-x-clip ${
+        className={`h-15 shrink-0 px-3.5 sm:px-4 border-b flex items-center justify-between gap-3 overflow-x-clip z-20 ${
           isPanic
             ? 'bg-[#190C11] border-rose-500/45'
             : 'bg-[#0E1621] border-emerald-500/30'
         }`}
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-xl shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center text-lg shrink-0">
             ☣️
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs text-slate-200 font-mono tabular-nums">
-              <span className="font-black text-emerald-300">
-                #{room.roomCode}
-              </span>
+              <span className="font-black text-emerald-300">#{room.roomCode}</span>
               <span aria-hidden="true">·</span>
               <span>
                 วันที่ {gameState.day}/{gameState.maxDays}
               </span>
               <span aria-hidden="true">·</span>
-              <span className={isPanic ? 'text-rose-300 font-black' : 'text-emerald-300 font-bold'}>
+              <span
+                className={
+                  isPanic
+                    ? 'text-rose-300 font-black'
+                    : 'text-emerald-300 font-bold'
+                }
+              >
                 {isPanic ? 'โหมดหักหลัง (PANIC)' : 'โหมดร่วมมือ (CO-OP)'}
               </span>
             </div>
@@ -178,7 +221,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
           )}
         </div>
 
-        {/* Right Controls */}
+        {/* Right Utility Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
@@ -227,7 +270,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
             onClick={onExitIpadMode}
             aria-label="ออกจากโหมดจอกลาง"
             title="สลับกลับโหมดมือถือ"
-            className="h-10 px-3 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-700/60 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-10 px-3 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-700/60 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">ออกจอกลาง</span>
@@ -235,28 +278,51 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
         </div>
       </header>
 
-      {/* Main Split Workspace */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* Left / Center: Dramatic Banner + Fog-of-War Radar Map */}
-        <section className="flex-1 min-w-0 min-h-0 flex flex-col p-3 sm:p-4 gap-3 overflow-hidden">
-          {/* Dynamic Tactical Status / Event Strip */}
+      {/* Full-Viewport 3D / 2D Stage Container */}
+      <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+        {viewMode === '3d' && !webglFailed ? (
+          <OutbreakIpad3DCityBoard
+            gameState={gameState}
+            cameraMode={cameraMode}
+            zoomCommand={zoomCommand}
+            resetCameraNonce={resetCameraNonce}
+            focusTileIndex={focusTileIndex}
+            focusNonce={focusNonce}
+            isPaused={inspectedTileIndex !== null}
+            onInspectTile={setInspectedTileIndex}
+            onWebGLError={handleWebGLError}
+          />
+        ) : (
+          <div className="w-full h-full p-3 sm:p-4 pt-24 pb-24 overflow-y-auto bg-[#0A1019]">
+            <OutbreakRadarGrid
+              gameState={gameState}
+              mode="ipad"
+              onSelectTile={setInspectedTileIndex}
+            />
+          </div>
+        )}
+
+        {/* Top Floating Compact Event & Defense Strip (Non-Blocking Center Viewport) */}
+        <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 flex flex-col items-center gap-2">
           <AnimatePresence mode="wait">
             <motion.div
               key={`${gameState.subPhase}_${gameState.lastEventId}`}
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.22 }}
-              className={`shrink-0 rounded-2xl border px-4 py-3 flex items-center justify-between gap-3 ${
+              transition={{ duration: 0.2 }}
+              className={`pointer-events-auto w-full max-w-3xl rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-lg ${
                 gameState.subPhase === 'game_over'
-                  ? 'bg-emerald-950/85 border-emerald-500/70'
-                  : isPanic || gameState.subPhase === 'horde_event' || gameState.subPhase === 'scapegoat_vote'
-                  ? 'bg-rose-950/75 border-rose-500/60'
-                  : 'bg-[#152030] border-slate-600/80'
+                  ? 'bg-[#082B20]/94 border-emerald-500/75'
+                  : isPanic ||
+                    gameState.subPhase === 'horde_event' ||
+                    gameState.subPhase === 'scapegoat_vote'
+                  ? 'bg-[#2A0E16]/94 border-rose-500/65'
+                  : 'bg-[#101A28]/92 border-slate-600/80'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="text-2xl shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="text-xl shrink-0">
                   {gameState.subPhase === 'game_over'
                     ? '🏆'
                     : activeEventDef && gameState.subPhase === 'horde_event'
@@ -280,18 +346,24 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                       ? `การ์ดเหตุการณ์: ${activeEventDef.nameTh}`
                       : gameState.lastEventSummaryTh}
                   </div>
-                  <p className="text-xs text-slate-300 truncate mt-0.5">
+                  <p className="text-[11px] sm:text-xs text-slate-300 truncate mt-0.5">
                     {gameState.subPhase === 'game_over' && gameState.victory
                       ? gameState.victory.detailTh
                       : activeEventDef && gameState.subPhase === 'horde_event'
                       ? gameState.activeEventSummaryTh
                       : gameState.subPhase === 'action' && gameState.activePlayerId
-                      ? `กำลังรอคำสั่งจาก ${gameState.players[gameState.activePlayerId]?.name || ''} (เหลือ ${gameState.players[gameState.activePlayerId]?.ap ?? 0} AP)`
+                      ? `กำลังรอคำสั่งจาก ${
+                          gameState.players[gameState.activePlayerId]?.name || ''
+                        } (เหลือ ${
+                          gameState.players[gameState.activePlayerId]?.ap ?? 0
+                        } AP) · แตะที่ตึก 3D เพื่อดูข้อมูลช่อง`
                       : gameState.subPhase === 'blind_defense'
                       ? 'ผู้เล่นในพื้นที่ถูกบุกกำลังเลือกอาวุธแบบปิดบนมือถือ (จอกลางจะเปิดเฉพาะพลังโจมตีรวม!)'
                       : gameState.subPhase === 'scapegoat_vote' && activeScapegoat
-                      ? `โหวตแล้ว ${Object.keys(activeScapegoat.votes).length}/${activeScapegoat.voterIds.length} คน — ถ้าเสมอหรือหมดเวลา โดนกัดทุกคน!`
-                      : 'ติดตามสถานะเรดาร์และวางแผนร่วมโต๊ะได้ตลอดเวลา'}
+                      ? `โหวตแล้ว ${Object.keys(activeScapegoat.votes).length}/${
+                          activeScapegoat.voterIds.length
+                        } คน — ถ้าเสมอหรือหมดเวลา โดนกัดทุกคน!`
+                      : 'ลากหมุน 360° · สองนิ้วซูม · แตะอาคารเพื่อดูรายละเอียดสถานที่'}
                   </p>
                 </div>
               </div>
@@ -302,7 +374,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={onAdvanceHordeEvent}
-                    className="shrink-0 px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black cursor-pointer whitespace-nowrap"
+                    className="shrink-0 min-h-[38px] px-3.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black cursor-pointer whitespace-nowrap"
                   >
                     เข้าสู่ช่วงป้องกัน →
                   </button>
@@ -312,7 +384,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                   <button
                     type="button"
                     onClick={onAdvanceDefenseReveal}
-                    className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
+                    className="shrink-0 min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap"
                   >
                     ดำเนินการต่อ →
                   </button>
@@ -320,24 +392,26 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
             </motion.div>
           </AnimatePresence>
 
-          {/* Blind Defense / Reveal Dramatic Strip (Total Power ONLY — No Individual Leak!) */}
+          {/* Blind Defense / Reveal Dramatic Cards (Total Power ONLY — Zero Individual Leak!) */}
           {(gameState.subPhase === 'blind_defense' ||
             gameState.subPhase === 'defense_reveal') &&
             gameState.defenseTiles.length > 0 && (
-              <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="pointer-events-auto w-full max-w-3xl grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {gameState.defenseTiles.map((dt) => {
                   const tileDef =
-                    OUTBREAK_TILES[gameState.tiles[dt.tileIndex]?.typeId || 'crossroads_start'];
+                    OUTBREAK_TILES[
+                      gameState.tiles[dt.tileIndex]?.typeId || 'crossroads_start'
+                    ];
                   const lockedCount = Object.keys(dt.submissions).length;
                   return (
                     <div
                       key={dt.tileIndex}
-                      className={`rounded-xl border p-3 ${
+                      className={`rounded-xl border px-3 py-2.5 ${
                         dt.resolved
                           ? dt.succeeded
-                            ? 'bg-emerald-950/60 border-emerald-500/60'
-                            : 'bg-rose-950/70 border-rose-500/70'
-                          : 'bg-[#131C28] border-amber-500/40'
+                            ? 'bg-[#09281E]/95 border-emerald-500/70'
+                            : 'bg-[#2C0E17]/95 border-rose-500/75'
+                          : 'bg-[#101927]/94 border-amber-500/50'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 text-xs font-black">
@@ -350,7 +424,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                       </div>
 
                       {!dt.resolved ? (
-                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                        <div className="flex flex-wrap items-center gap-2 mt-1.5">
                           {dt.playerIds.map((pid) => {
                             const locked = Boolean(dt.submissions[pid]);
                             return (
@@ -371,7 +445,7 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                           </span>
                         </div>
                       ) : (
-                        <div className="mt-2 space-y-1">
+                        <div className="mt-1.5 space-y-0.5">
                           <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                             <span className="inline-flex items-center gap-1 text-amber-300 font-black">
                               <Swords className="w-3.5 h-3.5" />
@@ -397,130 +471,47 @@ export const OutbreakIpadBoardView: React.FC<OutbreakIpadBoardViewProps> = ({
                 })}
               </div>
             )}
+        </div>
 
-          {/* Main Radar Map Viewport */}
-          <div className="flex-1 min-h-0">
-            <OutbreakRadarGrid gameState={gameState} mode="ipad" />
-          </div>
-        </section>
+        {/* Collapsible Right Roster & Live Feed Drawer */}
+        <OutbreakIpadRosterDrawer
+          isOpen={isRosterOpen}
+          onClose={() => setIsRosterOpen(false)}
+          gameState={gameState}
+          orderedPlayers={orderedPlayers}
+          onFocusTile={viewMode === '3d' ? handleFocusTile : undefined}
+        />
 
-        {/* Right Tactical Column: Player Roster + Live Activity Feed */}
-        <aside className="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-700/80 bg-[#0F1724] flex flex-col max-h-[34dvh] lg:max-h-none overflow-hidden">
-          {/* Player Roster */}
-          <div className="p-3 border-b border-slate-700/80 shrink-0">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs font-black text-white flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-emerald-400" />
-                รายชื่อผู้รอดชีวิต ({orderedPlayers.length})
-              </h2>
-              <span className="text-[11px] font-mono tabular-nums text-slate-300">
-                ซ่อนผลติดเชื้อลับ
-              </span>
-            </div>
+        {/* Collapsible Bottom Control Dock */}
+        <OutbreakIpadBottomDock
+          isCollapsed={isDockCollapsed}
+          onToggleCollapse={() => setIsDockCollapsed((c) => !c)}
+          viewMode={viewMode}
+          webglFailed={webglFailed}
+          onToggleViewMode={() => setViewMode((m) => (m === '3d' ? '2d' : '3d'))}
+          cameraMode={cameraMode}
+          onToggleCameraMode={() =>
+            setCameraMode((c) => (c === 'diorama' ? 'overhead' : 'diorama'))
+          }
+          onZoomIn={() =>
+            setZoomCommand((z) => ({ nonce: z.nonce + 1, delta: -1.8 }))
+          }
+          onZoomOut={() =>
+            setZoomCommand((z) => ({ nonce: z.nonce + 1, delta: 1.8 }))
+          }
+          onResetCamera={() => setResetCameraNonce((n) => n + 1)}
+          isRosterOpen={isRosterOpen}
+          onToggleRoster={() => setIsRosterOpen((o) => !o)}
+          playerCount={orderedPlayers.length}
+        />
+      </main>
 
-            <div className="space-y-1.5 max-h-[38dvh] overflow-y-auto pr-1">
-              {orderedPlayers.map((p) => {
-                const charDef = OUTBREAK_CHARACTERS[p.characterId];
-                const tileDef =
-                  OUTBREAK_TILES[gameState.tiles[p.tileIndex]?.typeId || 'crossroads_start'];
-                const isTurn =
-                  (gameState.subPhase === 'action' &&
-                    gameState.activePlayerId === p.id) ||
-                  (gameState.subPhase === 'alpha_turn' &&
-                    gameState.activeAlphaId === p.id);
-                const defenseLocked =
-                  gameState.subPhase === 'blind_defense' &&
-                  gameState.defenseTiles.some((d) => Boolean(d.submissions[p.id]));
-
-                return (
-                  <div
-                    key={p.id}
-                    className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 ${
-                      p.isAlphaZombie
-                        ? 'bg-[#162512] border-lime-500/50'
-                        : p.escaped
-                        ? 'bg-emerald-950/60 border-emerald-500/55'
-                        : isTurn
-                        ? 'bg-amber-500/20 border-amber-400/80'
-                        : 'bg-[#162232] border-slate-700/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-lg shrink-0">
-                        {p.isAlphaZombie ? '☣️' : charDef.emoji}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
-                          <span className="truncate">{p.name}</span>
-                          {p.bittenThisRound && !p.isAlphaZombie && (
-                            <span className="text-[10px] text-rose-300 font-black shrink-0">
-                              ถูกกัด
-                            </span>
-                          )}
-                          {defenseLocked && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                          )}
-                        </div>
-                        <div className="text-[10px] text-slate-300 truncate">
-                          {p.isAlphaZombie
-                            ? 'Alpha Zombie (บัญชาการฝูง)'
-                            : p.escaped
-                            ? 'หลบหนีออกจากเขตแล้ว!'
-                            : `${charDef.nameTh} · ${tileDef.nameTh}`}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 font-mono tabular-nums text-xs shrink-0">
-                      {p.isAlphaZombie ? (
-                        <Skull className="w-4 h-4 text-lime-400" />
-                      ) : p.escaped ? (
-                        <span className="text-emerald-300 font-black">รอด</span>
-                      ) : (
-                        <span className="inline-flex items-center gap-0.5 text-rose-300 font-black">
-                          <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
-                          {p.hp}/{p.maxHp}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Live Activity Feed */}
-          <div className="flex-1 min-h-0 flex flex-col p-3 overflow-hidden">
-            <h2 className="text-xs font-black text-white flex items-center gap-1.5 mb-2 shrink-0">
-              <AlertOctagon className="w-3.5 h-3.5 text-amber-400" />
-              บันทึกเหตุการณ์สด
-            </h2>
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-              {gameState.activityFeed.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`p-2 rounded-lg border text-[11px] leading-relaxed ${
-                    entry.tone === 'danger'
-                      ? 'bg-rose-950/60 border-rose-500/45 text-rose-100'
-                      : entry.tone === 'zombie'
-                      ? 'bg-lime-950/45 border-lime-500/40 text-lime-100'
-                      : entry.tone === 'success'
-                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-100'
-                      : entry.tone === 'warn'
-                      ? 'bg-amber-950/50 border-amber-500/40 text-amber-100'
-                      : 'bg-[#162232] border-slate-700/80 text-slate-100'
-                  }`}
-                >
-                  <span className="font-mono tabular-nums text-[10px] text-slate-300 mr-1.5">
-                    D{entry.day}
-                  </span>
-                  <span>{entry.textTh}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </aside>
-      </div>
+      {/* Tap-to-Inspect 3D Tile Modal (Fog-of-War & Secret-Safe) */}
+      <OutbreakTileInspectModal
+        gameState={gameState}
+        tileIndex={inspectedTileIndex}
+        onClose={() => setInspectedTileIndex(null)}
+      />
     </div>
   );
 };
